@@ -545,11 +545,22 @@ func WriteEscaped(w io.Writer, val any) error {
 	}
 }
 
-// WriteAttr writes an escaped HTML attribute ` name="val"`.
+// WriteAttr writes an escaped HTML attribute ` name="val"`. A boolean attribute
+// such as disabled is written bare when val is true and left out when it is false.
 // URL-bearing attributes (`href`, `src`, `action`, `formaction`) are sanitized to block `javascript:` / `vbscript:` / unsafe `data:` schemes.
 func WriteAttr(w io.Writer, name string, val any) error {
+	if on, ok := val.(bool); ok && isBooleanAttr(name) {
+		if !on {
+			return nil
+		}
+		val = ""
+	}
 	if isURLAttr(name) {
 		val = sanitizeURL(valueToString(val))
+	}
+	if markup, ok := val.(HTML); ok {
+		// Trusted markup is only trusted as an element's content.
+		val = string(markup)
 	}
 	if _, err := io.WriteString(w, " "); err != nil {
 		return err
@@ -565,6 +576,20 @@ func WriteAttr(w io.Writer, name string, val any) error {
 	}
 	_, err := io.WriteString(w, `"`)
 	return err
+}
+
+// isBooleanAttr reports whether the mere presence of an HTML attribute turns it
+// on, so that false has to be written by leaving the attribute out.
+func isBooleanAttr(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "allowfullscreen", "async", "autofocus", "autoplay", "checked", "controls",
+		"default", "defer", "disabled", "formnovalidate", "hidden", "inert", "ismap",
+		"itemscope", "loop", "multiple", "muted", "nomodule", "novalidate", "open",
+		"playsinline", "readonly", "required", "reversed", "selected":
+		return true
+	default:
+		return false
+	}
 }
 
 func isURLAttr(name string) bool {
