@@ -16,6 +16,12 @@ type LinkProps struct {
 	ActiveStyle any
 	Replace     bool
 	Target      string
+	// NoFocus opts this link's SPA navigation out of the client.js route
+	// focus management (the new route title is still announced via the
+	// aria-live region). Focus stays where the user left it instead of
+	// moving to <main>/<h1>; use it when the destination manages focus
+	// itself, e.g. by opening a dialog.
+	NoFocus bool
 }
 
 // NewLink renders an <a> element wired for SPA History API + WebSocket navigation when internal.
@@ -53,6 +59,11 @@ func (l *linkComponent) Render(w io.Writer) error {
 		}
 		if l.props.Replace {
 			if err := goxrt.WriteAttr(w, "data-gox-replace", "1"); err != nil {
+				return err
+			}
+		}
+		if l.props.NoFocus {
+			if err := goxrt.WriteAttr(w, "data-gox-no-focus", "1"); err != nil {
 				return err
 			}
 		}

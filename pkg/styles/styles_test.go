@@ -325,3 +325,114 @@ func TestLetterSpacingFlexGrowFlexShrink(t *testing.T) {
 		t.Errorf("empty Merge().CSS() = %q, want empty", empty.CSS())
 	}
 }
+
+func TestGridAndUtilityFields(t *testing.T) {
+	full := Style{
+		Display:             "grid",
+		GridTemplateColumns: "1fr 2fr",
+		GridTemplateRows:    "auto 1fr",
+		GridColumn:          "1 / span 2",
+		GridRow:             "span 3",
+		GridAutoFlow:        "column",
+		Cursor:              "pointer",
+		UserSelect:          "none",
+		Transition:          "background 0.2s ease",
+		BackdropFilter:      "blur(16px)",
+	}
+	got := full.CSS()
+	for _, want := range []string{
+		"display:grid;",
+		"grid-template-columns:1fr 2fr;",
+		"grid-template-rows:auto 1fr;",
+		"grid-column:1 / span 2;",
+		"grid-row:span 3;",
+		"grid-auto-flow:column;",
+		"cursor:pointer;",
+		"user-select:none;",
+		"transition:background 0.2s ease;",
+		"backdrop-filter:blur(16px);",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("CSS() = %q, missing %q", got, want)
+		}
+	}
+	if again := full.CSS(); again != got {
+		t.Errorf("CSS() is not deterministic: %q vs %q", got, again)
+	}
+
+	// GridTemplateColumns wins over the legacy GridCols alias without duplicating the declaration.
+	alias := Style{GridCols: "1fr", GridTemplateColumns: "2fr"}
+	if got := alias.CSS(); got != "grid-template-columns:2fr;" {
+		t.Errorf("GridCols/GridTemplateColumns CSS() = %q", got)
+	}
+	legacy := Style{GridCols: "repeat(3, 1fr)"}
+	if got := legacy.CSS(); got != "grid-template-columns:repeat(3, 1fr);" {
+		t.Errorf("legacy GridCols CSS() = %q", got)
+	}
+
+	// Unsafe values are dropped like any other typed field.
+	unsafe := Style{
+		GridTemplateRows: "auto;}body{display:none",
+		BackdropFilter:   "blur(1x);color:red",
+		Cursor:           "pointer",
+	}
+	if got := unsafe.CSS(); got != "cursor:pointer;" {
+		t.Errorf("unsafe CSS() = %q", got)
+	}
+
+	responsive := Style{
+		Display:        "grid",
+		GridAutoFlow:   "dense",
+		Cursor:         "pointer",
+		BackdropFilter: "blur(8px)",
+		Hover:          &Style{Cursor: "zoom-in", UserSelect: "none"},
+		Md:             &Style{GridTemplateColumns: "repeat(2, 1fr)", GridTemplateRows: "auto"},
+		Dark:           &Style{BackdropFilter: "blur(20px)"},
+	}
+	if !responsive.HasRules() {
+		t.Fatalf("expected responsive style HasRules() = true")
+	}
+	cls, css := responsive.CompileClass()
+	if cls == "" {
+		t.Fatalf("expected non-empty compiled class")
+	}
+	for _, want := range []string{
+		"." + cls + "{display:grid;grid-auto-flow:dense;backdrop-filter:blur(8px);cursor:pointer;}",
+		"." + cls + ":hover{cursor:zoom-in;user-select:none;}",
+		"@media (min-width: 768px){." + cls + "{grid-template-columns:repeat(2, 1fr);grid-template-rows:auto;}}",
+		"body.dark ." + cls + "{backdrop-filter:blur(20px);}",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("compiled CSS missing %q\nGot:\n%s", want, css)
+		}
+	}
+
+	base := Style{
+		GridTemplateColumns: "1fr 1fr",
+		GridTemplateRows:    "1fr",
+		GridColumn:          "span 2",
+		GridRow:             "1",
+		GridAutoFlow:        "row",
+		Cursor:              "pointer",
+		UserSelect:          "auto",
+		Transition:          "all .2s",
+		BackdropFilter:      "blur(4px)",
+	}
+	merged := base.Merge(Style{
+		GridTemplateColumns: "1fr 2fr 1fr",
+		GridRow:             "span 2",
+		Cursor:              "grab",
+		Transition:          "transform .3s ease",
+	})
+	wantMerged := "grid-template-columns:1fr 2fr 1fr;grid-template-rows:1fr;grid-column:span 2;grid-row:span 2;grid-auto-flow:row;backdrop-filter:blur(4px);cursor:grab;user-select:auto;transition:transform .3s ease;"
+	if got := merged.CSS(); got != wantMerged {
+		t.Fatalf("Merge().CSS() =\n%q\nwant:\n%q", got, wantMerged)
+	}
+	if kept := base.Merge(Style{}); kept.CSS() != base.CSS() {
+		t.Fatalf("Merge(Style{}) lost fields: %q want %q", kept.CSS(), base.CSS())
+	}
+	emptyBase := Style{}
+	if empty := emptyBase.Merge(Style{}); empty.CSS() != "" {
+		t.Fatalf("empty Merge().CSS() = %q, want empty", empty.CSS())
+	}
+}

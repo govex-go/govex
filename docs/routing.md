@@ -142,6 +142,7 @@ Supported props on `<router.Link>`:
 - `style`, `activeStyle` (`any`): Typed `styles.Style` or inline style applied by default or when active.
 - `replace` (`bool`): Uses `history.replaceState` instead of `pushState`.
 - `target` (`string`): Standard `target` attribute (for example `"_blank"`).
+- `noFocus` (`bool`): Keeps keyboard focus where it is on SPA navigation instead of moving it to the new page content (the new title is still announced; see below).
 
 ### Programmatic navigation & route state with `*router.Nav`
 
@@ -177,6 +178,31 @@ Available `*router.Nav` methods:
 - `IsActive(target string) bool`: Matches `"/"` strictly and other targets by exact path or subpath (`target + "/..."`).
 - `SetTitle(title string)`: Updates `<title>` for both SSR and SPA updates (wrapped by `titleTemplate` if configured).
 - `Context() *runtime.Context`: Returns the underlying runtime `Context`.
+
+### SPA navigation accessibility (title announcement & focus management)
+
+An SPA transition has no full page load, so without help a screen-reader user would not hear that the page changed and keyboard focus would stay on the clicked nav link. `pkg/server/client.js` therefore handles each route change (a `<router.Link>` click, `nav.Go(...)` / `nav.Replace(...)`, or browser back/forward) in two steps, and only for route changes: ordinary state patches keep focus exactly where morphing leaves it.
+
+1. **Title announcement.** The new document title (the patch title when it changed, otherwise the current `<title>`) is written to a visually hidden live region, `<div id="gox-route-live-region" aria-live="polite" aria-atomic="true">`, which the server renders next to `#gox-root` and `client.js` manages (recreating it if missing). The region text is cleared and rewritten on a tick so revisiting a route with the same title is announced again. Set a distinct title per route with `nav.SetTitle(...)` for the most useful announcement.
+2. **Focus management.** Focus moves to the start of the new page content, in this priority order:
+   - the first element marked `data-gox-focus-target` inside `#gox-root` (put it on a heading, a search input, or any element that should receive focus; a value of `none` opts the page out of focus movement entirely);
+   - otherwise the first `<main>` in the page (this is normally the layout's `<main>` around `<router.Outlet />`);
+   - otherwise the first `<h1>`;
+   - otherwise `#gox-root` itself.
+
+   Targets receive `tabindex="-1"` only when they are not already focusable and have no `tabindex`, so nothing new joins the tab order and skip-to-content links keep working exactly as authored: a skip link is still the first tab stop on page load, and after an SPA navigation the next `Tab` continues from the focused target into the page content. To opt a single link out while keeping the title announcement, use `noFocus`:
+
+   ```go
+   <router.Link to="/projects" noFocus>Projects</router.Link>
+   ```
+
+   ```go
+   // Opt in to a specific focus landing spot on the destination page:
+   <main data-gox-focus-target>
+       <h1>Projects</h1>
+       ...
+   </main>
+   ```
 
 ---
 

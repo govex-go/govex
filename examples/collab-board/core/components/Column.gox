@@ -1,0 +1,51 @@
+mod ui
+
+import (
+    "collabboard/core/store"
+    "collabboard/core/theme"
+)
+
+export component Column(title string, status string, tasks []store.Task) {
+    flow board = store.Board
+
+    derived visible = store.TasksByStatus(tasks, status)
+
+    advanceLabel := "Start"
+    if status == store.StatusDoing {
+        advanceLabel = "Finish"
+    } else if status == store.StatusDone {
+        advanceLabel = "Reopen"
+    }
+
+    return (
+        <section style={theme.Column}>
+            <header style={theme.ColumnHead}>
+                <h2 style={theme.ColumnTitle}>{title}</h2>
+                <span style={theme.CountPill}>{len(visible)}</span>
+            </header>
+
+            @go(
+                for _, task := range visible {
+                    <article style={theme.TaskCard}>
+                        <div style={theme.TaskTop}>
+                            <strong style={theme.TaskTitle}>{task.Title}</strong>
+                            <span style={theme.StatusBadge(task.Status)}>{store.StatusLabel(task.Status)}</span>
+                        </div>
+                        <p style={theme.Meta}>Added by {task.Author}</p>
+                        <div style={theme.ActionsRow}>
+                            <button type="button" style={theme.GhostBtn} onClick={() => board.Actions.Advance(task.ID)}>
+                                {advanceLabel}
+                            </button>
+                            <button type="button" style={theme.DangerBtn} onClick={() => board.Actions.Remove(task.ID)}>
+                                Delete
+                            </button>
+                        </div>
+                    </article>
+                }
+                if len(visible) == 0 {
+                    <p style={theme.Empty}>Nothing here yet.</p>
+                }
+            )
+        </section>
+    )
+}
