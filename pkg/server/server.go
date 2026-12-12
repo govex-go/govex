@@ -95,24 +95,28 @@ type ComponentFactory func(ctx *goxrt.Context) goxrt.Component
 
 // App serves a GoX application over HTTP (SSR) + WebSocket (live updates & @js bridge).
 type App struct {
-	Title          string
-	TitleTemplate  string
-	Lang           string
-	HeadHTML       string
-	Styles         string
-	StaticDir      string
-	StaticFS       fs.FS
-	Factory        ComponentFactory
-	Router         *goxrouter.Tree
-	DevMode        bool
-	Transitions    string                     // Page transition mode on SPA route changes: "none" (default), "fade", or "slide"
-	CheckOrigin    func(r *http.Request) bool // Optional WebSocket Origin validator (defaults to strict same-origin)
-	MaxSessions    int                        // Maximum concurrent WebSocket sessions (<= 0 means unlimited)
-	CSP            string                     // Optional Content-Security-Policy response header
-	activeSessions atomic.Int64
-	mux            *http.ServeMux
-	middlewares    []func(http.Handler) http.Handler
-	handler        http.Handler
+	Title           string
+	TitleTemplate   string
+	Lang            string
+	HeadHTML        string
+	Styles          string
+	StaticDir       string
+	StaticFS        fs.FS
+	Factory         ComponentFactory
+	Router          *goxrouter.Tree
+	DevMode         bool
+	Transitions     string                     // Page transition mode on SPA route changes: "none" (default), "fade", or "slide"
+	CheckOrigin     func(r *http.Request) bool // Optional WebSocket Origin validator (defaults to strict same-origin)
+	AllowedOrigins  []string                   // Optional WebSocket Origin allowlist; when set, only these origins may upgrade
+	MaxEventRate    int                        // Max incoming WebSocket messages per second per connection (<= 0 disables rate limiting)
+	EventBurst      int                        // Burst allowance for MaxEventRate (defaults to MaxEventRate when unset)
+	MaxMessageBytes int                        // Max incoming WebSocket message size in bytes (<= 0 uses the 256 KiB default)
+	MaxSessions     int                        // Maximum concurrent WebSocket sessions (<= 0 means unlimited)
+	CSP             string                     // Optional Content-Security-Policy response header
+	activeSessions  atomic.Int64
+	mux             *http.ServeMux
+	middlewares     []func(http.Handler) http.Handler
+	handler         http.Handler
 
 	shuttingDown atomic.Bool
 	shutdownMu   sync.Mutex
@@ -127,6 +131,8 @@ type App struct {
 
 const (
 	defaultMaxSessions    = 4096
+	defaultEventRate      = 500
+	defaultEventBurst     = 1000
 	defaultBaseCSS        = "html,body{margin:0;padding:0}.gox-visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}"
 	fadeViewTransitionCSS = `::view-transition-old(root){animation:gox-vt-fade-out 150ms cubic-bezier(.4,0,1,1) both}
 ::view-transition-new(root){animation:gox-vt-fade-in 210ms cubic-bezier(.22,1,.36,1) both}
@@ -165,12 +171,14 @@ func viewTransitionCSS(mode string) string {
 // New creates a new GoX HTTP/WebSocket server for the given root component factory.
 func New(title string, factory ComponentFactory) *App {
 	app := &App{
-		Title:       title,
-		Lang:        "en",
-		Factory:     factory,
-		DevMode:     os.Getenv("GOX_DEV") == "1",
-		MaxSessions: defaultMaxSessions,
-		mux:         http.NewServeMux(),
+		Title:        title,
+		Lang:         "en",
+		Factory:      factory,
+		DevMode:      os.Getenv("GOX_DEV") == "1",
+		MaxEventRate: defaultEventRate,
+		EventBurst:   defaultEventBurst,
+		MaxSessions:  defaultMaxSessions,
+		mux:          http.NewServeMux(),
 	}
 	app.initRoutes()
 	app.rebuildHandler()
@@ -180,12 +188,14 @@ func New(title string, factory ComponentFactory) *App {
 // NewWithRouter creates a new GoX HTTP/WebSocket server backed by a radix-tree router.
 func NewWithRouter(title string, tree *goxrouter.Tree) *App {
 	app := &App{
-		Title:       title,
-		Lang:        "en",
-		Router:      tree,
-		DevMode:     os.Getenv("GOX_DEV") == "1",
-		MaxSessions: defaultMaxSessions,
-		mux:         http.NewServeMux(),
+		Title:        title,
+		Lang:         "en",
+		Router:       tree,
+		DevMode:      os.Getenv("GOX_DEV") == "1",
+		MaxEventRate: defaultEventRate,
+		EventBurst:   defaultEventBurst,
+		MaxSessions:  defaultMaxSessions,
+		mux:          http.NewServeMux(),
 	}
 	app.initRoutes()
 	app.rebuildHandler()
@@ -767,21 +777,35 @@ type wsSession struct {
 }
 
 const (
-	wsPingInterval   = 25 * time.Second
-	wsReadTimeout    = 60 * time.Second
-	wsEventQueueSize = 64
+	wsPingInterval      = 25 * time.Second
+	wsReadTimeout       = 60 * time.Second
+	wsCloseDrainTimeout = 250 * time.Millisecond
+	wsEventQueueSize    = 64
 
 	// wsUpdateQueueLimit caps the ctx.Update callbacks waiting for one session's
 	// worker; Update returns false instead of queueing more.
 	wsUpdateQueueLimit = 1024
 )
 
-func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
-	check := a.CheckOrigin
-	if check == nil {
-		check = checkSameOrigin
+// wsOriginAllowed enforces, in order, an explicit CheckOrigin hook, the
+// AllowedOrigins allowlist, and finally strict same-origin validation.
+func (a *App) wsOriginAllowed(r *http.Request) bool {
+	if a.CheckOrigin != nil {
+		if !a.CheckOrigin(r) {
+			return false
+		}
+		if len(a.AllowedOrigins) == 0 {
+			return true
+		}
 	}
-	if !check(r) {
+	if len(a.AllowedOrigins) > 0 {
+		return originAllowed(r.Header.Get("Origin"), a.AllowedOrigins)
+	}
+	return checkSameOrigin(r)
+}
+
+func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
+	if !a.wsOriginAllowed(r) {
 		http.Error(w, "websocket origin not allowed", http.StatusForbidden)
 		return
 	}
@@ -807,6 +831,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	ws.SetLimits(a.MaxMessageBytes, a.MaxEventRate, a.EventBurst)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	sess := &wsSession{
@@ -852,6 +877,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		cancel()
+		ws.drainBeforeClose(wsCloseDrainTimeout)
 		_ = ws.Close()
 		sess.failAllPending(errors.New("websocket disconnected"))
 		a.unregisterWSSession(sess)

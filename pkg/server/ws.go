@@ -25,27 +25,112 @@ const (
 	wsCloseGoingAway = 1001
 )
 
+func parseWSOrigin(origin string) (*url.URL, bool) {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return nil, false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, false
+	}
+	return u, true
+}
+
 func checkSameOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true
 	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	u, ok := parseWSOrigin(origin)
+	if !ok {
 		return false
 	}
 	return strings.EqualFold(u.Host, r.Host)
 }
 
+// originAllowed reports whether origin matches one of the configured allowlist
+// entries. Both sides are compared as scheme + host, ignoring case and a
+// trailing slash, so "https://Example.com/" matches "https://example.com".
+func originAllowed(origin string, allowed []string) bool {
+	u, ok := parseWSOrigin(origin)
+	if !ok {
+		return false
+	}
+	for _, raw := range allowed {
+		candidate, ok := parseWSOrigin(strings.TrimRight(strings.TrimSpace(raw), "/"))
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(u.Scheme, candidate.Scheme) && strings.EqualFold(u.Host, candidate.Host) {
+			return true
+		}
+	}
+	return false
+}
+
+// wsRateLimiter is a simple token bucket limiting messages per connection.
+type wsRateLimiter struct {
+	mu     sync.Mutex
+	tokens float64
+	last   time.Time
+	rate   float64
+	burst  float64
+}
+
+func newWSRateLimiter(eventsPerSecond, burst int) *wsRateLimiter {
+	if eventsPerSecond <= 0 {
+		return nil
+	}
+	if burst <= 0 {
+		burst = eventsPerSecond
+	}
+	return &wsRateLimiter{
+		tokens: float64(burst),
+		last:   time.Now(),
+		rate:   float64(eventsPerSecond),
+		burst:  float64(burst),
+	}
+}
+
+func (l *wsRateLimiter) allow() bool {
+	if l == nil {
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	l.tokens += now.Sub(l.last).Seconds() * l.rate
+	if l.tokens > l.burst {
+		l.tokens = l.burst
+	}
+	l.last = now
+	if l.tokens < 1 {
+		return false
+	}
+	l.tokens--
+	return true
+}
+
 // wsConn is a minimal, zero-dependency RFC 6455 WebSocket connection.
 type wsConn struct {
-	conn        net.Conn
-	br          *bufio.Reader
-	mu          sync.Mutex
-	readTimeout time.Duration
+	conn           net.Conn
+	br             *bufio.Reader
+	mu             sync.Mutex
+	closeSent      bool
+	readTimeout    time.Duration
+	maxMessageSize int
+	limiter        *wsRateLimiter
+}
+
+// SetLimits applies per-connection guards for incoming data messages.
+// Values <= 0 leave the corresponding guard at its default / disabled state.
+func (ws *wsConn) SetLimits(maxMessageBytes, eventsPerSecond, burst int) {
+	if maxMessageBytes > 0 {
+		ws.maxMessageSize = maxMessageBytes
+	}
+	if eventsPerSecond > 0 {
+		ws.limiter = newWSRateLimiter(eventsPerSecond, burst)
+	}
 }
 
 func headerContainsToken(h http.Header, key, token string) bool {
@@ -119,6 +204,16 @@ func (ws *wsConn) closeProtocolError(msg string) error {
 	return errors.New(msg)
 }
 
+func (ws *wsConn) closePolicyError(msg string) error {
+	_ = ws.writeFrame(0x8, []byte{0x03, 0xF0}) // 1008 Policy Violation
+	return errors.New(msg)
+}
+
+func (ws *wsConn) closeTooLargeError(msg string) error {
+	_ = ws.writeFrame(0x8, []byte{0x03, 0xF1}) // 1009 Message Too Big
+	return errors.New(msg)
+}
+
 // ReadText reads the next text message from the WebSocket client, handling ping/pong/close frames.
 func (ws *wsConn) ReadText() ([]byte, error) {
 	var full []byte
@@ -126,6 +221,10 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 	var ext2 [2]byte
 	var ext8 [8]byte
 	fragmented := false
+	maxMessageSize := wsMaxFrameSize
+	if ws.maxMessageSize > 0 {
+		maxMessageSize = ws.maxMessageSize
+	}
 	for {
 		if ws.readTimeout > 0 {
 			_ = ws.conn.SetReadDeadline(time.Now().Add(ws.readTimeout))
@@ -183,13 +282,18 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 		}
 
 		// Guard against oversized single or fragmented incoming data frames
-		if payloadLen > wsMaxFrameSize || uint64(len(full))+payloadLen > wsMaxFrameSize {
-			return nil, errors.New("ws: frame too large")
+		if payloadLen > uint64(maxMessageSize) || uint64(len(full))+payloadLen > uint64(maxMessageSize) {
+			return nil, ws.closeTooLargeError("ws: frame too large")
 		}
 
 		// RFC 6455 section 5.1: client-to-server frames must be masked.
 		if !masked {
 			return nil, ws.closeProtocolError("ws: unmasked client frame")
+		}
+
+		// Rate limit complete text messages; ping/pong/close frames stay exempt.
+		if opcode == 0x1 && !ws.limiter.allow() {
+			return nil, ws.closePolicyError("ws: event rate limit exceeded")
 		}
 
 		if opcode == 0x0 && !fragmented {
@@ -257,6 +361,9 @@ func (ws *wsConn) writeFrame(opcode byte, payload []byte) error {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 
+	if opcode == 0x8 {
+		ws.closeSent = true
+	}
 	_ = ws.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 
 	var hdrBuf [10]byte
@@ -283,6 +390,26 @@ func (ws *wsConn) writeFrame(opcode byte, payload []byte) error {
 	bufs := net.Buffers{hdrBuf[:hdrLen], payload}
 	_, err := bufs.WriteTo(ws.conn)
 	return err
+}
+
+// drainBeforeClose discards unread client data after a Close frame has been
+// sent. Closing a socket that still has unread data queued makes the OS emit a
+// TCP reset (notably on Windows), which can discard the Close frame before the
+// peer reads it.
+func (ws *wsConn) drainBeforeClose(timeout time.Duration) {
+	ws.mu.Lock()
+	sent := ws.closeSent
+	ws.mu.Unlock()
+	if !sent {
+		return
+	}
+	_ = ws.conn.SetReadDeadline(time.Now().Add(timeout))
+	var buf [512]byte
+	for {
+		if _, err := ws.br.Read(buf[:]); err != nil {
+			return
+		}
+	}
 }
 
 func (ws *wsConn) Close() error {

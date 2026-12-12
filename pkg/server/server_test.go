@@ -127,7 +127,8 @@ func TestPendingAttributeContract(t *testing.T) {
 
 	recJS := httptest.NewRecorder()
 	app.ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "/_gox/client.js", nil))
-	js := recJS.Body.String()
+	// Git may check the embedded asset out with CRLF line endings (e.g. on Windows).
+	js := strings.ReplaceAll(recJS.Body.String(), "\r\n", "\n")
 	for _, marker := range []string{
 		`const pendingEls = new Map()`,
 		`el.setAttribute("data-gox-pending", "1")`,
@@ -524,6 +525,110 @@ func TestWebSocketOriginCheckBlocksCSWSH(t *testing.T) {
 	if !strings.Contains(s4, "101") {
 		t.Fatalf("expected 101 Switching Protocols for custom CheckOrigin, got %q", s4)
 	}
+}
+
+func TestWebSocketAllowedOrigins(t *testing.T) {
+	app := New("Origins", func(ctx *goxrt.Context) goxrt.Component {
+		return &counterTestComp{ctx: ctx, count: 1, label: "Origins"}
+	})
+	app.AllowedOrigins = []string{"https://app.example.com", "http://localhost:3000/"}
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	tests := []struct {
+		name   string
+		origin string
+		want   string
+	}{
+		{"allowlisted origin", "https://app.example.com", "101"},
+		{"normalized allowlist entry", "https://APP.EXAMPLE.COM/", "101"},
+		{"second allowlist entry", "http://localhost:3000", "101"},
+		{"cross origin rejected", "https://evil.example", "403"},
+		{"same origin not allowlisted", ts.URL, "403"},
+		{"missing origin rejected", "", "403"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conn, status := rawWSUpgradeRequest(t, ts.URL, tt.origin)
+			conn.Close()
+			if !strings.Contains(status, tt.want) {
+				t.Fatalf("Origin %q: status = %q, want %s", tt.origin, status, tt.want)
+			}
+		})
+	}
+}
+
+func readWSClose(t *testing.T, conn net.Conn, br *bufio.Reader, want uint16) {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	for {
+		f, err := readWSTestFrame(br)
+		if err != nil {
+			t.Fatalf("read close frame: %v", err)
+		}
+		if f.opcode != 0x8 {
+			continue
+		}
+		if len(f.payload) < 2 || binary.BigEndian.Uint16(f.payload[:2]) != want {
+			t.Fatalf("close frame = %+v, want status %d", f, want)
+		}
+		return
+	}
+}
+
+func waitWSClosed(t *testing.T, app *App, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for app.ActiveSessions() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := app.ActiveSessions(); got != 0 {
+		t.Fatalf("WebSocket session still active after disconnect (ActiveSessions() = %d)", got)
+	}
+}
+
+func TestWebSocketPerConnectionRateLimit(t *testing.T) {
+	app := New("Rate", func(ctx *goxrt.Context) goxrt.Component {
+		return &counterTestComp{ctx: ctx, count: 1, label: "Rate"}
+	})
+	app.MaxEventRate = 5
+	app.EventBurst = 5
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	conn, br := dialTestWS(t, ts.URL)
+	defer conn.Close()
+	_ = readTestWSMessage(t, br)
+
+	for i := 0; i < 30; i++ {
+		data, _ := json.Marshal(clientMessage{Type: "event", ID: "inc"})
+		if _, err := conn.Write(wsTestClientFrame(true, 0x1, data)); err != nil {
+			break
+		}
+	}
+
+	readWSClose(t, conn, br, 1008)
+	waitWSClosed(t, app, 3*time.Second)
+}
+
+func TestWebSocketMaxMessageBytesDisconnect(t *testing.T) {
+	app := New("Size", func(ctx *goxrt.Context) goxrt.Component {
+		return &counterTestComp{ctx: ctx, count: 1, label: "Size"}
+	})
+	app.MaxMessageBytes = 256
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	conn, br := dialTestWS(t, ts.URL)
+	defer conn.Close()
+	_ = readTestWSMessage(t, br)
+
+	frame := wsTestClientFrame(true, 0x1, bytes.Repeat([]byte{'x'}, app.MaxMessageBytes+1))
+	if _, err := conn.Write(frame); err != nil {
+		t.Fatal(err)
+	}
+	readWSClose(t, conn, br, 1009)
+	waitWSClosed(t, app, 3*time.Second)
 }
 
 type authTestKey struct{}
