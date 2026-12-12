@@ -137,6 +137,8 @@ from "css" use { "reset.css", "theme.css" }
   ```
   Runs directly in the browser with zero WebSocket round-trip (`onClick`, `onInput`, `onChange`, etc. are all supported with `@js(...)`).
 
+- **Escaping and attributes**: `{expr}` is always HTML-escaped. To render markup you produced and trust, such as Markdown rendered in Go, return `runtime.HTML` (from `github.com/newoxanamerym/GoVex/pkg/runtime`). Never wrap user input in it. Boolean attributes such as `disabled={busy}` are left out when the value is false.
+
 ---
 
 ## The Three `@` Bridges
