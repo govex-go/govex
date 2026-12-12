@@ -451,7 +451,7 @@ func completeJSXTag(text string, lines []string, line, char int, mf *modfile.Mod
 						Label:            "Link",
 						Kind:             7,
 						Detail:           "pkg/router.NewLink — SPA navigation link",
-						Documentation:    "Props: `to`, `class`, `activeClass`, `style`, `activeStyle`, `replace`, `target`, `noFocus`",
+						Documentation:    "Props: `to`, `class`, `activeClass`, `style`, `activeStyle`, `replace`, `target`, `noFocus`, `exact`",
 						InsertText:       linkInsert,
 						InsertTextFormat: fmtKind,
 					},
@@ -529,6 +529,7 @@ func completeJSXTag(text string, lines []string, line, char int, mf *modfile.Mod
 			{Label: "replace", Kind: 10, Detail: "Use history.replaceState instead of pushState", InsertText: `replace`, InsertTextFormat: 1},
 			{Label: "target", Kind: 10, Detail: "Anchor target (e.g. \"_blank\")", InsertText: `target="${1:_blank}"`, InsertTextFormat: 2},
 			{Label: "noFocus", Kind: 10, Detail: "Keep focus put on SPA navigation instead of moving it to <main>/<h1> (title still announced)", InsertText: `noFocus`, InsertTextFormat: 1},
+			{Label: "exact", Kind: 10, Detail: "Mark the link active only on its own path, not on subpaths", InsertText: `exact`, InsertTextFormat: 1},
 		}, true
 	}
 

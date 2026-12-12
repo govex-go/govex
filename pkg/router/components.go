@@ -22,6 +22,9 @@ type LinkProps struct {
 	// moving to <main>/<h1>; use it when the destination manages focus
 	// itself, e.g. by opening a dialog.
 	NoFocus bool
+	// Exact marks the link active only on its own path. By default a link also
+	// stays active on subpaths, so "/projects" is active on "/projects/123".
+	Exact bool
 }
 
 // NewLink renders an <a> element wired for SPA History API + WebSocket navigation when internal.
@@ -74,7 +77,11 @@ func (l *linkComponent) Render(w io.Writer) error {
 		}
 	}
 
-	active := Use(l.ctx).IsActive(href)
+	nav := Use(l.ctx)
+	active := nav.IsActive(href)
+	if l.props.Exact {
+		active = nav.IsExact(href)
+	}
 	if active {
 		if err := goxrt.WriteAttr(w, "aria-current", "page"); err != nil {
 			return err

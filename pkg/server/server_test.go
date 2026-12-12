@@ -816,8 +816,8 @@ func TestSPANavigationAccessibility(t *testing.T) {
 		`root.querySelector("main") || root.querySelector("h1") || root`,
 		`if (!target.hasAttribute("tabindex") && !isNaturallyFocusable(target)) {`,
 		`target.setAttribute("tabindex", "-1");`,
-		"target.focus();",
-		`suppressNextRouteFocus = link.hasAttribute("data-gox-no-focus") && cur !== href;`,
+		"target.focus({ preventScroll: true });",
+		`suppressNextRouteFocus = link.hasAttribute("data-gox-no-focus");`,
 		"if (suppressNextRouteFocus) {",
 	} {
 		if !strings.Contains(js, marker) {

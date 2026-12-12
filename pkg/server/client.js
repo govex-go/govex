@@ -120,13 +120,74 @@
       target.setAttribute("tabindex", "-1");
     }
     try {
-      target.focus();
+      // applyRouteScroll owns the scroll position.
+      target.focus({ preventScroll: true });
     } catch {}
+  }
+
+  // SPA scroll management. Route content arrives asynchronously over the
+  // WebSocket, so the browser's own restoration would run against the old
+  // page. Forward navigation goes to the #hash target or the top, and
+  // back/forward returns to the position stored in that history entry.
+  let pendingScroll = null;
+  let currentPath = location.pathname;
+  let scrollTimer = null;
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+
+  function saveScroll() {
+    if (scrollTimer) {
+      clearTimeout(scrollTimer);
+      scrollTimer = null;
+    }
+    history.replaceState({ ...(history.state || {}), goxY: window.scrollY }, "");
+  }
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      // While a navigation is in flight the URL is already the new route's,
+      // but the scroll position still belongs to the old one.
+      if (pendingScroll) return;
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        scrollTimer = null;
+        if (!pendingScroll) saveScroll();
+      }, 150);
+    },
+    { passive: true }
+  );
+
+  function scrollToHash(hash) {
+    if (!hash || hash === "#") return false;
+    let id = hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {}
+    const el = document.getElementById(id);
+    if (!el) return false;
+    el.scrollIntoView();
+    return true;
+  }
+
+  function applyRouteScroll() {
+    const want = pendingScroll || { hash: location.hash };
+    pendingScroll = null;
+    if (typeof want.y === "number") {
+      window.scrollTo(0, want.y);
+    } else if (!scrollToHash(want.hash)) {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  // The fresh page load (or reload) of an entry that was scrolled before.
+  if (history.state && typeof history.state.goxY === "number") {
+    window.scrollTo(0, history.state.goxY);
   }
 
   function handleRouteNavigation(title) {
     const text = typeof title === "string" && title.trim() !== "" ? title : document.title;
     announceRoute(text);
+    applyRouteScroll();
     if (suppressNextRouteFocus) {
       suppressNextRouteFocus = false;
       return;
@@ -175,12 +236,14 @@
             document.title = msg.title;
           }
           if (typeof msg.url === "string" && msg.url !== "") {
-            const cur = location.pathname + location.search;
+            const cur = location.pathname + location.search + location.hash;
             if (msg.replace) {
               history.replaceState(null, "", msg.url);
             } else if (cur !== msg.url) {
+              saveScroll();
               history.pushState(null, "", msg.url);
             }
+            currentPath = location.pathname;
           }
           if (typeof msg.css === "string") {
             let styleEl = document.getElementById("gox-dynamic-styles");
@@ -342,18 +405,29 @@
     if (link && root.contains(link)) {
       if (!e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        const href = link.getAttribute("href") || "/";
+        const url = new URL(link.getAttribute("href") || "/", location.origin);
+        const href = url.pathname + url.search;
         const replace = link.getAttribute("data-gox-replace") === "1";
         const cur = location.pathname + location.search;
+        if (cur === href) {
+          // Same page: only the fragment can differ, so the server has nothing to render.
+          if (url.hash !== location.hash) {
+            saveScroll();
+            history[replace ? "replaceState" : "pushState"](null, "", href + url.hash);
+          }
+          if (!scrollToHash(url.hash)) window.scrollTo(0, 0);
+          return;
+        }
+        const samePath = url.pathname === location.pathname;
         // <router.Link noFocus> opts this navigation out of focus movement
         // (the route title is still announced). Same-URL clicks produce no
         // nav patch, so only arm the flag when the URL actually changes.
-        suppressNextRouteFocus = link.hasAttribute("data-gox-no-focus") && cur !== href;
-        if (replace) {
-          history.replaceState(null, "", href);
-        } else if (cur !== href) {
-          history.pushState(null, "", href);
-        }
+        suppressNextRouteFocus = link.hasAttribute("data-gox-no-focus");
+        saveScroll();
+        // A query-only change re-renders the same page and keeps its scroll position.
+        if (!samePath) pendingScroll = { hash: url.hash };
+        history[replace ? "replaceState" : "pushState"](null, "", href + url.hash);
+        currentPath = url.pathname;
         send({ type: "navigate", path: href });
         return;
       }
@@ -368,9 +442,16 @@
     }
   });
 
-  window.addEventListener("popstate", () => {
+  window.addEventListener("popstate", (e) => {
     // Back/forward always moves focus to the restored page content.
     suppressNextRouteFocus = false;
+    const y = e.state && typeof e.state.goxY === "number" ? e.state.goxY : undefined;
+    if (location.pathname === currentPath) {
+      if (y !== undefined) window.scrollTo(0, y);
+    } else {
+      pendingScroll = { y, hash: location.hash };
+    }
+    currentPath = location.pathname;
     send({ type: "navigate", path: location.pathname + location.search });
   });
 

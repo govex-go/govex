@@ -83,7 +83,7 @@ func (s *Server) goxSymbolHover(uri, text string, line, char int) any {
 			return map[string]any{
 				"contents": map[string]any{
 					"kind":  "markdown",
-					"value": "```go\nfunc router.NewLink(ctx *runtime.Context, props router.LinkProps, children func(io.Writer) error) runtime.Component\n```\nSPA navigation `<a>` element using History API + WebSocket (`pkg/router/components.go`).\n\nProps: `to`, `class`, `activeClass`, `style`, `activeStyle`, `replace`, `target`, `noFocus`.",
+					"value": "```go\nfunc router.NewLink(ctx *runtime.Context, props router.LinkProps, children func(io.Writer) error) runtime.Component\n```\nSPA navigation `<a>` element using History API + WebSocket (`pkg/router/components.go`).\n\nProps: `to`, `class`, `activeClass`, `style`, `activeStyle`, `replace`, `target`, `noFocus`, `exact`.",
 				},
 			}
 		}
