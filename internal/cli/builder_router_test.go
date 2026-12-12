@@ -3,7 +3,9 @@ package cli
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"testing"
 )
 
@@ -147,5 +149,53 @@ func TestFlowCartExampleEmbeddedBuild(t *testing.T) {
 	}
 	if _, err := os.Stat(outBin); err != nil {
 		t.Fatalf("expected output binary at %s: %v", outBin, err)
+	}
+}
+
+func TestNotesExampleEmbeddedBuild(t *testing.T) {
+	repoRoot := detectGoXRepoRoot()
+	notesSrc := filepath.Join(repoRoot, "examples", "notes")
+
+	tmpDir := t.TempDir()
+	copyExampleDir(t, notesSrc, tmpDir)
+
+	b, err := NewBuilder(tmpDir)
+	if err != nil {
+		t.Fatalf("NewBuilder: %v", err)
+	}
+	if _, err := b.Check(); err != nil {
+		t.Fatalf("Check(examples/notes) failed: %v", err)
+	}
+
+	b.ForceEmbeddedSDK = true
+	outBin := filepath.Join(tmpDir, "dist", "notes")
+	stats, err := b.Build(outBin, false)
+	if err != nil {
+		t.Fatalf("Build(examples/notes, ForceEmbeddedSDK=true) failed: %v", err)
+	}
+	if stats.GoxCompiled != 1 {
+		t.Fatalf("expected 1 compiled .gox file in notes example, got %d", stats.GoxCompiled)
+	}
+	if _, err := os.Stat(outBin); err != nil {
+		t.Fatalf("expected output binary at %s: %v", outBin, err)
+	}
+
+	// The example is its own module, so `go test ./...` at the repository root
+	// does not reach its store tests. Run them here, with -race when this test
+	// binary was built with -race.
+	args := []string{"test", "-count=1"}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "-race" && s.Value == "true" {
+				args = append(args, "-race")
+			}
+		}
+	}
+	args = append(args, "./core/store")
+	cmd := exec.Command("go", args...)
+	cmd.Dir = tmpDir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go %v in examples/notes failed: %v\n%s", args, err, out)
 	}
 }

@@ -2,6 +2,7 @@
 .gox/
 dist/
 tasks.json
+notes.json
 
 # Go build outputs
 /govex

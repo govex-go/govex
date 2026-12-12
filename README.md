@@ -197,6 +197,7 @@ go run ./cmd/govex build examples/hello -o dist/hello
 | [`examples/studio`](examples/studio)                           | Multi-page app with `_app.gox`, persistent layouts, `{id}` / `{path...}` params, `mod __route__` sub-routers, Go guards, static assets, and dark mode.        |
 | [`examples/flowcart`](examples/flowcart)                       | Modular architecture showcase: separated `core/theme/styles.go`, `pkg/flow` (`Data / Ctrl / Actions`, `DefineShared`, `derived flow`, `Batch`), `bind:live`, `onChange`, and `_app.gox` fade transitions. |
 | [`examples/collab-board`](examples/collab-board)               | Real-time collaborative board: `DefineSharedWithActions(...).WithHistory(40)`, live Undo/Redo driven by `CanUndo` / `CanRedo`, and a modular `core/theme` + `core/store` layout. |
+| [`examples/notes`](examples/notes)                             | Notes that survive a server restart: an atomic JSON file store (temp file, `fsync`, rename) in a plain stdlib Go package, one mutex for all tabs, and store tests run with `-race`. |
 | [GoXDemo (TaskFlow)](https://github.com/newoxanamerym/GoXDemo) | A complete CRUD app: modal forms with `bind=`, `state` and `derived`, a Go service layer, multi-file components, dark mode, and a delete confirmation dialog. |
 
 ### Live Reload & Full CRUD Demo (TaskFlow)

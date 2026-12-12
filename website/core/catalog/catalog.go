@@ -102,6 +102,7 @@ var Apps = []App{
 	{"studio", "Many pages, nested layouts, typed route parameters and a guarded admin area"},
 	{"flowcart", "A shop with a cart, live search and activity shared between tabs"},
 	{"collab-board", "A task board that several people edit at once, with undo"},
+	{"notes", "Notes saved to a JSON file that survive a server restart"},
 	{"taskboard", "Create, edit and delete tasks in a modular project"},
 }
 

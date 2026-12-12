@@ -1,0 +1,162 @@
+mod app
+
+import (
+    "notes/core/store"
+)
+
+export component App() {
+    db, openErr := store.Default()
+
+    var saved []store.Note
+    problem := ""
+    if openErr != nil {
+        problem = "Could not open the notes file: " + openErr.Error()
+    } else {
+        saved = db.List()
+    }
+
+    state notes = saved
+    state draft = ""
+    state message = problem
+
+    addNote := func() {
+        if db == nil {
+            return
+        }
+        if _, err := db.Add(draft); err != nil {
+            message = "Not saved: " + err.Error()
+            return
+        }
+        draft = ""
+        message = ""
+        notes = db.List()
+    }
+
+    deleteNote := func(id int) {
+        if db == nil {
+            return
+        }
+        if err := db.Delete(id); err != nil {
+            message = "Not deleted: " + err.Error()
+            return
+        }
+        message = ""
+        notes = db.List()
+    }
+
+    reload := func() {
+        if db != nil {
+            notes = db.List()
+        }
+    }
+
+    return (
+        <main class="page">
+            <header>
+                <h1>Notes</h1>
+                <p class="lead">
+                    Saved to a JSON file with the Go standard library. Restart the server and
+                    they are still here.
+                </p>
+            </header>
+
+            <form class="add" onSubmit={addNote}>
+                <input bind={draft} placeholder="Write a note..." aria-label="New note" />
+                <button type="submit">Save</button>
+            </form>
+
+            @go(
+                if message != "" {
+                    <p class="error" role="alert">{message}</p>
+                }
+            )
+
+            <ul class="notes">
+                @go(
+                    for _, n := range notes {
+                        <li>
+                            <div>
+                                <p class="text">{n.Text}</p>
+                                <p class="meta">#{n.ID} - {n.Created.Format("2006-01-02 15:04")} UTC</p>
+                            </div>
+                            <button type="button" class="delete" onClick={() => deleteNote(n.ID)} aria-label={"Delete note " + n.Text}>Delete</button>
+                        </li>
+                    }
+                    if len(notes) == 0 {
+                        <li class="empty">No notes yet.</li>
+                    }
+                )
+            </ul>
+
+            <footer>
+                @go(
+                    if db != nil {
+                        <span>{len(notes)} note(s) in <code>{db.Path()}</code></span>
+                    }
+                )
+                <button type="button" class="ghost" onClick={reload}>Show changes from other tabs</button>
+            </footer>
+        </main>
+    )
+}
+
+@style(
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        padding: 2rem 1rem;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: #f6f7fb;
+        color: #18181b;
+    }
+    .page { max-width: 640px; margin: 0 auto; }
+    h1 { margin: 0; }
+    .lead { margin: 0.5rem 0 1.5rem; color: #52525b; }
+    .add { display: flex; gap: 0.5rem; }
+    .add input {
+        flex: 1;
+        padding: 0.6rem 0.75rem;
+        border: 1px solid #d4d4d8;
+        border-radius: 8px;
+        font-size: 1rem;
+    }
+    button {
+        padding: 0.6rem 1rem;
+        border: 0;
+        border-radius: 8px;
+        background: #2563eb;
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    .error { color: #b91c1c; }
+    .notes { list-style: none; padding: 0; margin: 1.5rem 0; }
+    .notes li {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        padding: 0.9rem 1rem;
+        margin-bottom: 0.6rem;
+        background: #fff;
+        border: 1px solid #e4e4e7;
+        border-radius: 10px;
+    }
+    .notes li.empty { justify-content: center; color: #71717a; }
+    .text { margin: 0; white-space: pre-wrap; }
+    .meta { margin: 0.25rem 0 0; font-size: 0.8rem; color: #71717a; }
+    .delete, .ghost { background: transparent; color: #2563eb; border: 1px solid #c7d2fe; }
+    .delete:hover, .ghost:hover { background: #eef2ff; }
+    .delete { color: #b91c1c; border-color: #fecaca; }
+    .delete:hover { background: #fef2f2; }
+    footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        color: #52525b;
+        font-size: 0.9rem;
+    }
+)
