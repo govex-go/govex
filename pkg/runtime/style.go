@@ -1,0 +1,80 @@
+package runtime
+
+import (
+	"io"
+	"strings"
+)
+
+// RegisterStyle records a generated CSS rule block for a class name during the active render pass.
+func (c *Context) RegisterStyle(className, css string) {
+	if c == nil || className == "" || css == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.styleRules == nil {
+		c.styleRules = make(map[string]string)
+	}
+	if _, exists := c.styleRules[className]; !exists {
+		c.styleRules[className] = css
+		c.styleOrder = append(c.styleOrder, className)
+	}
+}
+
+// CollectedCSS returns all deduplicated CSS rules registered during the render pass.
+func (c *Context) CollectedCSS() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.styleOrder) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, cls := range c.styleOrder {
+		b.WriteString(c.styleRules[cls])
+	}
+	return b.String()
+}
+
+// WriteClassAndStyle writes merged HTML class/style attributes for an element.
+// When styleVal implements RuleStyle with HasRules(), it registers the compiled CSS class on ctx
+// and merges it with any explicit classVal into a single `class="..."` attribute without inline `style`.
+func WriteClassAndStyle(w io.Writer, ctx *Context, classVal, styleVal any) error {
+	classStr := strings.TrimSpace(valueToString(classVal))
+
+	if styleVal != nil && !isNilPtr(styleVal) {
+		if ars, ok := styleVal.(AtRuleStyle); ok && ctx != nil {
+			keys, rules := ars.CompileAtRules()
+			for i := 0; i < len(keys) && i < len(rules); i++ {
+				ctx.RegisterStyle(keys[i], rules[i])
+			}
+		}
+		if rs, ok := styleVal.(RuleStyle); ok && rs.HasRules() {
+			if cls, css := rs.CompileClass(); cls != "" {
+				if ctx != nil && css != "" {
+					ctx.RegisterStyle(cls, css)
+				}
+				merged := cls
+				if classStr != "" {
+					merged = classStr + " " + cls
+				}
+				return WriteAttr(w, "class", merged)
+			}
+		}
+	}
+
+	if classStr != "" {
+		if err := WriteAttr(w, "class", classStr); err != nil {
+			return err
+		}
+	}
+	styleStr := valueToString(styleVal)
+	if styleStr != "" {
+		if err := WriteAttr(w, "style", styleStr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
