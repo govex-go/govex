@@ -561,8 +561,12 @@ func (b *Builder) ensureAutoMain() error {
 package main
 
 import (
+	"context"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	rootpkg "__gox_internal__/gen/%s"
 	goxrt "github.com/newoxanamerym/GoVex/pkg/runtime"
@@ -577,7 +581,12 @@ func main() {
 	if port == "" {
 		port = "3000"
 	}
-	if err := app.ListenAndServe(":" + port); err != nil {
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	shutdownTimeout := 10 * time.Second
+	if err := app.ListenAndServeContext(ctx, ":"+port, shutdownTimeout); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -644,8 +653,12 @@ func (b *Builder) ensureRouterAutoMain(astFile *parser.File) error {
 package main
 
 import (
-%s	"log"
+%s	"context"
+	"log"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	rootpkg "__gox_internal__/gen/%s"
 	"github.com/newoxanamerym/GoVex/pkg/server"
@@ -657,7 +670,12 @@ import (
 	if port == "" {
 		port = "3000"
 	}
-	if err := app.ListenAndServe(":" + port); err != nil {
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	shutdownTimeout := 10 * time.Second
+	if err := app.ListenAndServeContext(ctx, ":"+port, shutdownTimeout); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -83,12 +83,15 @@ func (s *Server) goxSymbolHover(uri, text string, line, char int) any {
 			return map[string]any{
 				"contents": map[string]any{
 					"kind":  "markdown",
-					"value": "```go\nfunc router.NewLink(ctx *runtime.Context, props router.LinkProps, children func(io.Writer) error) runtime.Component\n```\nSPA navigation `<a>` element using History API + WebSocket (`pkg/router/components.go`).\n\nProps: `to`, `class`, `activeClass`, `style`, `activeStyle`, `replace`, `target`.",
+					"value": "```go\nfunc router.NewLink(ctx *runtime.Context, props router.LinkProps, children func(io.Writer) error) runtime.Component\n```\nSPA navigation `<a>` element using History API + WebSocket (`pkg/router/components.go`).\n\nProps: `to`, `class`, `activeClass`, `style`, `activeStyle`, `replace`, `target`, `noFocus`.",
 				},
 			}
 		}
 	}
 	if !strings.HasPrefix(curLine, `from "`) {
+		if h := goxBindingHover(text, line, char); h != nil {
+			return h
+		}
 		return nil
 	}
 	parts := strings.SplitN(curLine, `"`, 3)
@@ -152,7 +155,9 @@ func (s *Server) goxComponentDefinition(uri, text string, line, char int) any {
 	if line < 0 || line >= len(lines) {
 		return nil
 	}
-	word := wordAt(lines[line], char)
+	rawLine := lines[line]
+	word := wordAt(rawLine, char)
+	qualifier, _ := qualifiedWordAt(rawLine, char)
 	if word == "" {
 		return nil
 	}
@@ -163,7 +168,7 @@ func (s *Server) goxComponentDefinition(uri, text string, line, char int) any {
 	} else {
 		goxImports = scanGoxImportsFallback(text)
 	}
-	quoted := quotedStringAt(lines[line], char)
+	quoted := quotedStringAt(rawLine, char)
 	for _, imp := range goxImports {
 		targetDir, err := mf.Resolve(imp.From)
 		if err != nil {
@@ -185,13 +190,43 @@ func (s *Server) goxComponentDefinition(uri, text string, line, char int) any {
 			}
 			continue
 		}
+
+		// Clicking the module part of `from "module" use { ... }` jumps to the
+		// first imported symbol (or the module's first exported declaration).
+		if !imp.IsCSS && quoted == imp.From && imp.Line-1 == line {
+			for _, item := range imp.Items {
+				if loc := findComponentDeclInPath(targetDir, item.Name); loc != nil {
+					return loc
+				}
+			}
+			if loc := findFirstDeclInPath(targetDir); loc != nil {
+				return loc
+			}
+			continue
+		}
+
 		for _, item := range imp.Items {
 			localName := item.Name
 			if item.Alias != "" {
 				localName = item.Alias
 			}
 			if word == localName || word == item.Name || (word == imp.From && !imp.IsNamed) {
-				if loc := findComponentDeclInDir(targetDir, item.Name); loc != nil {
+				if loc := findComponentDeclInPath(targetDir, item.Name); loc != nil {
+					return loc
+				}
+			}
+		}
+
+		// Namespace imports (`from "ui" use ui`) expose `ui.Symbol` references.
+		if !imp.IsNamed && !imp.IsCSS && len(imp.Items) > 0 {
+			ns := imp.Items[0].Name
+			if qualifier == ns || word == ns {
+				if qualifier != "" {
+					if loc := findComponentDeclInPath(targetDir, word); loc != nil {
+						return loc
+					}
+				}
+				if loc := findFirstDeclInPath(targetDir); loc != nil {
 					return loc
 				}
 			}
@@ -380,8 +415,18 @@ func resolveCSSPathInTarget(targetPath, fileName string) (string, bool) {
 	return "", false
 }
 
-func findComponentDeclInDir(dir, compName string) map[string]any {
-	entries, err := os.ReadDir(dir)
+func findComponentDeclInPath(target, compName string) map[string]any {
+	info, err := os.Stat(target)
+	if err != nil {
+		return nil
+	}
+	if !info.IsDir() {
+		if !strings.HasSuffix(strings.ToLower(target), ".gox") || modfile.IsModFile(filepath.Base(target)) {
+			return nil
+		}
+		return findComponentDeclInFile(target, compName)
+	}
+	entries, err := os.ReadDir(target)
 	if err != nil {
 		return nil
 	}
@@ -389,47 +434,284 @@ func findComponentDeclInDir(dir, compName string) map[string]any {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".gox") || modfile.IsModFile(e.Name()) {
 			continue
 		}
-		fp := filepath.Join(dir, e.Name())
-		data, err := os.ReadFile(fp)
-		if err != nil {
+		if loc := findComponentDeclInFile(filepath.Join(target, e.Name()), compName); loc != nil {
+			return loc
+		}
+	}
+	return nil
+}
+
+func findComponentDeclInFile(fp, compName string) map[string]any {
+	data, err := os.ReadFile(fp)
+	if err != nil {
+		return nil
+	}
+	f, err := parser.Parse(string(data))
+	if err != nil {
+		return nil
+	}
+	for _, c := range f.Components {
+		if c.Name == compName {
+			return declLocation(fp, c.Line, c.Name)
+		}
+	}
+	for _, rb := range f.Routes {
+		if rb.Name == compName {
+			return declLocation(fp, rb.Line, rb.Name)
+		}
+	}
+	return nil
+}
+
+func findFirstDeclInPath(target string) map[string]any {
+	info, err := os.Stat(target)
+	if err != nil {
+		return nil
+	}
+	if !info.IsDir() {
+		if !strings.HasSuffix(strings.ToLower(target), ".gox") || modfile.IsModFile(filepath.Base(target)) {
+			return nil
+		}
+		return findFirstDeclInFile(target)
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".gox") || modfile.IsModFile(e.Name()) {
 			continue
 		}
-		f, err := parser.Parse(string(data))
-		if err != nil {
-			continue
+		if loc := findFirstDeclInFile(filepath.Join(target, e.Name())); loc != nil {
+			return loc
 		}
-		for _, c := range f.Components {
-			if c.Name == compName {
-				ln := c.Line - 1
-				if ln < 0 {
-					ln = 0
-				}
-				return map[string]any{
-					"uri": pathToFileURI(fp),
-					"range": lspRange{
-						Start: lspPosition{Line: ln, Character: 0},
-						End:   lspPosition{Line: ln, Character: len(c.Name)},
-					},
-				}
-			}
+	}
+	return nil
+}
+
+func findFirstDeclInFile(fp string) map[string]any {
+	data, err := os.ReadFile(fp)
+	if err != nil {
+		return nil
+	}
+	f, err := parser.Parse(string(data))
+	if err != nil {
+		return nil
+	}
+	for _, c := range f.Components {
+		if c.Exported {
+			return declLocation(fp, c.Line, c.Name)
 		}
-		for _, rb := range f.Routes {
-			if rb.Name == compName {
-				ln := rb.Line - 1
-				if ln < 0 {
-					ln = 0
-				}
-				return map[string]any{
-					"uri": pathToFileURI(fp),
-					"range": lspRange{
-						Start: lspPosition{Line: ln, Character: 0},
-						End:   lspPosition{Line: ln, Character: len(rb.Name)},
-					},
-				}
+	}
+	for _, rb := range f.Routes {
+		if rb.Exported && rb.Name != "" {
+			return declLocation(fp, rb.Line, rb.Name)
+		}
+	}
+	return nil
+}
+
+func declLocation(fp string, line int, name string) map[string]any {
+	ln := line - 1
+	if ln < 0 {
+		ln = 0
+	}
+	return map[string]any{
+		"uri": pathToFileURI(fp),
+		"range": lspRange{
+			Start: lspPosition{Line: ln, Character: 0},
+			End:   lspPosition{Line: ln, Character: len(name)},
+		},
+	}
+}
+
+type bindingDecl struct {
+	Name string
+	Kind string
+	Type string
+	Line int
+}
+
+func goxBindingHover(text string, line, char int) any {
+	lines := strings.Split(text, "\n")
+	if line < 0 || line >= len(lines) {
+		return nil
+	}
+	rawLine := lines[line]
+	word := wordAt(rawLine, char)
+	if word == "" {
+		return nil
+	}
+	bindings := collectBindings(text)
+
+	// Hovering `name.Data`, `name.Ctrl`, or `name.Actions` on a flow binding.
+	qualifier, _ := qualifiedWordAt(rawLine, char)
+	if qualifier != "" && (word == "Data" || word == "Ctrl" || word == "Actions") {
+		if b := nearestBinding(bindings, qualifier, line); b != nil && strings.HasSuffix(b.Kind, "flow") {
+			return hoverMarkdown(bindingMemberMarkdown(*b, word))
+		}
+	}
+
+	if b := nearestBinding(bindings, word, line); b != nil {
+		return hoverMarkdown(bindingMarkdown(*b))
+	}
+
+	// Hovering the `state`, `derived`, `flow`, or `derived flow` keyword itself.
+	if word == "state" || word == "derived" || word == "flow" {
+		for _, b := range bindings {
+			if b.Line-1 == line {
+				return hoverMarkdown(bindingMarkdown(b))
 			}
 		}
 	}
 	return nil
+}
+
+func collectBindings(text string) []bindingDecl {
+	var bindings []bindingDecl
+	if f, err := parser.Parse(text); err == nil {
+		for _, c := range f.Components {
+			for _, st := range c.States {
+				bindings = append(bindings, bindingDecl{Name: st.Name, Kind: "state", Type: st.Type, Line: st.Line})
+			}
+			for _, d := range c.Derived {
+				bindings = append(bindings, bindingDecl{Name: d.Name, Kind: "derived", Type: d.Type, Line: d.Line})
+			}
+			for _, fl := range c.Flows {
+				kind := "flow"
+				if fl.Derived {
+					kind = "derived flow"
+				}
+				bindings = append(bindings, bindingDecl{Name: fl.Name, Kind: kind, Line: fl.Line})
+			}
+		}
+		return bindings
+	}
+	for i, line := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(line)
+		switch {
+		case reDerivedFlow.MatchString(t):
+			m := reDerivedFlow.FindStringSubmatch(t)
+			bindings = append(bindings, bindingDecl{Name: m[3], Kind: "derived flow", Line: i + 1})
+		case reFlowDecl.MatchString(t):
+			m := reFlowDecl.FindStringSubmatch(t)
+			bindings = append(bindings, bindingDecl{Name: m[3], Kind: "flow", Line: i + 1})
+		case reStateTyped.MatchString(t):
+			m := reStateTyped.FindStringSubmatch(t)
+			bindings = append(bindings, bindingDecl{Name: m[3], Kind: "state", Type: strings.TrimSpace(m[4]), Line: i + 1})
+		case reStateInferred.MatchString(t):
+			m := reStateInferred.FindStringSubmatch(t)
+			bindings = append(bindings, bindingDecl{Name: m[3], Kind: "state", Line: i + 1})
+		case reDerivedTyped.MatchString(t):
+			m := reDerivedTyped.FindStringSubmatch(t)
+			bindings = append(bindings, bindingDecl{Name: m[3], Kind: "derived", Type: strings.TrimSpace(m[4]), Line: i + 1})
+		case reDerivedInferred.MatchString(t):
+			m := reDerivedInferred.FindStringSubmatch(t)
+			bindings = append(bindings, bindingDecl{Name: m[3], Kind: "derived", Line: i + 1})
+		}
+	}
+	return bindings
+}
+
+func nearestBinding(bindings []bindingDecl, name string, line int) *bindingDecl {
+	var best *bindingDecl
+	for i := range bindings {
+		b := &bindings[i]
+		if b.Name != name {
+			continue
+		}
+		if best == nil {
+			best = b
+			continue
+		}
+		bestBefore := best.Line-1 <= line
+		curBefore := b.Line-1 <= line
+		if curBefore && !bestBefore {
+			best = b
+		} else if curBefore == bestBefore && b.Line > best.Line && curBefore {
+			best = b
+		} else if !curBefore && !bestBefore && b.Line < best.Line {
+			best = b
+		}
+	}
+	return best
+}
+
+func bindingMarkdown(b bindingDecl) string {
+	switch b.Kind {
+	case "flow":
+		return fmt.Sprintf("**GoX flow** `%s`\n\nSubscribes the component to a `*flow.Flow` (or `*flow.ActionFlow`); `Sync()` runs automatically at the start of every render.\n\n- `%s.Data`: current state snapshot\n- `%s.Ctrl`: `flow.Controller[T]` (`Get`, `Set`, `Mutate`, `Reset`, `Batch`, `Undo`, `Redo`)\n- `%s.Actions`: custom actions when bound to an `ActionFlow`", b.Name, b.Name, b.Name, b.Name)
+	case "derived flow":
+		return fmt.Sprintf("**GoX derived flow** `%s`\n\nBinds a read-only `*flow.DerivedFlow[R]` that is recomputed automatically on every render.\n\n- `%s.Data`: current derived value\n- `Data` is read-only here; `Ctrl` and `Actions` are not available", b.Name, b.Name)
+	case "derived":
+		title := fmt.Sprintf("**GoX derived** `%s`", b.Name)
+		if b.Type != "" {
+			title += " `" + b.Type + "`"
+		}
+		return title + fmt.Sprintf("\n\nValue recomputed before each render. Use `%s` directly in Go and `{%s}` in views.\n\n`Data` / `Ctrl` / `Actions` namespaces are not used for `derived` bindings.", b.Name, b.Name)
+	default:
+		title := fmt.Sprintf("**GoX state** `%s`", b.Name)
+		if b.Type != "" {
+			title += " `" + b.Type + "`"
+		}
+		return title + fmt.Sprintf("\n\nReactive component-local state. Use `%s` directly in Go and `{%s}` in views.\n\n`Data` / `Ctrl` / `Actions` namespaces are not used for `state` bindings.", b.Name, b.Name)
+	}
+}
+
+func bindingMemberMarkdown(b bindingDecl, member string) string {
+	switch member {
+	case "Data":
+		return fmt.Sprintf("**GoX flow data** `%s.Data`\n\nCurrent value of the `%s` flow binding, refreshed by `Sync()` at the start of every render.", b.Name, b.Name)
+	case "Ctrl":
+		return fmt.Sprintf("**GoX flow controller** `%s.Ctrl`\n\n`flow.Controller[T]` with `Get`, `Set`, `Mutate`, `Reset`, `Batch`, `Undo`, and `Redo`.", b.Name)
+	default:
+		return fmt.Sprintf("**GoX flow actions** `%s.Actions`\n\nCustom business actions exposed by an `ActionFlow` binding. `Data` holds state and `Ctrl` holds built-in mutations.", b.Name)
+	}
+}
+
+func hoverMarkdown(value string) any {
+	return map[string]any{
+		"contents": map[string]any{
+			"kind":  "markdown",
+			"value": value,
+		},
+	}
+}
+
+func isWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+// qualifiedWordAt returns the identifier before a dot and the word under the
+// cursor, e.g. ("ui", "Card") for `ui.Card`.
+func qualifiedWordAt(line string, col int) (string, string) {
+	word := wordAt(line, col)
+	if word == "" {
+		return "", ""
+	}
+	start := col
+	if start >= len(line) || !isWordByte(line[start]) {
+		if start > 0 && isWordByte(line[start-1]) {
+			start--
+		} else {
+			return "", word
+		}
+	}
+	for start > 0 && isWordByte(line[start-1]) {
+		start--
+	}
+	if start < 2 || line[start-1] != '.' {
+		return "", word
+	}
+	end := start - 1
+	begin := end
+	for begin > 0 && isWordByte(line[begin-1]) {
+		begin--
+	}
+	if begin == end {
+		return "", word
+	}
+	return line[begin:end], word
 }
 
 func wordAt(line string, col int) string {

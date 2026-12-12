@@ -103,6 +103,12 @@ type Style struct {
 	FlexShrink     string
 	GridCols       string
 
+	GridTemplateColumns string
+	GridTemplateRows    string
+	GridColumn          string
+	GridRow             string
+	GridAutoFlow        string
+
 	Width     string
 	Height    string
 	MinWidth  string
@@ -124,16 +130,18 @@ type Style struct {
 	Margin  string
 	Padding string
 
-	Bg         string
-	Color      string
-	Border     string
-	Radius     string
-	Shadow     string
-	Opacity    string
-	Cursor     string
-	Transform  string
-	Transition string
-	Animation  string
+	Bg             string
+	Color          string
+	Border         string
+	Radius         string
+	Shadow         string
+	BackdropFilter string
+	Opacity        string
+	Cursor         string
+	UserSelect     string
+	Transform      string
+	Transition     string
+	Animation      string
 
 	FontFamily    string
 	FontSize      string
@@ -195,7 +203,15 @@ func (s Style) CSS() string {
 	writeProp("flex", s.Flex)
 	writeProp("flex-grow", s.FlexGrow)
 	writeProp("flex-shrink", s.FlexShrink)
-	writeProp("grid-template-columns", s.GridCols)
+	gridCols := s.GridCols
+	if s.GridTemplateColumns != "" {
+		gridCols = s.GridTemplateColumns
+	}
+	writeProp("grid-template-columns", gridCols)
+	writeProp("grid-template-rows", s.GridTemplateRows)
+	writeProp("grid-column", s.GridColumn)
+	writeProp("grid-row", s.GridRow)
+	writeProp("grid-auto-flow", s.GridAutoFlow)
 
 	writeProp("width", s.Width)
 	writeProp("height", s.Height)
@@ -222,8 +238,10 @@ func (s Style) CSS() string {
 	writeProp("border", s.Border)
 	writeProp("border-radius", s.Radius)
 	writeProp("box-shadow", s.Shadow)
+	writeProp("backdrop-filter", s.BackdropFilter)
 	writeProp("opacity", s.Opacity)
 	writeProp("cursor", s.Cursor)
+	writeProp("user-select", s.UserSelect)
 	writeProp("transform", s.Transform)
 	writeProp("transition", s.Transition)
 	writeProp("animation", s.Animation)
@@ -514,50 +532,58 @@ func (s Style) Merge(override Style) Style {
 		FlexGrow:       pick(s.FlexGrow, override.FlexGrow),
 		FlexShrink:     pick(s.FlexShrink, override.FlexShrink),
 		GridCols:       pick(s.GridCols, override.GridCols),
-		Width:          pick(s.Width, override.Width),
-		Height:         pick(s.Height, override.Height),
-		MinWidth:       pick(s.MinWidth, override.MinWidth),
-		MaxWidth:       pick(s.MaxWidth, override.MaxWidth),
-		MinHeight:      pick(s.MinHeight, override.MinHeight),
-		MaxHeight:      pick(s.MaxHeight, override.MaxHeight),
-		Position:       pick(s.Position, override.Position),
-		Inset:          pick(s.Inset, override.Inset),
-		Top:            pick(s.Top, override.Top),
-		Right:          pick(s.Right, override.Right),
-		Bottom:         pick(s.Bottom, override.Bottom),
-		Left:           pick(s.Left, override.Left),
-		ZIndex:         pick(s.ZIndex, override.ZIndex),
-		Overflow:       pick(s.Overflow, override.Overflow),
-		BoxSizing:      pick(s.BoxSizing, override.BoxSizing),
-		Margin:         pick(s.Margin, override.Margin),
-		Padding:        pick(s.Padding, override.Padding),
-		Bg:             pick(s.Bg, override.Bg),
-		Color:          pick(s.Color, override.Color),
-		Border:         pick(s.Border, override.Border),
-		Radius:         pick(s.Radius, override.Radius),
-		Shadow:         pick(s.Shadow, override.Shadow),
-		Opacity:        pick(s.Opacity, override.Opacity),
-		Cursor:         pick(s.Cursor, override.Cursor),
-		Transform:      pick(s.Transform, override.Transform),
-		Transition:     pick(s.Transition, override.Transition),
-		Animation:      pick(s.Animation, override.Animation),
-		FontFamily:     pick(s.FontFamily, override.FontFamily),
-		FontSize:       pick(s.FontSize, override.FontSize),
-		FontWeight:     pick(s.FontWeight, override.FontWeight),
-		TextAlign:      pick(s.TextAlign, override.TextAlign),
-		LineHeight:     pick(s.LineHeight, override.LineHeight),
-		LetterSpacing:  pick(s.LetterSpacing, override.LetterSpacing),
-		ContainerType:  pick(s.ContainerType, override.ContainerType),
-		ContainerName:  pick(s.ContainerName, override.ContainerName),
-		Sm:             mergeStylePtr(s.Sm, override.Sm),
-		Md:             mergeStylePtr(s.Md, override.Md),
-		Lg:             mergeStylePtr(s.Lg, override.Lg),
-		Xl:             mergeStylePtr(s.Xl, override.Xl),
-		Hover:          mergeStylePtr(s.Hover, override.Hover),
-		Focus:          mergeStylePtr(s.Focus, override.Focus),
-		Active:         mergeStylePtr(s.Active, override.Active),
-		Dark:           mergeStylePtr(s.Dark, override.Dark),
-		ReducedMotion:  mergeStylePtr(s.ReducedMotion, override.ReducedMotion),
+
+		GridTemplateColumns: pick(s.GridTemplateColumns, override.GridTemplateColumns),
+		GridTemplateRows:    pick(s.GridTemplateRows, override.GridTemplateRows),
+		GridColumn:          pick(s.GridColumn, override.GridColumn),
+		GridRow:             pick(s.GridRow, override.GridRow),
+		GridAutoFlow:        pick(s.GridAutoFlow, override.GridAutoFlow),
+		Width:               pick(s.Width, override.Width),
+		Height:              pick(s.Height, override.Height),
+		MinWidth:            pick(s.MinWidth, override.MinWidth),
+		MaxWidth:            pick(s.MaxWidth, override.MaxWidth),
+		MinHeight:           pick(s.MinHeight, override.MinHeight),
+		MaxHeight:           pick(s.MaxHeight, override.MaxHeight),
+		Position:            pick(s.Position, override.Position),
+		Inset:               pick(s.Inset, override.Inset),
+		Top:                 pick(s.Top, override.Top),
+		Right:               pick(s.Right, override.Right),
+		Bottom:              pick(s.Bottom, override.Bottom),
+		Left:                pick(s.Left, override.Left),
+		ZIndex:              pick(s.ZIndex, override.ZIndex),
+		Overflow:            pick(s.Overflow, override.Overflow),
+		BoxSizing:           pick(s.BoxSizing, override.BoxSizing),
+		Margin:              pick(s.Margin, override.Margin),
+		Padding:             pick(s.Padding, override.Padding),
+		Bg:                  pick(s.Bg, override.Bg),
+		Color:               pick(s.Color, override.Color),
+		Border:              pick(s.Border, override.Border),
+		Radius:              pick(s.Radius, override.Radius),
+		Shadow:              pick(s.Shadow, override.Shadow),
+		BackdropFilter:      pick(s.BackdropFilter, override.BackdropFilter),
+		Opacity:             pick(s.Opacity, override.Opacity),
+		Cursor:              pick(s.Cursor, override.Cursor),
+		UserSelect:          pick(s.UserSelect, override.UserSelect),
+		Transform:           pick(s.Transform, override.Transform),
+		Transition:          pick(s.Transition, override.Transition),
+		Animation:           pick(s.Animation, override.Animation),
+		FontFamily:          pick(s.FontFamily, override.FontFamily),
+		FontSize:            pick(s.FontSize, override.FontSize),
+		FontWeight:          pick(s.FontWeight, override.FontWeight),
+		TextAlign:           pick(s.TextAlign, override.TextAlign),
+		LineHeight:          pick(s.LineHeight, override.LineHeight),
+		LetterSpacing:       pick(s.LetterSpacing, override.LetterSpacing),
+		ContainerType:       pick(s.ContainerType, override.ContainerType),
+		ContainerName:       pick(s.ContainerName, override.ContainerName),
+		Sm:                  mergeStylePtr(s.Sm, override.Sm),
+		Md:                  mergeStylePtr(s.Md, override.Md),
+		Lg:                  mergeStylePtr(s.Lg, override.Lg),
+		Xl:                  mergeStylePtr(s.Xl, override.Xl),
+		Hover:               mergeStylePtr(s.Hover, override.Hover),
+		Focus:               mergeStylePtr(s.Focus, override.Focus),
+		Active:              mergeStylePtr(s.Active, override.Active),
+		Dark:                mergeStylePtr(s.Dark, override.Dark),
+		ReducedMotion:       mergeStylePtr(s.ReducedMotion, override.ReducedMotion),
 	}
 	if len(s.Keyframes) > 0 || len(override.Keyframes) > 0 {
 		out.Keyframes = mergeKeyframes(s.Keyframes, override.Keyframes)

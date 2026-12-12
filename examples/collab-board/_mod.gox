@@ -1,0 +1,5 @@
+// _mod.gox
+map {
+    root -> "./core/App.gox"
+    ui   -> "./core/components/"
+}

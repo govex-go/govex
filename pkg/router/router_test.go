@@ -282,4 +282,28 @@ func TestNavLinkAndOutlet(t *testing.T) {
 	if strings.Contains(buf.String(), "data-gox-link") {
 		t.Fatalf("external link must not have data-gox-link: %s", buf.String())
 	}
+
+	// NoFocus opts an internal link's SPA navigation out of client.js focus
+	// movement (data-gox-no-focus="1"); it is never emitted for external
+	// links, which do not navigate in-page at all.
+	buf.Reset()
+	if err := NewLink(ctx, LinkProps{To: "/about", NoFocus: true}, func(w io.Writer) error {
+		_, err := io.WriteString(w, "About")
+		return err
+	}).Render(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `data-gox-no-focus="1"`) {
+		t.Fatalf("expected data-gox-no-focus on NoFocus internal link: %s", buf.String())
+	}
+	buf.Reset()
+	if err := NewLink(ctx, LinkProps{To: "https://golang.org", NoFocus: true}, func(w io.Writer) error {
+		_, err := io.WriteString(w, "Go")
+		return err
+	}).Render(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "data-gox-no-focus") {
+		t.Fatalf("external NoFocus link must not have data-gox-no-focus: %s", buf.String())
+	}
 }
