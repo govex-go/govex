@@ -9,10 +9,10 @@ import (
 // translateHandlerExpr converts JSX event expressions into a Go call statement:
 //   - `onCreate`                        -> `onCreate()`
 //   - `() => onRename(item.ID, title)`  -> `onRename(item.ID, title)`
-func translateHandlerExpr(expr string) string {
-	_, body := translateEventHandler(expr)
-	return body
-}
+// func translateHandlerExpr(expr string) string {
+// 	_, body := translateEventHandler(expr)
+// 	return body
+// }
 
 // translateEventHandler extracts an optional single arrow parameter name along with the Go body statement.
 // For example `(v) => query = v` returns ("v", "query = v"), while `() => save()` returns ("", "save()").
