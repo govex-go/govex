@@ -6,6 +6,7 @@ on:
     paths:
       - 'website/**'
       - 'scripts/export_pages/**'
+      - 'internal/cli/export.go'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

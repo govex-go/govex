@@ -29,7 +29,7 @@ internal/parser  ->  internal/vex  ->  pkg/runtime  ->  pkg/server (+ client.js)
 - `pkg/runtime`: Manages `Context`, child component reconciliation, state binders, and compiled responsive CSS tracking.
 - `pkg/server`: Serves SSR HTML, WebSocket state patching (`ws.go`), and DOM morphing (`client.js`).
 - `pkg/styles`: Typed CSS structs (`Style`), `CompileClass()`, responsive breakpoints, pseudo-states, `@container` rules, and layout helpers.
-- `internal/cli`: Incremental builder, `.gox/_sdk` extraction, and hot-reload dev proxy (`govex dev`).
+- `internal/cli`: Incremental builder, `.gox/_sdk` extraction, hot-reload dev proxy (`govex dev`), and static site export (`govex export`).
 - `internal/lsp`: Built-in LSP server and line-preserving Go shadow translator.
 
 ---

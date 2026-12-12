@@ -15,8 +15,9 @@ go run ./cmd/govex check website
 go test ./internal/cli -run TestWebsite
 ```
 
-`govex build website -o dist/website` writes a single binary. `go run ./scripts/export_pages` starts that binary, follows
-every internal link from the home page and writes the static copy for GitHub Pages. The examples need a server, so the
+`govex build website -o dist/website` writes a single binary. `go run ./scripts/export_pages` runs
+`govex export website --out dist/pages --base /GoVex`, which starts that binary, follows every internal link from the home
+page and writes the static copy for GitHub Pages. The examples need a server, so the
 static copy says so instead of pretending to work.
 
 ## Where things are

@@ -186,6 +186,12 @@ go run ./cmd/govex build examples/hello -o dist/hello
 ./dist/hello
 ```
 
+Export a static copy for GitHub Pages, Cloudflare Pages or Netlify (see [Static Export](docs/getting-started.md#static-export)):
+
+```bash
+go run ./cmd/govex export examples/hello --out dist/hello-site
+```
+
 ---
 
 ## Examples

@@ -50,7 +50,7 @@ func TestCLIUsageAndVersion(t *testing.T) {
 	}
 	for _, arg := range []string{"help", "-h", "--help"} {
 		code, out, errOut := invokeCLI(t, arg)
-		if code != 0 || !strings.Contains(out, "govex init [dir]") || !strings.Contains(out, "govex parse <file.gox>") || errOut != "" {
+		if code != 0 || !strings.Contains(out, "govex init [dir]") || !strings.Contains(out, "govex parse <file.gox>") || !strings.Contains(out, "govex export [dir]") || errOut != "" {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", arg, code, out, errOut)
 		}
 	}
@@ -69,6 +69,10 @@ func TestCLIArgumentErrors(t *testing.T) {
 		{"compile without file", []string{"compile"}, "", "usage: govex compile"},
 		{"parse missing path", []string{"parse", missing}, "", missing},
 		{"compile missing path", []string{"compile", missing}, "", missing},
+		{"export unknown flag", []string{"export", "--bogus"}, "", "usage: govex export"},
+		{"export out without dir", []string{"export", "--out"}, "", "usage: govex export"},
+		{"export base without path", []string{"export", "--base"}, "", "usage: govex export"},
+		{"export two dirs", []string{"export", "a", "b"}, "", "usage: govex export"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, out, errOut := invokeCLI(t, tc.args...)
@@ -202,6 +206,65 @@ func TestCLIInit(t *testing.T) {
 		code, _, errOut = invokeCLI(t, badArgs...)
 		if code == 0 || errOut == "" {
 			t.Errorf("%v: expected non-zero exit with error message, got exit=%d stderr=%q", badArgs, code, errOut)
+		}
+	}
+}
+
+func TestCLIExport(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs a GoVex app")
+	}
+	base := t.TempDir()
+	appDir := filepath.Join(base, "site")
+	if code, _, errOut := invokeCLI(t, "init", appDir); code != 0 {
+		t.Fatalf("govex init failed: exit=%d stderr=%q", code, errOut)
+	}
+	outDir := filepath.Join(base, "dist")
+	code, out, errOut := invokeCLI(t, "export", appDir, "--out", outDir, "--base=/demo")
+	if code != 0 {
+		t.Fatalf("govex export failed: exit=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+	if !strings.Contains(out, "Exported") {
+		t.Errorf("unexpected export output:\n%s", out)
+	}
+	for _, rel := range []string{"index.html", "about/index.html", "404.html", "favicon.svg", ".nojekyll"} {
+		if _, err := os.Stat(filepath.Join(outDir, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("missing %s: %v", rel, err)
+		}
+	}
+	home, err := os.ReadFile(filepath.Join(outDir, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(home), `href="/demo/about"`) || !strings.Contains(string(home), `href="/demo/favicon.svg"`) {
+		t.Errorf("index.html links were not rewritten for --base /demo:\n%s", home)
+	}
+}
+
+func TestParseExportArgs(t *testing.T) {
+	for _, tc := range []struct {
+		args           []string
+		dir, out, base string
+		force          bool
+	}{
+		{nil, ".", "dist", "", false},
+		{[]string{"site", "--out", "o", "--base", "/b"}, "site", "o", "/b", false},
+		{[]string{"-o", "o"}, ".", "o", "", false},
+		{[]string{"--out=o", "--base=/b"}, ".", "o", "/b", false},
+		{[]string{"-o=o", "site", "--force"}, "site", "o", "", true},
+	} {
+		opts, err := parseExportArgs(tc.args)
+		if err != nil {
+			t.Errorf("parseExportArgs(%q): %v", tc.args, err)
+			continue
+		}
+		if opts.ProjectDir != tc.dir || opts.OutDir != tc.out || opts.BasePath != tc.base || opts.Force != tc.force {
+			t.Errorf("parseExportArgs(%q) = %+v", tc.args, opts)
+		}
+	}
+	for _, args := range [][]string{{"-o="}, {"--out="}, {"--force=1"}, {"-f"}} {
+		if _, err := parseExportArgs(args); err == nil || !strings.Contains(err.Error(), "usage: govex export") {
+			t.Errorf("parseExportArgs(%q) error = %v, want a usage error", args, err)
 		}
 	}
 }

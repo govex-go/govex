@@ -107,9 +107,25 @@ The entrypoint file must be named `App.gox` and must declare `export component A
 | `govex check [dir]` | Checks the project's Vex sources, aliases and entrypoint without writing generated files or running the Go toolchain. Defaults to the current directory. Warnings are reported; errors give a non-zero exit status. |
 | `govex dev [dir] [--port \| -p 3000]` | Starts the hot-reload dev proxy and watches `.gox`, `.go`, `.css`, and `_mod.gox` files. |
 | `govex build [dir] [-o \| --out <binary>]` | Compiles all `.gox` files via Vex and produces a stripped native production binary. |
+| `govex export [dir] [--out dist] [--base /subpath] [--force]` | Builds the app, runs it on a free local port and writes its pages as a static site (see [Static Export](#static-export)). |
 | `govex lsp` | Starts the GoVex Language Server over stdio (used by editor extensions). |
 | `govex parse <file.gox> [--json]` | Parses a `.gox` file and prints its AST and resolved imports. |
 | `govex compile <file.gox> [--out <dir>] [--stdout]` | Compiles a `.gox` file to Go source. |
+
+### Static Export
+
+`govex export` turns a GoVex app into plain files for GitHub Pages, Cloudflare Pages, Netlify or any static host:
+
+```bash
+govex export . --out dist --base /my-repo
+```
+
+- It builds the app, starts it on a free `127.0.0.1` port, and requests `/`, every route in `_app.gox` without `{params}`, and every root-relative `<a href>` it finds on those pages. Each page is written as `<path>/index.html`; the app's 404 page becomes `404.html`.
+- `--out` (default `dist`) is emptied before each export. It may not be the project directory, the current directory, the static assets folder, a parent of any of them, or a directory inside the static assets folder. An existing `--out` that is not empty must contain the `.nojekyll` file left by an earlier export; pass `--force` to replace any other directory.
+- Links are percent-decoded and cleaned before they become file names, so `..` and `%2e%2e` segments cannot write outside `--out`. Links that cannot be decoded or that contain a backslash or NUL byte are skipped with a log line.
+- `--base` prefixes root-relative `href`, `src` and `content` attributes, for sites served from a subpath such as `https://user.github.io/my-repo/`. Omit it when the site is served from the domain root.
+- The `static` directory from `_app.gox` (or `public/`) is copied as is, and an empty `.nojekyll` file is added for GitHub Pages.
+- Exported pages have no server: `/_gox/client.js` is replaced with a small script that runs client-only `@js(...)` click handlers. State changes and other server events do nothing, and pages behind `{params}` are only exported when another page links to them.
 
 ---
 

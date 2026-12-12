@@ -90,6 +90,12 @@ func run(args []string) int {
 			return 1
 		}
 
+	case "export":
+		if err := runExport(args[1:]); err != nil {
+			cli.PrintBuildError("Export Error", err)
+			return 1
+		}
+
 	case "lsp":
 		if err := lsp.NewServer(os.Stdin, os.Stdout).Serve(); err != nil {
 			fmt.Fprintf(os.Stderr, "govex lsp error: %v\n", err)
@@ -153,6 +159,7 @@ Usage:
   govex check [dir]                                Check project sources without building a binary
   govex doctor [dir]                               Diagnose local environment and project setup
   govex build [dir] [-o <binary>]                  Compile .gox files with Vex and build a single native binary
+  govex export [dir] [--out dist] [--base /subpath] [--force] Export the app's pages as a static site (GitHub Pages, Netlify, ...)
   govex lsp                                        Start the GoVex Language Server (LSP over stdio)
   govex parse <file.gox> [--json]                  Parse a .gox file and inspect its AST & resolved imports
   govex compile <file.gox> [--out <dir>] [--stdout] Compile a .gox file to Go using Vex
@@ -255,6 +262,57 @@ func runDoctor(args []string) error {
 		return fmt.Errorf("doctor checks failed with exit code %d", code)
 	}
 	return nil
+}
+
+const exportUsage = "usage: govex export [dir] [--out dist] [--base /subpath] [--force]"
+
+func runExport(args []string) error {
+	opts, err := parseExportArgs(args)
+	if err != nil {
+		return err
+	}
+	_, err = cli.Export(opts)
+	return err
+}
+
+func parseExportArgs(args []string) (cli.ExportOptions, error) {
+	opts := cli.ExportOptions{ProjectDir: ".", OutDir: "dist"}
+	hasDir := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--out" || arg == "-o" || arg == "--base":
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return opts, fmt.Errorf("%s requires a value\n%s", arg, exportUsage)
+			}
+			i++
+			if arg == "--base" {
+				opts.BasePath = args[i]
+			} else {
+				opts.OutDir = args[i]
+			}
+		case strings.HasPrefix(arg, "--out="):
+			opts.OutDir = strings.TrimPrefix(arg, "--out=")
+		case strings.HasPrefix(arg, "-o="):
+			opts.OutDir = strings.TrimPrefix(arg, "-o=")
+		case strings.HasPrefix(arg, "--base="):
+			opts.BasePath = strings.TrimPrefix(arg, "--base=")
+		case arg == "--force":
+			opts.Force = true
+		case strings.HasPrefix(arg, "-"):
+			return opts, fmt.Errorf("unknown flag %q\n%s", arg, exportUsage)
+		default:
+			if hasDir {
+				return opts, fmt.Errorf("unexpected extra argument %q\n%s", arg, exportUsage)
+			}
+			opts.ProjectDir = arg
+			hasDir = true
+		}
+	}
+	if strings.TrimSpace(opts.OutDir) == "" {
+		return opts, fmt.Errorf("--out requires a directory\n%s", exportUsage)
+	}
+	return opts, nil
 }
 
 func runBuild(dir, outBin string) error {
