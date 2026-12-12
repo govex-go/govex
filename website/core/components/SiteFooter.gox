@@ -1,0 +1,50 @@
+mod ui
+
+import (
+    "govex/router"
+    "website/core/theme"
+)
+
+// SiteFooter closes every page. With peek set, the gopher looks over its edge.
+export component SiteFooter(peek bool) {
+    return (
+        <div>
+            @go(if peek {
+                <div style={theme.PeekRow}>
+                    <img src="/art/peek.svg" alt="" width="320" height="160" style={theme.Peek} />
+                </div>
+            })
+            <footer class="site-footer">
+                <div style={theme.FooterGrid}>
+                    <div style={theme.FooterAbout}>
+                        <strong class="footer-name">GoVex</strong>
+                        <p>This site is a GoVex app. Read its source to see how it is made.</p>
+                        <small>MIT licensed</small>
+                    </div>
+                    <div style={theme.FooterLinks}>
+                        <nav aria-label="Docs">
+                            <h2>Docs</h2>
+                            <router.Link to="/docs/getting-started">Getting started</router.Link>
+                            <router.Link to="/docs/routing">Routing</router.Link>
+                            <router.Link to="/docs/styling-and-responsive">Styling</router.Link>
+                            <router.Link to="/docs" exact>All guides</router.Link>
+                        </nav>
+                        <nav aria-label="Examples">
+                            <h2>Examples</h2>
+                            <router.Link to="/examples/pixel-wall">Pixel wall</router.Link>
+                            <router.Link to="/examples/undo-board">Undo board</router.Link>
+                            <router.Link to="/examples/minesweeper">Minesweeper</router.Link>
+                            <router.Link to="/examples" exact>All examples</router.Link>
+                        </nav>
+                        <nav aria-label="Project">
+                            <h2>Project</h2>
+                            <a href="https://github.com/newoxanamerym/GoVex"><i class="ic ic-github" aria-hidden="true"></i>Source</a>
+                            <a href="https://github.com/newoxanamerym/GoVex/discussions"><i class="ic ic-message-circle" aria-hidden="true"></i>Discussions</a>
+                            <a href="https://github.com/newoxanamerym/GoVex/issues"><i class="ic ic-circle-dot" aria-hidden="true"></i>Issues</a>
+                        </nav>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    )
+}

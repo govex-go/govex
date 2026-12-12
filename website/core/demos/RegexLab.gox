@@ -1,0 +1,41 @@
+mod demos
+
+import "website/core/play"
+
+export component RegexLab() {
+    state pattern = `\b\w+@(\w+)\.com\b`
+    state text = "ada@example.com, grace@navy.com, ada@example.org"
+    derived result = play.FindMatches(pattern, text)
+
+    return (
+        <div class="stack">
+            <label class="field">
+                <span>Pattern</span>
+                <input
+                    type="text"
+                    class="mono"
+                    maxlength="200"
+                    aria-invalid={result.Problem != ""}
+                    bind:live:80={pattern}
+                />
+            </label>
+            <p class={result.Class()} role="status">{result.Summary()}</p>
+            <label class="field">
+                <span>Text</span>
+                <textarea
+                    rows="3"
+                    class="mono"
+                    maxlength="2000"
+                    bind:live:80={text}
+                ></textarea>
+            </label>
+            <pre class="matches">@go(for _, part := range result.Parts {
+                if part.Match {
+                    <mark>{part.Text}</mark>
+                } else {
+                    <span>{part.Text}</span>
+                }
+            })</pre>
+        </div>
+    )
+}

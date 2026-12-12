@@ -2,67 +2,71 @@ mod pages
 
 import (
     "govex/router"
+    "website/core/guides"
     "website/core/theme"
 )
 
-type docGuide struct {
-    Slug  string
-    Title string
-    Summary string
-}
-
 export component Docs(nav *router.Nav, slug string) {
-    activeSlug := slug
-    if activeSlug == "" {
-        activeSlug = "getting-started"
-    }
-    nav.SetTitle("Docs: " + activeSlug)
-
-    guides := []docGuide{
-        {Slug: "getting-started", Title: "Getting Started", Summary: "Installation, CLI commands, project layout, and VS Code setup."},
-        {Slug: "syntax-and-imports", Title: "Syntax and Imports", Summary: ".gox structure, _mod.gox, @go/@js/@style boundaries, and diagnostics."},
-        {Slug: "flow-state", Title: "Decentralized State Management", Summary: "govex/flow Data / Ctrl / Actions, session vaults, DefineShared, and Batch."},
-        {Slug: "routing", Title: "Routing and Multi-Page Apps", Summary: "_app.gox, radix-tree routes, persistent layouts, guards, and static assets."},
-        {Slug: "styling-and-responsive", Title: "Styling and Responsive Design", Summary: "govex/styles breakpoints, Dark mode, container queries, and Keyframes."},
-        {Slug: "testing-components", Title: "Testing Components & Routes", Summary: "In-memory MountTestComponent and MountTestRouter harnesses."},
-        {Slug: "architecture", Title: "Architecture", Summary: "Compiler pipeline, embedded SDK, WebSocket runtime, and LSP design."},
-    }
+    state query = ""
+    derived found = guides.Filter(query)
+    guide, prev, next, ok := guides.Find(slug)
+    nav.SetTitle(guide.Title)
 
     return (
-        <section style={theme.Card}>
-            <span style={theme.SectionEyebrow}>Documentation</span>
-            <h1 style={theme.SectionTitle}>GoVex Guides</h1>
-            <p style={theme.SectionSub}>
-                Current topic: <code>{activeSlug}</code>. Full in-app stdlib Markdown rendering for <code>docs/*.md</code> is open for contributors in Issue #69!
-            </p>
-            <div style={theme.Notice}>
-                Want to help render all guides directly inside this page with zero external Go dependencies?
-                Pick up <a href="https://github.com/newoxanamerym/GoVex/issues/69" target="_blank" rel="noopener noreferrer" style={theme.FooterLink}>Issue #69 on GitHub</a>.
-            </div>
-            <div style={theme.SectionWrap}>
-                <div style={theme.FeatureGrid}>
-                    @go(for _, g := range guides {
-                        <article style={theme.DocRow}>
-                            <div>
-                                <h2 style={theme.FeatureTitle}>{g.Title}</h2>
-                                <p style={theme.FeatureBody}>{g.Summary}</p>
-                            </div>
-                            <a
-                                href={"https://github.com/newoxanamerym/GoVex/blob/master/docs/" + g.Slug + ".md"}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                style={theme.SmallBtn}
-                            >
-                                View Markdown
-                            </a>
-                        </article>
-                    })
+        <div>
+            @go(if !ok {
+                <NotFound nav={nav} />
+            } else {
+                <div style={theme.GuideGrid}>
+                    <aside class="guide-nav">
+                        <details class="guide-picker" key={guide.Slug}>
+                            <summary><i class={"px s24 px-" + guide.Icon} aria-hidden="true"></i>{guide.Title}<i class="ic ic-chevron-down" aria-hidden="true"></i></summary>
+                            <nav aria-label="Guides">
+                                @go(for _, g := range guides.All() {
+                                    <router.Link to={"/docs/" + g.Slug}><i class={"px s24 px-" + g.Icon} aria-hidden="true"></i>{g.Title}</router.Link>
+                                })
+                            </nav>
+                        </details>
+                        <div class="guide-side">
+                            <label class="search">
+                                <i class="ic ic-search" aria-hidden="true"></i>
+                                <input type="search" placeholder="Filter the guides" aria-label="Filter the guides" bind:live:80={query} />
+                            </label>
+                            <nav aria-label="Guides">
+                                @go(for _, g := range found {
+                                    <router.Link to={"/docs/" + g.Slug}><i class={"px s24 px-" + g.Icon} aria-hidden="true"></i>{g.Title}</router.Link>
+                                })
+                            </nav>
+                            @go(if len(found) == 0 {
+                                <p class="hint">No guide matches. <button type="button" class="link" onClick={() => query = ""}>Clear</button></p>
+                            })
+                        </div>
+                    </aside>
+                    <article style={theme.Article}>
+                        <header style={theme.ArticleHead}>
+                            <i class={"px s72 px-" + guide.Icon} aria-hidden="true"></i>
+                            <h1 style={theme.ArticleTitle}>{guide.Title}</h1>
+                            <p style={theme.Lead}>{guide.Summary}</p>
+                            <a class="more" href={"https://github.com/newoxanamerym/GoVex/edit/master/docs/" + guide.Slug + ".md"}><i class="ic ic-pencil" aria-hidden="true"></i>Edit this guide on GitHub</a>
+                        </header>
+                        <div class="prose">{guide.Doc.Body}</div>
+                        <nav style={theme.Steps} aria-label="More guides">
+                            @go(if prev.Slug != "" {
+                                <router.Link to={"/docs/" + prev.Slug} class="step"><i class="ic ic-arrow-left" aria-hidden="true"></i><span><small>Previous</small>{prev.Title}</span></router.Link>
+                            })
+                            @go(if next.Slug != "" {
+                                <router.Link to={"/docs/" + next.Slug} class="step next"><span><small>Next</small>{next.Title}</span><i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
+                            })
+                        </nav>
+                    </article>
+                    <nav class="outline" aria-label="On this page">
+                        <p>On this page</p>
+                        @go(for _, h := range guide.Outline() {
+                            <a href={"#" + h.ID} data-level={h.Level}>{h.Text}</a>
+                        })
+                    </nav>
                 </div>
-            </div>
-            <div style={theme.HeroActions}>
-                <router.Link to="/" style={theme.SecondaryBtn}>Back to Home</router.Link>
-                <router.Link to="/examples" style={theme.PrimaryBtn}>Explore Examples</router.Link>
-            </div>
-        </section>
+            })
+        </div>
     )
 }

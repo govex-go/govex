@@ -1,0 +1,62 @@
+mod pages
+
+import (
+    "govex/router"
+    "website/core/catalog"
+    "website/core/guides"
+    "website/core/theme"
+)
+
+from "ui" use { SourceView }
+from "demos" use { Stage }
+
+export component Example(nav *router.Nav, slug string) {
+    example, prev, next, ok := catalog.Find(slug)
+    guide, _, _, _ := guides.Find(example.Guide)
+    nav.SetTitle(example.Title)
+
+    return (
+        <div>
+            @go(if !ok {
+                <NotFound nav={nav} />
+            } else {
+                <section style={theme.ExampleTop}>
+                    <div style={theme.ExampleBar}>
+                        <nav class="crumb" aria-label="Breadcrumb">
+                            <router.Link to="/examples" exact>Examples</router.Link>
+                            <i class="ic ic-chevron-right" aria-hidden="true"></i>
+                            <span aria-current="page">{example.Title}</span>
+                        </nav>
+                        <nav class="neighbours" aria-label="More examples">
+                            <router.Link to={"/examples/" + prev.Slug} class="more"><i class="ic ic-arrow-left" aria-hidden="true"></i>{prev.Title}</router.Link>
+                            <router.Link to={"/examples/" + next.Slug} class="more">{next.Title}<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
+                        </nav>
+                    </div>
+                    <div style={theme.ExampleHead}>
+                        <i class={"px s96 px-" + example.Icon} aria-hidden="true"></i>
+                        <div>
+                            <h1 style={theme.ArticleTitle}>{example.Title}</h1>
+                            <p class="detail">{example.Detail}</p>
+                        </div>
+                    </div>
+                </section>
+                <div style={theme.ExampleBody}>
+                    <div style={theme.ExampleSide}>
+                        <Stage key={example.Slug} slug={example.Slug} />
+                        <p class="static-note">This is the static copy of the site, so the example does not answer. <a href="https://github.com/newoxanamerym/GoVex/tree/master/website">Run it from a clone</a> to use it.</p>
+                        <section class="wire">
+                            <h2>Between browser and server<span>Measured in this tab</span></h2>
+                            <wire-log rows="4"></wire-log>
+                        </section>
+                        <router.Link to={"/docs/" + guide.Slug} class="behind">
+                            <i class={"px s48 px-" + guide.Icon} aria-hidden="true"></i>
+                            <span><small>The guide behind this example</small>{guide.Title}</span>
+                            <i class="ic ic-arrow-right" aria-hidden="true"></i>
+                        </router.Link>
+                    </div>
+                    <SourceView key={example.Slug} files={example.Files} />
+                </div>
+            })
+        </div>
+    )
+}

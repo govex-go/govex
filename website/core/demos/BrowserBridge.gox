@@ -1,0 +1,40 @@
+mod demos
+
+import "time"
+
+export component BrowserBridge() {
+    state asked = false
+    state language = ""
+    state size = ""
+    state clock = ""
+
+    ask := func() {
+        language = @js[string](navigator.language)
+        size = @js[string](innerWidth + " x " + innerHeight)
+        minutes := @js[int](-new Date().getTimezoneOffset())
+        here := time.FixedZone("", minutes*60)
+        clock = time.Now().In(here).Format("Monday, 15:04:05")
+        asked = true
+    }
+
+    return (
+        <div class="stack">
+            <p class="lead">A Go handler asks the browser three questions, then works out your local time on the server.</p>
+            <div class="toolbar">
+                <button type="button" class="btn" onClick={ask}>Ask the browser</button>
+            </div>
+            @go(if asked {
+                <dl class="facts">
+                    <div><dt>Language</dt><dd>{language}</dd></div>
+                    <div><dt>Window</dt><dd>{size}</dd></div>
+                    <div><dt>Server clock, your time zone</dt><dd>{clock}</dd></div>
+                </dl>
+            } else {
+                <div class="empty">
+                    <strong>Nothing asked yet</strong>
+                    <span>Nothing is read until you press the button.</span>
+                </div>
+            })
+        </div>
+    )
+}

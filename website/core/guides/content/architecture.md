@@ -1,0 +1,96 @@
+# Architecture
+
+GoVex splits responsibilities cleanly between **compile-time code generation** (Vex), **minimal browser transport** (a ~3 KB JS client + WebSocket server), and **pure Go runtime reconciliation**.
+
+---
+
+## Execution Pipeline
+
+```text
+  [1. Compile / Dev]
+  core/*.gox  ──(Vex)──▶  .gox/gen/<mod>/*_gox.go  (+ generated .gox/main.go)
+                                │
+                           (go build)
+                                ▼
+                    Native binary (.gox/dev-server or dist/<app>)
+
+  [2. Runtime]
+  +-------------------------------------------------------------------+
+  | Go HTTP / WebSocket Server            Browser (~3 KB client.js)   |
+  |                                                                   |
+  | 1. GET /                              <── Initial page request    |
+  |    NewApp(ctx) -> Render()            ──▶ SSR HTML + CSS styles   |
+  |                                                                   |
+  | 2. Upgrade /_gox/ws                   <═> Live WebSocket session  |
+  |    (holds per-tab state in RAM)                                   |
+  |                                                                   |
+  | 3. Event {type:"event", id, binds}    <── Click / Submit / Input  |
+  |    -> Executes Go handler                                         |
+  |    -> Re-renders HTML + dynamic CSS   ──▶ Head CSS + DOM morphing |
+  |                                                                   |
+  | 4. EvalJS[T] waits on @js[T](...)     ──▶ Executes JS expression  |
+  |    (goroutine resumes on result)      <── {type:"js_result"}      |
+  +-------------------------------------------------------------------+
+```
+
+---
+
+## Package Map
+
+| Package | Responsibility |
+| --- | --- |
+| `cmd/govex` | CLI entrypoint (`dev`, `build`, `lsp`, `parse`, `compile`). |
+| `internal/parser` | Lexer/parser for `.gox` files (`mod`, `from`, `import`, `component`, `state`, `derived`, HTML/JSX, `@go`, `@js`, `@style`). |
+| `internal/modfile` | Parser and validator for `_mod.gox` / `_mods.gox` alias manifests (`E010`–`E021`, `W022`). |
+| `internal/vex` | `.gox` -> `.go` transpiler, import & cycle validation (`E001`–`E032`), sibling component resolution, and event/HTML emission. |
+| `internal/diag` | Canonical structured diagnostics (`file:line:col Code message + hints`) and Levenshtein suggestions. |
+| `internal/cli` | Incremental builder, `.gox/_sdk` extractor, reverse-proxy hot-reload dev server (`govex dev`), and error overlay HTML. |
+| `internal/lsp` | GoVex Language Server over stdio + line-preserving shadow `.go` translator + `gopls` proxy. |
+| `pkg/runtime` | Per-session `Context`, child reconciliation (`MountChild`, `PropsSig`, pruning), HTML escaping, and dynamic style registry. |
+| `pkg/server` | HTTP SSR handler, pure Go RFC 6455 WebSocket engine (`ws.go`), live patching, and embedded `client.js` DOM morphing. |
+| `pkg/styles` | Typed Flutter-inspired `Style` struct, deterministic responsive CSS compiler (`CompileClass`), and layout helpers. |
+| `pkg/embed.go` | `//go:embed` archive of `pkg/runtime`, `pkg/server`, and `pkg/styles` so standalone `govex` binaries require no external repo checkout. |
+
+---
+
+## Child Reconciliation
+
+During each render pass in `wsSession.pushPatch` and `handleIndex`:
+
+1. `ctx.BeginRender()` resets child `seen` flags and clears per-render compiled CSS rules.
+2. Each mounted child component calls `ctx.MountChild(key, propsSig, factory)`:
+   - Reuses the existing instance (preserving local `state`) when `key` and `propsSig` match.
+   - Re-initializes the child instance when props change.
+3. `ctx.EndRender()` prunes any child instances that were no longer rendered.
+
+---
+
+## HTTP Middleware & Custom Handlers
+
+`server.App` exposes standard Go HTTP extension hooks while keeping SSR, static asset serving, and `/_gox/ws` WebSocket upgrades on the same server:
+
+- `App.Use(mw ...func(http.Handler) http.Handler)` wraps the underlying `http.ServeMux` in registration order (first registered runs outermost) across SSR, static, WebSocket, and custom routes.
+- `upgradeWebSocket` uses `http.NewResponseController(w).Hijack()`, so middleware that wraps `http.ResponseWriter` while implementing `Unwrap() http.ResponseWriter` preserves WebSocket hijacking on `/_gox/ws`.
+- `App.Handle(pattern, handler)` and `App.HandleFunc(pattern, fn)` register custom endpoints on the underlying `http.ServeMux` alongside GoVex routes (`/` catch-all, `/_gox/client.js`, `/_gox/ws`).
+- `App.ListenAndServe(addr)` shuts down gracefully on `SIGINT`/`SIGTERM`. `App.Shutdown(ctx)` stops accepting connections, drains in-flight requests, sends active WebSocket sessions a `1001 Going Away` close frame, and returns when connections drain or `ctx` expires. `App.ListenAndServeContext(ctx, addr, timeout)` accepts a caller-supplied shutdown trigger and bounded timeout. Generated server binaries wire `signal.NotifyContext` for `SIGINT`/`SIGTERM` with a 10s shutdown bound.
+
+---
+
+## Embedded SDK
+
+Standalone `govex` binaries embed the runtime, server, and styles packages via `pkg/embed.go`. When building a user project outside the GoVex source repository, `internal/cli/builder.go` extracts those sources into `.gox/_sdk/` and wires `.gox/go.mod` with:
+
+```go
+replace github.com/newoxanamerym/GoVex => ./_sdk
+```
+
+User projects that also contain a root `go.mod` automatically have their module path, `require` directives, and `go.sum` merged into `.gox/go.mod`. The extracted SDK declares Go 1.22. The generated workspace uses that minimum unless the project's root `go.mod` asks for a newer version.
+
+---
+
+## Language Server (`internal/lsp`)
+
+To give editors full Go type checking, hover docs, completion, and go-to-definition inside `.gox` files:
+
+1. `shadow.go` translates each `.gox` buffer into a **1:1 line-preserving** shadow `.go` file (`colDeltas` maps column shifts where `mod` becomes `package` or `state`/`derived` become `:=`).
+2. `internal/lsp/server.go` handles GoX-native features (`from` completion scoped to `_mod.gox`, `.css` completions, component/CSS go-to-definition, and Vex/modfile diagnostics) and proxies Go expressions/imports to a managed `gopls` subprocess.

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +37,28 @@ func TestWebsiteRoutes(t *testing.T) {
 	}
 }
 
+// The site embeds copies of docs/*.md because go:embed cannot leave its module.
+func TestWebsiteGuidesMatchDocs(t *testing.T) {
+	root := detectGoXRepoRoot()
+	docs, err := filepath.Glob(filepath.Join(root, "docs", "*.md"))
+	if err != nil || len(docs) == 0 {
+		t.Fatalf("no docs found: %v", err)
+	}
+	for _, doc := range docs {
+		want, err := os.ReadFile(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Base(doc)
+		got, err := os.ReadFile(filepath.Join(root, "website", "core", "guides", "content", name))
+		if err != nil || normalizeEOL(got) != normalizeEOL(want) {
+			t.Errorf("website guide is out of date, run: cp docs/%s website/core/guides/content/", name)
+		}
+	}
+}
+
+func normalizeEOL(b []byte) string { return strings.ReplaceAll(string(b), "\r\n", "\n") }
+
 const websiteRoutesTest = `package main
 
 import (
@@ -59,10 +82,13 @@ func TestRoutes(t *testing.T) {
 		status int
 		body   []string
 	}{
-		{"/", http.StatusOK, []string{"Read the Docs"}},
-		{"/docs/getting-started", http.StatusOK, []string{"<title>Docs: getting-started | GoVex</title>", "Getting Started"}},
-		{"/examples", http.StatusOK, []string{"<title>Examples | GoVex</title>", "Routing Tour"}},
-		{"/does-not-exist", http.StatusNotFound, []string{"Page Not Found", "/does-not-exist"}},
+		{"/", http.StatusOK, []string{"<title>GoVex, web apps written in Go</title>", "Write the whole web app in Go"}},
+		{"/docs", http.StatusOK, []string{"<title>Docs | GoVex</title>", "/docs/architecture"}},
+		{"/docs/getting-started", http.StatusOK, []string{"<title>Getting started | GoVex</title>", "go install"}},
+		{"/docs/does-not-exist", http.StatusNotFound, []string{"This page fell off the wall", "/docs/does-not-exist"}},
+		{"/examples", http.StatusOK, []string{"<title>Examples | GoVex</title>", "/examples/minesweeper"}},
+		{"/examples/undo-board", http.StatusOK, []string{"<title>Undo board | GoVex</title>", "UndoBoard.gox"}},
+		{"/does-not-exist", http.StatusNotFound, []string{"This page fell off the wall", "/does-not-exist"}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			w := httptest.NewRecorder()
@@ -78,8 +104,8 @@ func TestRoutes(t *testing.T) {
 			}
 			if tc.status == http.StatusNotFound {
 				for _, link := range []string{
-					"<a[^>]* href=\"/\"[^>]*>\\s*Back to Home\\s*</a>",
-					"<a[^>]* href=\"/docs\"[^>]*>\\s*Browse Docs\\s*</a>",
+					"<a[^>]* href=\"/\"[^>]*>\\s*Go home\\s*</a>",
+					"<a[^>]* href=\"/docs\"[^>]*>\\s*Browse the guides\\s*</a>",
 				} {
 					if !regexp.MustCompile(link).MatchString(body) {
 						t.Errorf("404 page missing navigation matching %s", link)

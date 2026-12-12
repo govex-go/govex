@@ -1,0 +1,34 @@
+mod demos
+
+import (
+    "fmt"
+    "govex/styles"
+)
+
+export component AutoGrid() {
+    state width = 130
+    state gap = 12
+    derived grid = styles.AutoGrid(fmt.Sprintf("%dpx", width), fmt.Sprintf("%dpx", gap))
+
+    return (
+        <div class="stack">
+            <div class="split-inputs two">
+                <label class="slider">
+                    <span>Narrowest column</span>
+                    <b>{width}px</b>
+                    <input type="range" min="60" max="260" step="10" bind:live:30={width} />
+                </label>
+                <label class="slider">
+                    <span>Gap</span>
+                    <b>{gap}px</b>
+                    <input type="range" min="0" max="32" step="2" bind:live:30={gap} />
+                </label>
+            </div>
+            <div style={grid}>
+                @go(for i := range 9 {
+                    <div class={fmt.Sprintf("tile tile-%d", i%4)}>{i + 1}</div>
+                })
+            </div>
+        </div>
+    )
+}

@@ -1,0 +1,54 @@
+mod demos
+
+import (
+    "fmt"
+    "website/core/play"
+)
+
+export component Minesweeper() {
+    state game = play.NewGame()
+    state flagging = false
+
+    press := func(r, c int) {
+        if flagging {
+            game.Flag(r, c)
+        } else {
+            game.Open(r, c)
+        }
+    }
+
+    return (
+        <div class="stack">
+            <div class="toolbar">
+                <button
+                    type="button"
+                    class="btn quiet"
+                    aria-pressed={flagging}
+                    onClick={() => flagging = !flagging}
+                >
+                    <i class="ic ic-flag" aria-hidden="true"></i>Place flags
+                </button>
+                <button
+                    type="button"
+                    class="btn quiet"
+                    onClick={() => game = play.NewGame()}
+                >
+                    <i class="ic ic-rotate-ccw" aria-hidden="true"></i>New game
+                </button>
+            </div>
+            <div class="mines" role="group" aria-label="Minefield">
+                @go(for r := range play.MineRows {
+                    for c := range play.MineCols {
+                        <button
+                            type="button"
+                            class={game.Class(r, c)}
+                            aria-label={fmt.Sprintf("Row %d, column %d, %s", r+1, c+1, game.Look(r, c))}
+                            onClick={() => press(r, c)}
+                        >{game.Label(r, c)}</button>
+                    }
+                })
+            </div>
+            <p class="hint" role="status">{game.Status()}</p>
+        </div>
+    )
+}

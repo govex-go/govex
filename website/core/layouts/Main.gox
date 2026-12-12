@@ -5,41 +5,45 @@ import (
     "website/core/theme"
 )
 
-export component Main() {
+from "ui" use { SiteFooter }
+
+export component Main(nav *router.Nav) {
+    home := nav.IsExact("/")
+
     return (
         <div style={theme.Shell}>
-            <header style={theme.Header}>
-                <router.Link to="/" style={theme.Brand}>
-                    <img src="/icon.png" alt="GoVex" style={theme.LogoIcon} />
-                    <span>GoVex</span>
-                </router.Link>
-                <nav style={theme.Nav}>
-                    <router.Link to="/" style={theme.NavLink} activeStyle={theme.ActiveNavLink}>Home</router.Link>
-                    <router.Link to="/docs" style={theme.NavLink} activeStyle={theme.ActiveNavLink}>Docs</router.Link>
-                    <router.Link to="/examples" style={theme.NavLink} activeStyle={theme.ActiveNavLink}>Examples</router.Link>
-                    <a href="https://github.com/newoxanamerym/GoVex" target="_blank" rel="noopener noreferrer" style={theme.ExtLink}>GitHub</a>
-                    <button
-                        type="button"
-                        style={theme.ThemeBtn}
-                        aria-label="Toggle dark mode"
-                        title="Toggle dark mode"
-                        onClick={@js(document.body.classList.toggle("dark"))}
-                    >
-                        ◐
-                    </button>
-                </nav>
+            <a class="skip" href="#content">Skip to content</a>
+            <header class="site-header" data-home={home}>
+                <div style={theme.HeaderBar}>
+                    <router.Link to="/" class="brand">
+                        <img src="/art/mascot.svg" alt="" width="44" height="35" />
+                        <span>GoVex</span>
+                    </router.Link>
+                    <div class="header-end">
+                        <nav id="site-menu" class="site-nav" aria-label="Main">
+                            <router.Link to="/docs" class="nav-link"><i class="px px-syntax s40" aria-hidden="true"></i>Docs</router.Link>
+                            <router.Link to="/examples" class="nav-link"><i class="px px-grid s40" aria-hidden="true"></i>Examples</router.Link>
+                            <a class="nav-link" href="https://github.com/newoxanamerym/GoVex"><i class="ic ic-github" aria-hidden="true"></i>GitHub</a>
+                        </nav>
+                        <button type="button" class="icon-btn" aria-label="Switch between light and dark" onClick={@js(window.siteTheme())}>
+                            <i class="ic ic-moon" aria-hidden="true"></i>
+                            <i class="ic ic-sun" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="icon-btn menu-btn" aria-label="Menu" aria-controls="site-menu" onClick={@js(document.body.classList.toggle("menu-open"))}>
+                            <i class="ic ic-menu" aria-hidden="true"></i>
+                            <i class="ic ic-x" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
             </header>
-            <main style={theme.Main}>
+            <main id="content" style={theme.Main}>
                 <router.Outlet />
             </main>
-            <footer style={theme.Footer}>
-                <span>Built 100% with <strong>GoVex</strong> (zero Node.js, zero external runtime dependencies).</span>
-                <div style={theme.FooterLinks}>
-                    <a href="https://github.com/newoxanamerym/GoVex" target="_blank" rel="noopener noreferrer" style={theme.FooterLink}>Repository</a>
-                    <a href="https://github.com/newoxanamerym/GoVex/discussions" target="_blank" rel="noopener noreferrer" style={theme.FooterLink}>Discussions</a>
-                    <a href="https://github.com/newoxanamerym/GoVex/blob/master/LICENSE" target="_blank" rel="noopener noreferrer" style={theme.FooterLink}>MIT License</a>
-                </div>
-            </footer>
+            <SiteFooter peek={home || nav.IsExact("/docs") || nav.IsExact("/examples")} />
+            <div class="offline" role="status">
+                <i class="ic ic-wifi-off" aria-hidden="true"></i>
+                <p><strong>Reconnecting to the server</strong>You can keep typing. Buttons work again once it is back.</p>
+            </div>
         </div>
     )
 }

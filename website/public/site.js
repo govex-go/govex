@@ -1,0 +1,196 @@
+// Browser-only parts of the site: theme, copy buttons, the outline marker, and the
+// message log that reports GoVex's own WebSocket traffic. The pages work without it.
+(() => {
+  "use strict";
+
+  // Theme. The class goes on <body>, so it is set as soon as the parser creates it.
+  const saved = (() => { try { return localStorage.getItem("theme"); } catch { return null; } })();
+  const dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  if (dark) {
+    const waiting = new MutationObserver(() => {
+      if (!document.body) return;
+      document.body.classList.add("dark");
+      waiting.disconnect();
+    });
+    waiting.observe(document.documentElement, { childList: true });
+  }
+  window.siteTheme = () => {
+    const on = document.body.classList.toggle("dark");
+    try { localStorage.setItem("theme", on ? "dark" : "light"); } catch {}
+  };
+
+  // Message log. Wrapping the constructor lets the page watch the framework's socket.
+  const keep = 4;
+  const sent = new Map();
+  let entries = [];
+  let synced = false;
+  let lastBinds = {};
+  const size = (text) => {
+    const n = new Blob([text]).size;
+    return n < 1000 ? `${n} B` : `${(n / 1000).toFixed(1)} kB`;
+  };
+  const log = (entry) => {
+    entries = [...entries, entry].slice(-keep);
+    document.querySelectorAll("wire-log").forEach((el) => el.draw());
+  };
+  const changed = (binds = {}) => {
+    // A field that was never sent before counts as changed only if it left its initial value.
+    const before = (k) => {
+      if (k in lastBinds) return lastBinds[k];
+      const el = document.querySelector(`[data-gox-bind="${CSS.escape(k)}"]`);
+      return el ? el.defaultValue : undefined;
+    };
+    const diff = Object.entries(binds).filter(([k, v]) => String(before(k)) !== String(v));
+    lastBinds = { ...lastBinds, ...binds };
+    return diff.map(([k, v]) => `${k.split("@")[0]} = ${String(v).replace(/\s+/g, " ").slice(0, 40)}`).join(", ");
+  };
+  const outgoing = (text) => {
+    const msg = JSON.parse(text);
+    if (msg.seq) sent.set(msg.seq, performance.now());
+    const diff = changed(msg.binds);
+    if (msg.type === "bind") return `bind ${diff}`;
+    if (msg.type === "js_result") return `answer ${JSON.stringify(msg.value ?? msg.error)}`;
+    if (msg.type !== "event") return "";
+    const what = typeof msg.value === "string" && msg.value !== "" ? `key ${JSON.stringify(msg.value)}` : `event ${msg.id}`;
+    return diff ? `${what}, ${diff}` : what;
+  };
+  const incoming = (text) => {
+    const msg = JSON.parse(text);
+    if (msg.nav) {
+      entries = [];
+      lastBinds = {};
+      return null;
+    }
+    if (msg.type === "js_eval") return { what: `ask ${msg.code}` };
+    if (msg.type !== "patch") return null;
+    if (!synced) {
+      // The first patch after connecting repeats what the page already shows.
+      synced = true;
+      return null;
+    }
+    if (!sent.has(msg.ack)) return { what: msg.ack ? `patch, ack ${msg.ack}` : "patch from another tab" };
+    const ms = Math.max(1, Math.round(performance.now() - sent.get(msg.ack)));
+    sent.clear();
+    return { what: `patch, ack ${msg.ack}`, time: `${ms} ms` };
+  };
+  const quietly = (fn) => { try { fn(); } catch {} };
+  const Socket = window.WebSocket;
+  window.WebSocket = class extends Socket {
+    constructor(...args) {
+      super(...args);
+      synced = false;
+      this.addEventListener("message", (e) => quietly(() => {
+        const entry = incoming(e.data);
+        if (entry) log({ ...entry, up: false, size: size(e.data) });
+      }));
+    }
+    send(data) {
+      super.send(data);
+      quietly(() => {
+        const what = outgoing(data);
+        if (what) log({ what, up: true, size: size(data) });
+      });
+    }
+  };
+
+  const arrows = { true: "M5 12h14M13 6l6 6-6 6", false: "M19 12H5M11 6l-6 6 6 6" };
+  customElements.define("wire-log", class extends HTMLElement {
+    connectedCallback() {
+      // A shadow root keeps the rows out of reach of the framework's DOM patches.
+      this.shadow = this.shadowRoot || this.attachShadow({ mode: "open" });
+      this.draw();
+    }
+    draw() {
+      const rows = Number(this.getAttribute("rows")) || keep;
+      const shown = entries.slice(-rows);
+      const list = document.createElement("ol");
+      for (let i = 0; i < rows; i++) {
+        const entry = shown[i];
+        const li = document.createElement("li");
+        if (entry) {
+          li.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${arrows[entry.up]}"/></svg><b></b><code></code><span></span><span></span>`;
+          if (entry.up) li.className = "up";
+          const [, who, what, bytes, time] = li.children;
+          who.textContent = entry.up ? "Browser" : "Server";
+          what.textContent = entry.what;
+          bytes.textContent = entry.size;
+          time.textContent = entry.time || "";
+        } else if (i === 0) {
+          li.className = "none";
+          li.textContent = "Use the app to see what is sent";
+        }
+        list.append(li);
+      }
+      const style = document.createElement("style");
+      style.textContent = `
+        ol { margin: 0; padding: 0; list-style: none; font: 15px/24px var(--text); color: var(--mute); }
+        li { display: flex; align-items: center; gap: 12px; height: 41px; padding: 0 20px; box-sizing: border-box; }
+        li + li { border-top: 1px solid var(--rule); }
+        svg { flex-shrink: 0; color: var(--body); } .up svg { color: var(--link); }
+        b { flex: 0 0 60px; font-weight: 600; color: var(--ink); }
+        code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 14px/24px var(--mono); color: var(--body); }
+        span { flex: 0 0 60px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        @media (max-width: 479px) { li { padding: 0 16px; gap: 10px; } span:last-child { display: none; } }`;
+      this.shadow.replaceChildren(style, list);
+    }
+  });
+
+  // Copy buttons, and closing the phone menu when a link in it is used.
+  const copy = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  document.addEventListener("click", async (e) => {
+    if (e.target.closest(".site-nav a, .brand")) document.body.classList.remove("menu-open");
+    const button = e.target.closest("[data-copy], [data-copy-from]");
+    if (!button) return;
+    const from = button.dataset.copyFrom;
+    const ok = await copy(from ? document.getElementById(from).textContent : button.dataset.copy);
+    const label = button.querySelector("span");
+    button.classList.toggle("copied", ok);
+    if (label) label.textContent = ok ? "Copied" : "Press Ctrl+C";
+    setTimeout(() => {
+      button.classList.remove("copied");
+      if (label) label.textContent = "Copy";
+    }, 1600);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") document.body.classList.remove("menu-open");
+    // The pixel wall uses these keys, so they must not scroll the page as well.
+    if ((e.key.startsWith("Arrow") || e.key === " ") && e.target.matches?.("[data-arrow-keys]")) e.preventDefault();
+  });
+
+  // Sliders draw their filled part from a custom property.
+  const fill = () => {
+    for (const el of document.querySelectorAll('input[type="range"]')) {
+      const at = `${((el.value - el.min) / (el.max - el.min)) * 100}%`;
+      if (el.style.getPropertyValue("--fill") !== at) el.style.setProperty("--fill", at);
+    }
+  };
+
+  // Outline: mark the last heading that has scrolled past the header.
+  const mark = () => {
+    const links = [...document.querySelectorAll(".outline a")];
+    let here = links[0];
+    for (const a of links) {
+      const heading = document.getElementById(decodeURIComponent(a.hash.slice(1)));
+      if (heading && heading.getBoundingClientRect().top < 140) here = a;
+    }
+    for (const a of links) if (a.classList.contains("here") !== (a === here)) a.classList.toggle("here", a === here);
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    fill();
+    mark();
+    document.addEventListener("input", fill);
+    document.addEventListener("scroll", mark, { passive: true });
+    new MutationObserver(() => {
+      fill();
+      mark();
+    }).observe(document.getElementById("gox-root"), { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "value", "class"] });
+  });
+})();
