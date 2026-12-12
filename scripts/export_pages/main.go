@@ -4,14 +4,20 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
+
+// notFoundPath has no route, so the site answers with its 404 page.
+const notFoundPath = "/404"
 
 const staticPagesShim = `<script>(function(){document.querySelectorAll("[data-gox-js-click]").forEach(function(el){el.addEventListener("click",function(){var code=el.getAttribute("data-gox-js-click");if(!code)return;try{new Function(code)()}catch(_){}})});var root=document.getElementById("gox-root");if(root){root.setAttribute("data-gox-state","static")}})();</script>`
 
@@ -38,6 +44,9 @@ func run(projectDir, outDir, basePath, govexBin string) error {
 	defer os.RemoveAll(tmpDir)
 
 	binPath := filepath.Join(tmpDir, "website-bin")
+	if runtime.GOOS == "windows" {
+		binPath += ".exe"
+	}
 	if err := buildProject(projectDir, binPath, govexBin); err != nil {
 		return err
 	}
@@ -70,30 +79,6 @@ func run(projectDir, outDir, basePath, govexBin string) error {
 		return err
 	}
 
-	routes := []struct {
-		urlPath  string
-		outFile  string
-		wantCode int
-	}{
-		{urlPath: "/", outFile: "index.html", wantCode: http.StatusOK},
-		{
-			urlPath:  "/docs/getting-started",
-			outFile:  filepath.Join("docs", "index.html"),
-			wantCode: http.StatusOK,
-		},
-		{
-			urlPath:  "/docs/getting-started",
-			outFile:  filepath.Join("docs", "getting-started", "index.html"),
-			wantCode: http.StatusOK,
-		},
-		{
-			urlPath:  "/examples",
-			outFile:  filepath.Join("examples", "index.html"),
-			wantCode: http.StatusOK,
-		},
-		{urlPath: "/404", outFile: "404.html", wantCode: http.StatusNotFound},
-	}
-
 	client := &http.Client{
 		Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -101,34 +86,44 @@ func run(projectDir, outDir, basePath, govexBin string) error {
 		},
 	}
 
-	for _, rt := range routes {
-		resp, err := client.Get(baseURL + rt.urlPath)
+	// Start at the home page and follow every link that stays on the site.
+	queue := []string{"/", notFoundPath}
+	seen := map[string]bool{"/": true, notFoundPath: true}
+	for len(queue) > 0 {
+		urlPath := queue[0]
+		queue = queue[1:]
+		wantCode := http.StatusOK
+		if urlPath == notFoundPath {
+			wantCode = http.StatusNotFound
+		}
+
+		resp, err := client.Get(baseURL + urlPath)
 		if err != nil {
-			return fmt.Errorf("fetch %s: %w", rt.urlPath, err)
+			return fmt.Errorf("fetch %s: %w", urlPath, err)
 		}
 		body, readErr := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if readErr != nil {
-			return fmt.Errorf("read %s: %w", rt.urlPath, readErr)
+			return fmt.Errorf("read %s: %w", urlPath, readErr)
 		}
-		if resp.StatusCode != rt.wantCode {
-			return fmt.Errorf(
-				"GET %s returned status %d, want %d",
-				rt.urlPath,
-				resp.StatusCode,
-				rt.wantCode,
-			)
+		if resp.StatusCode != wantCode {
+			return fmt.Errorf("GET %s returned status %d, want %d", urlPath, resp.StatusCode, wantCode)
+		}
+		for _, link := range internalLinks(string(body)) {
+			if !seen[link] {
+				seen[link] = true
+				queue = append(queue, link)
+			}
 		}
 
-		html := rewriteForStaticPages(string(body), base)
-		dest := filepath.Join(outDir, rt.outFile)
+		dest := filepath.Join(outDir, outputFile(urlPath))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(dest, []byte(html), 0o644); err != nil {
+		if err := os.WriteFile(dest, []byte(rewriteForStaticPages(string(body), base)), 0o644); err != nil {
 			return err
 		}
-		fmt.Printf("Exported %s -> %s\n", rt.urlPath, dest)
+		fmt.Printf("Exported %s -> %s\n", urlPath, dest)
 	}
 
 	publicDir := filepath.Join(projectDir, "public")
@@ -139,6 +134,24 @@ func run(projectDir, outDir, basePath, govexBin string) error {
 	}
 
 	return nil
+}
+
+var anchorRE = regexp.MustCompile(`<a [^>]*href="(/[^"/#?][^"#?]*|/)[#?"]`)
+
+// internalLinks returns the paths that the anchors of a page point to.
+func internalLinks(page string) []string {
+	var paths []string
+	for _, m := range anchorRE.FindAllStringSubmatch(page, -1) {
+		paths = append(paths, html.UnescapeString(m[1]))
+	}
+	return paths
+}
+
+func outputFile(urlPath string) string {
+	if urlPath == notFoundPath {
+		return "404.html"
+	}
+	return filepath.Join(filepath.FromSlash(strings.Trim(urlPath, "/")), "index.html")
 }
 
 func buildProject(projectDir, binPath, govexBin string) error {
