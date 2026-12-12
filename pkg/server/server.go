@@ -56,6 +56,34 @@ func gzipBytes(data []byte) []byte {
 
 var gzipWriterPool = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
 
+// maxPooledRenderBufferSize caps the capacity of buffers kept in
+// renderBufferPool. A buffer that grew past it while rendering an unusually
+// large page is left to the garbage collector instead of pinning that memory
+// for later, smaller renders (the same trade-off fmt makes for its printers).
+const maxPooledRenderBufferSize = 64 << 10
+
+// renderBufferPool holds the buffers that SSR and WebSocket patch renders
+// write component HTML into.
+var renderBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// getRenderBuffer returns an empty buffer from renderBufferPool.
+func getRenderBuffer() *bytes.Buffer {
+	buf := renderBufferPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	return buf
+}
+
+// putRenderBuffer resets buf and returns it to renderBufferPool unless it has
+// grown past maxPooledRenderBufferSize. The caller must not use buf, or any
+// slice obtained from buf.Bytes(), afterwards.
+func putRenderBuffer(buf *bytes.Buffer) {
+	if buf == nil || buf.Cap() > maxPooledRenderBufferSize {
+		return
+	}
+	buf.Reset()
+	renderBufferPool.Put(buf)
+}
+
 // acceptsGzip reports whether the request's Accept-Encoding allows a gzip response.
 // An explicit gzip (or x-gzip) entry wins over "*"; a q-value of 0 or an
 // unparsable q-value refuses the coding.
@@ -621,8 +649,12 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx.BeginRender()
-	var body bytes.Buffer
-	err := comp.Render(&body)
+	body := getRenderBuffer()
+	// Registered before the gzip writer's deferred Close, so body goes back to
+	// the pool only after the page (which formats body.Bytes() synchronously)
+	// has been written and flushed.
+	defer putRenderBuffer(body)
+	err := comp.Render(body)
 	ctx.EndRender()
 	if err != nil {
 		http.Error(w, "render error: "+err.Error(), http.StatusInternalServerError)
@@ -697,7 +729,7 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
   <div id="gox-route-live-region" class="gox-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
   <script src="/_gox/client.js"></script>
 </body>
-</html>`, html.EscapeString(a.docLang()), html.EscapeString(docTitle), extraHead, escapeStyleContent(css), escapeStyleContent(dynCSS), rootAttr, body.String())
+</html>`, html.EscapeString(a.docLang()), html.EscapeString(docTitle), extraHead, escapeStyleContent(css), escapeStyleContent(dynCSS), rootAttr, body.Bytes())
 }
 
 // Wire protocol messages
@@ -1076,8 +1108,9 @@ func (s *wsSession) pushPatch() {
 	defer s.renderMu.Unlock()
 
 	s.rtCtx.BeginRender()
-	var buf bytes.Buffer
-	err := s.comp.Render(&buf)
+	buf := getRenderBuffer()
+	defer putRenderBuffer(buf) // nextHTML below is a copy; sendJSON writes synchronously.
+	err := s.comp.Render(buf)
 	s.rtCtx.EndRender()
 	if err != nil {
 		log.Printf("gox render error: %v", err)
