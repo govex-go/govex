@@ -1,0 +1,129 @@
+package styles
+
+import (
+	"fmt"
+	"strings"
+)
+
+// ReducedMotionNone returns a Style override disabling animations and transitions
+// for use in Style.ReducedMotion.
+func ReducedMotionNone() *Style {
+	return &Style{
+		Extra: map[string]string{
+			"animation":  "none !important",
+			"transition": "none !important",
+		},
+	}
+}
+
+// Responsive layout & typography helpers (100% native CSS, zero JS).
+
+// Fluid builds a native CSS clamp(min, preferred, max) expression for fluid sizing/typography.
+func Fluid(min, preferred, max string) string {
+	return fmt.Sprintf("clamp(%s, %s, %s)", min, preferred, max)
+}
+
+// AutoGrid creates an intrinsic responsive grid using repeat(auto-fit, minmax(minColWidth, 1fr)).
+func AutoGrid(minColWidth, gap string) Style {
+	return Style{
+		Display:  "grid",
+		GridCols: fmt.Sprintf("repeat(auto-fit, minmax(%s, 1fr))", minColWidth),
+		Gap:      gap,
+	}
+}
+
+// Row creates a wrapping horizontal flex container.
+func Row(gap string) Style {
+	return Style{
+		Display:       "flex",
+		FlexDirection: "row",
+		FlexWrap:      "wrap",
+		Gap:           gap,
+	}
+}
+
+// Col creates a vertical flex container.
+func Col(gap string) Style {
+	return Style{
+		Display:       "flex",
+		FlexDirection: "column",
+		Gap:           gap,
+	}
+}
+
+// Stack creates a mobile-first flex container that stacks vertically by default
+// and switches to a horizontal row at the given breakpoint ("sm", "md", "lg", "xl"; default "md").
+func Stack(gap string, fromBreakpoint ...string) Style {
+	bp := "md"
+	if len(fromBreakpoint) > 0 && fromBreakpoint[0] != "" {
+		bp = strings.ToLower(fromBreakpoint[0])
+	}
+	row := &Style{FlexDirection: "row"}
+	st := Style{
+		Display:       "flex",
+		FlexDirection: "column",
+		Gap:           gap,
+	}
+	switch bp {
+	case "sm":
+		st.Sm = row
+	case "lg":
+		st.Lg = row
+	case "xl":
+		st.Xl = row
+	default:
+		st.Md = row
+	}
+	return st
+}
+
+// ContainerBox enables CSS inline-size container queries on an element.
+func ContainerBox(name ...string) Style {
+	var cname string
+	if len(name) > 0 {
+		cname = strings.TrimSpace(name[0])
+	}
+	return Style{
+		ContainerType: "inline-size",
+		ContainerName: cname,
+	}
+}
+
+// Unit helpers (Flutter EdgeInsets-inspired)
+func Px(n int) string         { return fmt.Sprintf("%dpx", n) }
+func Rem(n float64) string    { return fmt.Sprintf("%grem", n) }
+func Pct(n float64) string    { return fmt.Sprintf("%g%%", n) }
+func EdgeAll(v string) string { return v }
+func EdgeXY(vertical, horizontal string) string {
+	return vertical + " " + horizontal
+}
+func Border(widthPx int, color string) string {
+	return fmt.Sprintf("%dpx solid %s", widthPx, color)
+}
+
+// Colors provides a clean default palette for quick prototyping.
+var Colors = struct {
+	White    string
+	Black    string
+	Gray50   string
+	Gray100  string
+	Gray200  string
+	Gray700  string
+	Gray900  string
+	Blue500  string
+	Blue600  string
+	Green600 string
+	Red600   string
+}{
+	White:    "#ffffff",
+	Black:    "#000000",
+	Gray50:   "#f9fafb",
+	Gray100:  "#f3f4f6",
+	Gray200:  "#e5e7eb",
+	Gray700:  "#374151",
+	Gray900:  "#111827",
+	Blue500:  "#3b82f6",
+	Blue600:  "#2563eb",
+	Green600: "#16a34a",
+	Red600:   "#dc2626",
+}
