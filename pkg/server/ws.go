@@ -116,6 +116,7 @@ type wsConn struct {
 	conn           net.Conn
 	br             *bufio.Reader
 	mu             sync.Mutex
+	closeSent      bool
 	readTimeout    time.Duration
 	maxMessageSize int
 	limiter        *wsRateLimiter
@@ -360,6 +361,9 @@ func (ws *wsConn) writeFrame(opcode byte, payload []byte) error {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 
+	if opcode == 0x8 {
+		ws.closeSent = true
+	}
 	_ = ws.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 
 	var hdrBuf [10]byte
@@ -386,6 +390,26 @@ func (ws *wsConn) writeFrame(opcode byte, payload []byte) error {
 	bufs := net.Buffers{hdrBuf[:hdrLen], payload}
 	_, err := bufs.WriteTo(ws.conn)
 	return err
+}
+
+// drainBeforeClose discards unread client data after a Close frame has been
+// sent. Closing a socket that still has unread data queued makes the OS emit a
+// TCP reset (notably on Windows), which can discard the Close frame before the
+// peer reads it.
+func (ws *wsConn) drainBeforeClose(timeout time.Duration) {
+	ws.mu.Lock()
+	sent := ws.closeSent
+	ws.mu.Unlock()
+	if !sent {
+		return
+	}
+	_ = ws.conn.SetReadDeadline(time.Now().Add(timeout))
+	var buf [512]byte
+	for {
+		if _, err := ws.br.Read(buf[:]); err != nil {
+			return
+		}
+	}
 }
 
 func (ws *wsConn) Close() error {

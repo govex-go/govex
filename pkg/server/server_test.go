@@ -127,7 +127,8 @@ func TestPendingAttributeContract(t *testing.T) {
 
 	recJS := httptest.NewRecorder()
 	app.ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "/_gox/client.js", nil))
-	js := recJS.Body.String()
+	// Git may check the embedded asset out with CRLF line endings (e.g. on Windows).
+	js := strings.ReplaceAll(recJS.Body.String(), "\r\n", "\n")
 	for _, marker := range []string{
 		`const pendingEls = new Map()`,
 		`el.setAttribute("data-gox-pending", "1")`,

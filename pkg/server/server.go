@@ -771,9 +771,10 @@ type wsSession struct {
 }
 
 const (
-	wsPingInterval   = 25 * time.Second
-	wsReadTimeout    = 60 * time.Second
-	wsEventQueueSize = 64
+	wsPingInterval      = 25 * time.Second
+	wsReadTimeout       = 60 * time.Second
+	wsCloseDrainTimeout = 250 * time.Millisecond
+	wsEventQueueSize    = 64
 )
 
 // wsOriginAllowed enforces, in order, an explicit CheckOrigin hook, the
@@ -864,6 +865,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		cancel()
+		ws.drainBeforeClose(wsCloseDrainTimeout)
 		_ = ws.Close()
 		sess.failAllPending(errors.New("websocket disconnected"))
 		a.unregisterWSSession(sess)
