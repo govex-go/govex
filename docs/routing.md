@@ -142,7 +142,10 @@ Supported props on `<router.Link>`:
 - `style`, `activeStyle` (`any`): Typed `styles.Style` or inline style applied by default or when active.
 - `replace` (`bool`): Uses `history.replaceState` instead of `pushState`.
 - `target` (`string`): Standard `target` attribute (for example `"_blank"`).
+- `exact` (`bool`): Marks the link active only on its own path, so `/projects` stays inactive on `/projects/123`.
 - `noFocus` (`bool`): Keeps keyboard focus where it is on SPA navigation instead of moving it to the new page content (the new title is still announced; see below).
+
+Navigating forward scrolls to the element named by the `#hash`, or to the top when there is none. Back and forward return to the position the visitor left.
 
 ### Programmatic navigation & route state with `*router.Nav`
 
