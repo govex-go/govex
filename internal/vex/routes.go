@@ -65,6 +65,8 @@ func (c *compiler) emitRouterLink(w *bytes.Buffer, el *parser.ElementNode) error
 			fieldName = "Target"
 		case "noFocus":
 			fieldName = "NoFocus"
+		case "exact":
+			fieldName = "Exact"
 		default:
 			continue
 		}

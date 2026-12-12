@@ -307,3 +307,25 @@ func TestNavLinkAndOutlet(t *testing.T) {
 		t.Fatalf("external NoFocus link must not have data-gox-no-focus: %s", buf.String())
 	}
 }
+
+func TestNavIsExactAndFragments(t *testing.T) {
+	ctx := goxrt.NewContext()
+	ctx.Navigate("/projects/123?tab=log#top", false)
+	nav := Use(ctx)
+	if nav.Path() != "/projects/123" || nav.Query("tab") != "log" {
+		t.Fatalf("fragment leaked into the location: %q %q", nav.Path(), nav.Query("tab"))
+	}
+	if !nav.IsActive("/projects") || nav.IsExact("/projects") || !nav.IsExact("/projects/123#end") {
+		t.Fatal("IsExact must match the path only, and never subpaths")
+	}
+
+	for _, exact := range []bool{false, true} {
+		var b strings.Builder
+		if err := NewLink(ctx, LinkProps{To: "/projects", Exact: exact}, nil).Render(&b); err != nil {
+			t.Fatal(err)
+		}
+		if active := strings.Contains(b.String(), `aria-current="page"`); active == exact {
+			t.Errorf("exact=%t: active=%t", exact, active)
+		}
+	}
+}
