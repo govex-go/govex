@@ -1,0 +1,183 @@
+package runtime
+
+import (
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+type childEntry struct {
+	comp     Component
+	propsSig string
+	seen     bool
+}
+
+type scopedComponent struct {
+	ctx   *Context
+	scope string
+	comp  Component
+}
+
+func (s *scopedComponent) Render(w io.Writer) (err error) {
+	s.ctx.withScope(s.scope, func() { err = s.comp.Render(w) })
+	return err
+}
+
+func (c *Context) dropBindersLocked(scope string) {
+	for name, owner := range c.binderScope {
+		if owner == scope {
+			delete(c.binderScope, name)
+			delete(c.Binders, name)
+		}
+	}
+}
+
+// childKeyLocked qualifies key with the component currently being constructed or rendered, so equal
+// keys under different parents never resolve to the same instance.
+func (c *Context) childKeyLocked(key string) string {
+	if c.scope == "" {
+		return key
+	}
+	return c.scope + "/" + key
+}
+
+// withScope runs fn with scope as the active component scope and restores the previous one.
+func (c *Context) withScope(scope string, fn func()) {
+	c.mu.Lock()
+	prev := c.scope
+	c.scope = scope
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.scope = prev
+		c.mu.Unlock()
+	}()
+	fn()
+}
+
+// RenderChild mounts a child component below the active component and renders it. The child's own
+// children and bound inputs are scoped to it, so sibling instances keep independent state.
+func (c *Context) RenderChild(w io.Writer, key, propsSig string, factory func() Component) error {
+	if c == nil {
+		return factory().Render(w)
+	}
+	c.mu.Lock()
+	scope := c.childKeyLocked(key)
+	c.mu.Unlock()
+	comp := c.MountChild(key, propsSig, factory)
+	if comp == nil {
+		return nil
+	}
+	return c.Scoped(scope, comp).Render(w)
+}
+
+// Scoped wraps comp so that it renders with scope as its absolute component scope, wherever in the
+// tree Render is eventually called (for example from a layout's outlet).
+func (c *Context) Scoped(scope string, comp Component) Component {
+	if c == nil || comp == nil {
+		return comp
+	}
+	return &scopedComponent{ctx: c, scope: scope, comp: comp}
+}
+
+// MountChild reconciles a child component by key and props signature.
+// If an instance already exists at `key` with the same `propsSig`, it is reused (preserving local state
+// and avoiding redundant re-initialization). Otherwise a fresh instance is created via factory.
+func (c *Context) MountChild(key, propsSig string, factory func() Component) Component {
+	comp, _ := c.TryMountChild(key, propsSig, func() (Component, bool) {
+		return factory(), true
+	})
+	return comp
+}
+
+// TryMountChild reconciles a child component like MountChild, allowing factory to signal invalid params/props (ok=false).
+func (c *Context) TryMountChild(key, propsSig string, factory func() (Component, bool)) (Component, bool) {
+	if c == nil {
+		return factory()
+	}
+	c.mu.Lock()
+	if c.children == nil {
+		c.children = make(map[string]*childEntry)
+	}
+	key = c.childKeyLocked(key)
+	if entry, ok := c.children[key]; ok && entry.propsSig == propsSig {
+		entry.seen = true
+		comp := entry.comp
+		c.mu.Unlock()
+		return comp, true
+	}
+	c.mu.Unlock()
+
+	var comp Component
+	var ok bool
+	c.withScope(key, func() { comp, ok = factory() })
+	if !ok || comp == nil {
+		return nil, false
+	}
+
+	c.mu.Lock()
+	c.children[key] = &childEntry{
+		comp:     comp,
+		propsSig: propsSig,
+		seen:     true,
+	}
+	c.mu.Unlock()
+	return comp, true
+}
+
+// ChildCount returns the number of currently mounted child component instances (for metrics/tests).
+func (c *Context) ChildCount() int {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.children)
+}
+
+// PropsSig builds a deterministic string signature from component prop values.
+// Each value is length-prefixed so that ("a", "bc") and ("ab", "c") differ.
+func PropsSig(vals ...any) string {
+	if len(vals) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, v := range vals {
+		s := fmt.Sprint(v)
+		b.WriteString(strconv.Itoa(len(s)))
+		b.WriteByte(':')
+		b.WriteString(s)
+	}
+	return b.String()
+}
+
+// SetOutletChain stores the sequence of nested components (sub-layouts followed by leaf page)
+// to be consumed sequentially by RenderOutlet calls.
+func (c *Context) SetOutletChain(chain []Component) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.outletStack = append([]Component(nil), chain...)
+	c.mu.Unlock()
+}
+
+// RenderOutlet pops and renders the next nested layout or page component in the outlet chain.
+func (c *Context) RenderOutlet(w io.Writer) error {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	if len(c.outletStack) == 0 {
+		c.mu.Unlock()
+		return nil
+	}
+	next := c.outletStack[0]
+	c.outletStack = c.outletStack[1:]
+	c.mu.Unlock()
+	if next == nil {
+		return nil
+	}
+	return next.Render(w)
+}
