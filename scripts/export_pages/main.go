@@ -107,7 +107,12 @@ func run(projectDir, outDir, basePath, govexBin string) error {
 			return fmt.Errorf("read %s: %w", urlPath, readErr)
 		}
 		if resp.StatusCode != wantCode {
-			return fmt.Errorf("GET %s returned status %d, want %d", urlPath, resp.StatusCode, wantCode)
+			return fmt.Errorf(
+				"GET %s returned status %d, want %d",
+				urlPath,
+				resp.StatusCode,
+				wantCode,
+			)
 		}
 		for _, link := range internalLinks(string(body)) {
 			if !seen[link] {
