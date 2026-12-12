@@ -593,6 +593,9 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 	ctx := goxrt.NewContext()
 	ctx.ReqCtx = r.Context()
+	// SSR renders once: refuse background ctx.Update calls so they cannot race this
+	// render. The WebSocket session mounts its own component instance afterwards.
+	ctx.OnUpdate = func(func()) bool { return false }
 	ctx.SetLocation(r.URL.Path, r.URL.RawQuery)
 
 	var comp goxrt.Component
@@ -741,6 +744,7 @@ type wsSession struct {
 	comp             goxrt.Component
 	events           chan clientMessage
 	bindNotify       chan struct{}
+	updNotify        chan struct{} // Wakes the session worker when ctx.Update callbacks are queued
 	renderMu         sync.Mutex
 	lastHTML         string
 	lastCSS          string
@@ -753,6 +757,8 @@ type wsSession struct {
 	bindMu           sync.Mutex
 	pendingBinds     map[string]string
 	pendingBindSeq   uint64
+	updateMu         sync.Mutex
+	pendingUpdates   []func() // ctx.Update callbacks waiting for the session worker, in queue order
 	workerAppliedSeq uint64
 	evalSeq          atomic.Uint64
 	pendingMu        sync.Mutex
@@ -764,6 +770,10 @@ const (
 	wsPingInterval   = 25 * time.Second
 	wsReadTimeout    = 60 * time.Second
 	wsEventQueueSize = 64
+
+	// wsUpdateQueueLimit caps the ctx.Update callbacks waiting for one session's
+	// worker; Update returns false instead of queueing more.
+	wsUpdateQueueLimit = 1024
 )
 
 func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
@@ -807,11 +817,13 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		rtCtx:      goxrt.NewContext(),
 		events:     make(chan clientMessage, wsEventQueueSize),
 		bindNotify: make(chan struct{}, 1),
+		updNotify:  make(chan struct{}, 1),
 		pending:    make(map[string]chan jsEvalResult),
 		done:       make(chan struct{}),
 	}
 	sess.rtCtx.ReqCtx = ctx
 	sess.rtCtx.Bridge = sess
+	sess.rtCtx.OnUpdate = sess.queueUpdate
 
 	if !a.registerWSSession(sess) {
 		a.activeSessions.Add(-1)
@@ -857,6 +869,8 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 				sess.handleEvent(ev)
 			case <-sess.bindNotify:
 				sess.flushPendingBinds()
+			case <-sess.updNotify:
+				sess.runPendingUpdates()
 			}
 		}
 	}()
@@ -919,6 +933,53 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 			sess.resolvePending(msg.ID, msg.Value, msg.Error)
 		}
 	}
+}
+
+// queueUpdate hands a ctx.Update callback to the session worker without blocking,
+// so it is safe to call from the worker itself (an event handler, another update's
+// fn) and during a render. It reports false, without queueing fn, once the session
+// context is cancelled or wsUpdateQueueLimit callbacks are already waiting.
+func (s *wsSession) queueUpdate(fn func()) bool {
+	if s.ctx.Err() != nil {
+		return false
+	}
+	s.updateMu.Lock()
+	if len(s.pendingUpdates) >= wsUpdateQueueLimit {
+		s.updateMu.Unlock()
+		return false
+	}
+	s.pendingUpdates = append(s.pendingUpdates, fn)
+	s.updateMu.Unlock()
+
+	select {
+	case s.updNotify <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+// runPendingUpdates runs the queued ctx.Update callbacks on the session worker, in
+// queue order, and pushes one patch afterwards. The callbacks run under renderMu,
+// like input binders, so they cannot overlap a render; MarkDirty calls inside them
+// are batched until renderMu is released. Callbacks queued while these run are
+// picked up on the worker's next pass.
+func (s *wsSession) runPendingUpdates() {
+	s.updateMu.Lock()
+	fns := s.pendingUpdates
+	s.pendingUpdates = nil
+	s.updateMu.Unlock()
+
+	if len(fns) == 0 || s.ctx.Err() != nil {
+		return
+	}
+	s.rtCtx.Batch(func() {
+		s.renderMu.Lock()
+		defer s.renderMu.Unlock()
+		for _, fn := range fns {
+			fn()
+		}
+		s.rtCtx.MarkDirty()
+	})
 }
 
 func (s *wsSession) recordAck(seq uint64) {

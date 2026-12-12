@@ -52,6 +52,7 @@ type Context struct {
 	Bridge     JSBridge
 	OnDirty    func()
 	OnNavigate func(target string, replace bool)
+	OnUpdate   func(fn func()) bool // Set by a live session to run Update callbacks on its worker goroutine
 	Handlers   map[string]func(args []any)
 	Binders    map[string]func(val string)
 	Path       string
@@ -291,6 +292,59 @@ func (c *Context) MarkDirty() {
 	if onDirty != nil {
 		onDirty()
 	}
+}
+
+// Update applies a state change from a background goroutine, such as the end of a
+// slow database or API call started by a component, and re-renders once.
+//
+// In a live WebSocket session, fn is queued and later runs on the session's event
+// worker, the goroutine that also runs event handlers, so it never races with them
+// or with rendering. Update never blocks, so it may also be called from an event
+// handler, from inside another Update's fn or while rendering. It returns true once
+// fn is queued, and false without queueing fn when the tab has disconnected
+// (ctx.ReqCtx is cancelled) or when too many updates (1024) are already waiting for
+// the worker; check ctx.ReqCtx.Err() to tell the two apart. A goroutine started by a
+// component should stop when ctx.ReqCtx.Done() closes. A queued fn is dropped if the
+// tab disconnects before the worker reaches it.
+//
+// Queued callbacks run in the order they were queued, and callbacks queued together
+// share one re-render. There is no ordering between them and browser events: an
+// event that arrives after Update returns may be handled before fn runs. fn runs on
+// the session worker like an event handler, so a panic in fn is handled the same
+// way as a panic in an event handler.
+//
+// During server-side rendering the server refuses updates (Update returns false),
+// because the page is rendered once; the WebSocket session that follows mounts the
+// component again. With no session hook at all, as in component tests, fn runs
+// synchronously on the calling goroutine followed by MarkDirty, unless ctx.ReqCtx is
+// already cancelled.
+//
+// fn runs while the session holds its render lock, so keep it short: do slow work,
+// including I/O and @js evaluation, before calling Update and only apply its result
+// in fn. Event handlers already run on the session worker and can change state
+// directly. A nil fn only schedules a re-render.
+func (c *Context) Update(fn func()) bool {
+	if fn == nil {
+		fn = func() {}
+	}
+	if c == nil {
+		fn()
+		return true
+	}
+	c.mu.Lock()
+	onUpdate := c.OnUpdate
+	c.mu.Unlock()
+	if onUpdate != nil {
+		return onUpdate(fn)
+	}
+	if c.ReqCtx != nil && c.ReqCtx.Err() != nil {
+		return false
+	}
+	c.Batch(func() {
+		fn()
+		c.MarkDirty()
+	})
+	return true
 }
 
 // SetTitle sets the active document title for the current render pass.

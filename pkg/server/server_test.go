@@ -1011,6 +1011,288 @@ func TestWebSocketMaxSessionsLimit(t *testing.T) {
 	}
 }
 
+// asyncLoadTestComp renders state that is changed both by event handlers and
+// by background goroutines through ctx.Update. The "slow" handler stays on the
+// session worker until release is closed.
+type asyncLoadTestComp struct {
+	ctx     *goxrt.Context
+	status  string
+	count   int
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (c *asyncLoadTestComp) Render(w io.Writer) error {
+	c.ctx.RegisterHandler("slow", func(_ []any) {
+		close(c.entered)
+		c.count++
+		<-c.release
+	})
+	_, err := fmt.Fprintf(w, `<div><p>%s</p><span>count:%d</span><button data-gox-on-click="slow">+1</button></div>`, c.status, c.count)
+	return err
+}
+
+func TestWebSocketBackgroundUpdatePushesPatch(t *testing.T) {
+	compCh := make(chan *asyncLoadTestComp, 1)
+	app := New("Test", func(ctx *goxrt.Context) goxrt.Component {
+		c := &asyncLoadTestComp{ctx: ctx, status: "loading", entered: make(chan struct{}), release: make(chan struct{})}
+		compCh <- c
+		return c
+	})
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	conn, br := dialTestWS(t, ts.URL)
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+
+	comp := <-compCh
+	if initMsg := readTestWSMessage(t, br); !strings.Contains(initMsg.HTML, "<p>loading</p>") {
+		t.Fatalf("unexpected initial HTML: %s", initMsg.HTML)
+	}
+
+	// A background "data load" publishes its result through ctx.Update.
+	loaded := make(chan bool, 1)
+	go func() {
+		loaded <- comp.ctx.Update(func() { comp.status = "loaded" })
+	}()
+	if msg := readTestWSMessage(t, br); msg.Type != "patch" || !strings.Contains(msg.HTML, "<p>loaded</p>") {
+		t.Fatalf("expected a patch with the background state, got type=%q html=%s", msg.Type, msg.HTML)
+	}
+	if !<-loaded {
+		t.Fatal("Update on a live session returned false")
+	}
+
+	// While an event handler is still running on the session worker, a
+	// background Update must wait for it instead of writing count concurrently
+	// (a concurrent write is reported by go test -race).
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "slow"})
+	select {
+	case <-comp.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("slow handler did not start")
+	}
+	if !comp.ctx.Update(func() { comp.count += 10 }) {
+		t.Fatal("Update on a live session returned false")
+	}
+	close(comp.release)
+
+	var lastHTML string
+	for i := 0; i < 3 && !strings.Contains(lastHTML, "count:11"); i++ {
+		lastHTML = readTestWSMessage(t, br).HTML
+	}
+	if !strings.Contains(lastHTML, "count:11") {
+		t.Fatalf("expected count:11 after the handler and the background update, got %s", lastHTML)
+	}
+}
+
+func TestWebSocketUpdateAfterDisconnectReturnsFalse(t *testing.T) {
+	ctxCh := make(chan *goxrt.Context, 1)
+	app := New("Test", func(ctx *goxrt.Context) goxrt.Component {
+		ctxCh <- ctx
+		return &counterTestComp{ctx: ctx, count: 1, label: "GoX"}
+	})
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	conn, br := dialTestWS(t, ts.URL)
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	sessCtx := <-ctxCh
+	_ = readTestWSMessage(t, br)
+
+	// Hold the session worker inside one update, then queue more behind it.
+	started := make(chan struct{})
+	release := make(chan struct{})
+	releaseWorker := func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}
+	defer releaseWorker()
+	if !sessCtx.Update(func() { close(started); <-release }) {
+		t.Fatal("Update on a live session returned false")
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("session worker did not run the queued update")
+	}
+	var lateRuns atomic.Int32
+	for i := 0; i < wsEventQueueSize+1; i++ {
+		if !sessCtx.Update(func() { lateRuns.Add(1) }) {
+			t.Fatalf("Update %d on a live session returned false", i)
+		}
+	}
+
+	_ = conn.Close()
+	select {
+	case <-sessCtx.ReqCtx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("ReqCtx was not cancelled after the tab disconnected")
+	}
+
+	closed := make(chan bool, 1)
+	go func() {
+		closed <- sessCtx.Update(func() { lateRuns.Add(1) })
+	}()
+	select {
+	case ok := <-closed:
+		if ok {
+			t.Fatal("Update returned true after the session closed")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Update blocked after the session closed")
+	}
+
+	// Let the worker leave the held update: the callbacks still queued behind it
+	// are dropped because the session has ended.
+	releaseWorker()
+	time.Sleep(100 * time.Millisecond)
+	if got := lateRuns.Load(); got != 0 {
+		t.Fatalf("%d update callbacks ran after the session closed, want 0", got)
+	}
+}
+
+func TestWSSessionUpdateQueueLimitAndCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sess := &wsSession{ctx: ctx, rtCtx: goxrt.NewContext(), updNotify: make(chan struct{}, 1)}
+	var dirty int
+	sess.rtCtx.OnDirty = func() { dirty++ }
+
+	runs := 0
+	for i := 0; i < wsUpdateQueueLimit; i++ {
+		if !sess.queueUpdate(func() { runs++ }) {
+			t.Fatalf("queueUpdate %d below the limit returned false", i)
+		}
+	}
+	if sess.queueUpdate(func() { runs++ }) {
+		t.Fatal("queueUpdate over the limit returned true")
+	}
+	select {
+	case <-sess.updNotify:
+	default:
+		t.Fatal("queueUpdate did not wake the session worker")
+	}
+
+	sess.runPendingUpdates()
+	if runs != wsUpdateQueueLimit {
+		t.Fatalf("runPendingUpdates ran %d callbacks, want %d", runs, wsUpdateQueueLimit)
+	}
+	if dirty != 1 {
+		t.Fatalf("runPendingUpdates pushed %d renders, want 1", dirty)
+	}
+	if !sess.queueUpdate(func() { runs++ }) {
+		t.Fatal("queueUpdate returned false after the queue drained")
+	}
+
+	cancel()
+	sess.runPendingUpdates()
+	if runs != wsUpdateQueueLimit {
+		t.Fatalf("a queued callback ran after the session context was cancelled")
+	}
+	if sess.queueUpdate(func() { runs++ }) {
+		t.Fatal("queueUpdate returned true after the session context was cancelled")
+	}
+}
+
+// floodUpdateTestComp queues many ctx.Update callbacks from an event handler,
+// which runs on the session worker that also runs those callbacks.
+type floodUpdateTestComp struct {
+	ctx     *goxrt.Context
+	count   int
+	results chan []bool
+}
+
+func (c *floodUpdateTestComp) Render(w io.Writer) error {
+	c.ctx.RegisterHandler("flood", func(_ []any) {
+		results := make([]bool, 0, wsEventQueueSize+2)
+		for i := 0; i < wsEventQueueSize+1; i++ {
+			results = append(results, c.ctx.Update(func() { c.count++ }))
+		}
+		// An Update issued from inside another Update's fn must not block either.
+		results = append(results, c.ctx.Update(func() {
+			c.ctx.Update(func() { c.count++ })
+		}))
+		c.results <- results
+	})
+	_, err := fmt.Fprintf(w, `<div><span>count:%d</span><button data-gox-on-click="flood">flood</button></div>`, c.count)
+	return err
+}
+
+func TestWebSocketUpdateFromSessionWorkerDoesNotBlock(t *testing.T) {
+	compCh := make(chan *floodUpdateTestComp, 1)
+	app := New("Test", func(ctx *goxrt.Context) goxrt.Component {
+		c := &floodUpdateTestComp{ctx: ctx, results: make(chan []bool, 1)}
+		compCh <- c
+		return c
+	})
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	conn, br := dialTestWS(t, ts.URL)
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	comp := <-compCh
+	_ = readTestWSMessage(t, br)
+
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "flood"})
+	var results []bool
+	select {
+	case results = <-comp.results:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("event handler calling ctx.Update %d times on the session worker did not return", wsEventQueueSize+2)
+	}
+	for i, ok := range results {
+		if !ok {
+			t.Fatalf("Update %d from the session worker returned false", i)
+		}
+	}
+
+	want := fmt.Sprintf("count:%d", wsEventQueueSize+2)
+	var lastHTML string
+	for i := 0; i < 5 && !strings.Contains(lastHTML, want); i++ {
+		lastHTML = readTestWSMessage(t, br).HTML
+	}
+	if !strings.Contains(lastHTML, want) {
+		t.Fatalf("expected %s after all queued updates ran, got %s", want, lastHTML)
+	}
+}
+
+// ssrUpdateTestComp calls ctx.Update while rendering, standing in for a
+// background goroutine that finishes during server-side rendering.
+type ssrUpdateTestComp struct {
+	ctx *goxrt.Context
+	ran bool
+}
+
+func (c *ssrUpdateTestComp) Render(w io.Writer) error {
+	ok := c.ctx.Update(func() { c.ran = true })
+	_, err := fmt.Fprintf(w, `<p>update:%t ran:%t</p>`, ok, c.ran)
+	return err
+}
+
+func TestSSRRefusesUpdate(t *testing.T) {
+	app := New("Test", func(ctx *goxrt.Context) goxrt.Component {
+		return &ssrUpdateTestComp{ctx: ctx}
+	})
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatalf("GET /: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !strings.Contains(string(body), "<p>update:false ran:false</p>") {
+		t.Fatalf("SSR should refuse ctx.Update without running fn, got: %s", body)
+	}
+}
+
 func TestWebSocketRejectsUnmaskedClientFrame(t *testing.T) {
 	srvConn, cliConn := net.Pipe()
 	defer srvConn.Close()

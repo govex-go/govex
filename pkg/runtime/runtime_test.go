@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -299,5 +300,68 @@ func TestWriteAttrSanitizesURLs(t *testing.T) {
 				t.Fatalf("WriteAttr(%q, %q) = %q, want %q", tc.attr, tc.val, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestUpdateWithoutSessionRunsSynchronously(t *testing.T) {
+	ctx := NewContext()
+	ctx.ReqCtx = context.Background()
+	dirty := 0
+	ctx.OnDirty = func() { dirty++ }
+
+	count := 0
+	ok := ctx.Update(func() {
+		count++
+		ctx.MarkDirty()
+		ctx.MarkDirty()
+	})
+	if !ok {
+		t.Fatal("Update without a session returned false")
+	}
+	if count != 1 {
+		t.Fatalf("fn ran %d times, want 1 (synchronously)", count)
+	}
+	if dirty != 1 {
+		t.Fatalf("OnDirty called %d times, want 1", dirty)
+	}
+
+	reqCtx, cancel := context.WithCancel(context.Background())
+	ctx.ReqCtx = reqCtx
+	cancel()
+	if ctx.Update(func() { count++ }) {
+		t.Fatal("Update after ReqCtx cancellation returned true")
+	}
+	if count != 1 || dirty != 1 {
+		t.Fatalf("after cancellation: count=%d dirty=%d, want fn not run and no OnDirty", count, dirty)
+	}
+
+	var nilCtx *Context
+	if !nilCtx.Update(func() { count++ }) || count != 2 {
+		t.Fatalf("nil Context Update: count=%d, want fn run once", count)
+	}
+}
+
+func TestUpdateDelegatesToOnUpdate(t *testing.T) {
+	ctx := NewContext()
+	var queued []func()
+	ctx.OnUpdate = func(fn func()) bool {
+		queued = append(queued, fn)
+		return true
+	}
+	ran := false
+	if !ctx.Update(func() { ran = true }) {
+		t.Fatal("Update returned false although OnUpdate accepted fn")
+	}
+	if ran || len(queued) != 1 {
+		t.Fatalf("Update ran fn inline (ran=%v) or did not hand it to OnUpdate (queued=%d)", ran, len(queued))
+	}
+	queued[0]()
+	if !ran {
+		t.Fatal("queued fn is not the fn passed to Update")
+	}
+
+	ctx.OnUpdate = func(func()) bool { return false }
+	if ctx.Update(func() {}) {
+		t.Fatal("Update did not return OnUpdate's false")
 	}
 }
