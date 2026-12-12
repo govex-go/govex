@@ -278,6 +278,8 @@
             }
             const vt = document.startViewTransition(applyPatch);
             activeTransition = vt;
+            // A transition skipped by a newer navigation or a hidden tab rejects ready.
+            if (vt && vt.ready && typeof vt.ready.catch === "function") vt.ready.catch(() => {});
             if (vt && vt.finished && typeof vt.finished.finally === "function") {
               vt.finished.finally(() => {
                 if (activeTransition === vt) {
