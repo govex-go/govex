@@ -1,0 +1,108 @@
+mod app
+
+from "ui" use { Column }
+
+import (
+    "strings"
+    "collabboard/core/store"
+    "collabboard/core/theme"
+)
+
+export component App() {
+    state member = "Guest"
+    state draft = ""
+
+    flow board = store.Board
+
+    addTask := func() {
+        title := strings.TrimSpace(draft)
+        if title == "" {
+            return
+        }
+        author := strings.TrimSpace(member)
+        if author == "" {
+            author = "Guest"
+        }
+        board.Actions.Add(title, author)
+        draft = ""
+    }
+
+    clearDone := func() {
+        board.Actions.ClearDone()
+    }
+
+    resetBoard := func() {
+        board.Actions.Reset()
+    }
+
+    return (
+        <main style={theme.Shell}>
+            <div style={theme.ShellInner}>
+                <header style={theme.Header}>
+                    <div>
+                        <p style={theme.Eyebrow}>GoVex flow - realtime example</p>
+                        <h1 style={theme.Title}>Huddle Board</h1>
+                        <p style={theme.Subtitle}>
+                            One shared <code>flow.DefineSharedWithActions(...).WithHistory(40)</code> keeps every
+                            open tab in sync. Undo and redo step through the same bounded history for all sessions.
+                        </p>
+                    </div>
+                    <div style={theme.ActionsRow}>
+                        @go(
+                            if board.Ctrl.CanUndo() {
+                                <button type="button" style={theme.GhostBtn} onClick={() => board.Ctrl.Undo()}>Undo</button>
+                            } else {
+                                <button type="button" style={theme.DisabledBtn} disabled aria-disabled="true">Undo</button>
+                            }
+                            if board.Ctrl.CanRedo() {
+                                <button type="button" style={theme.GhostBtn} onClick={() => board.Ctrl.Redo()}>Redo</button>
+                            } else {
+                                <button type="button" style={theme.DisabledBtn} disabled aria-disabled="true">Redo</button>
+                            }
+                        )
+                        <span style={theme.RevisionPill}>rev {board.Data.Revision}</span>
+                    </div>
+                </header>
+
+                <form style={theme.Toolbar} onSubmit={addTask}>
+                    <div style={theme.AddForm}>
+                        <input
+                            style={theme.TitleInput}
+                            bind={draft}
+                            placeholder="Add a card for the whole team..."
+                            aria-label="Task title"
+                        />
+                        <input
+                            style={theme.NameInput}
+                            bind={member}
+                            placeholder="Your name"
+                            aria-label="Your name"
+                        />
+                        <button type="submit" style={theme.Btn}>Add task</button>
+                    </div>
+                    <div style={theme.ActionsRow}>
+                        <span style={theme.RevisionPill}>{store.CountByStatus(board.Data.Tasks, store.StatusTodo)} backlog</span>
+                        <span style={theme.RevisionPill}>{store.CountByStatus(board.Data.Tasks, store.StatusDoing)} doing</span>
+                        <span style={theme.RevisionPill}>{store.CountByStatus(board.Data.Tasks, store.StatusDone)} done</span>
+                        <button type="button" style={theme.GhostBtn} onClick={clearDone}>Clear done</button>
+                        <button type="button" style={theme.DangerBtn} onClick={resetBoard}>Reset</button>
+                    </div>
+                </form>
+
+                <div style={theme.BoardGrid}>
+                    <Column title="Backlog" status={store.StatusTodo} tasks={board.Data.Tasks} />
+                    <Column title="In progress" status={store.StatusDoing} tasks={board.Data.Tasks} />
+                    <Column title="Done" status={store.StatusDone} tasks={board.Data.Tasks} />
+                </div>
+
+                <footer style={theme.Footer}>
+                    <span>
+                        <span style={theme.LiveDot}></span>
+                        {board.Data.LastEvent}
+                    </span>
+                    <span>{len(board.Data.Tasks)} shared task(s) - history keeps the last 40 steps</span>
+                </footer>
+            </div>
+        </main>
+    )
+}

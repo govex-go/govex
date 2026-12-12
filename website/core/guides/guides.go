@@ -1,0 +1,119 @@
+// Package guides serves the repository's docs/*.md files as pages of the site.
+//
+// go:embed cannot reach outside the website module, so content/ holds copies.
+// TestWebsiteGuidesMatchDocs fails when a copy is out of date.
+package guides
+
+import (
+	"embed"
+	"regexp"
+	"strings"
+	"sync"
+)
+
+//go:embed content/*.md
+var content embed.FS
+
+// Guide is one rendered documentation page.
+type Guide struct {
+	Slug    string
+	Icon    string // pixel icon name
+	Title   string
+	Summary string
+	Doc     Document
+}
+
+// Some guides number their headings, which means nothing in a short list.
+var numberRE = regexp.MustCompile(`^\d+\. `)
+
+var index = []Guide{
+	{Slug: "getting-started", Icon: "start", Title: "Getting started", Summary: "Install the CLI, create a project and run it."},
+	{Slug: "syntax-and-imports", Icon: "syntax", Title: "Syntax and imports", Summary: "How a .gox file is put together, and every compiler diagnostic."},
+	{Slug: "flow-state", Icon: "flow", Title: "Shared and session state", Summary: "Flows for state that outlives a component, with undo and derived values."},
+	{Slug: "routing", Icon: "routing", Title: "Routing", Summary: "Routes, layouts, guards, parameters and static files."},
+	{Slug: "styling-and-responsive", Icon: "styling", Title: "Styling", Summary: "Typed Go styles with breakpoints, states and dark mode."},
+	{Slug: "testing-components", Icon: "testing", Title: "Testing", Summary: "Mount components and routers in memory and assert on the HTML."},
+	{Slug: "editors", Icon: "editors", Title: "Editors", Summary: "Set up the language server in VS Code, Neovim and others."},
+	{Slug: "architecture", Icon: "architecture", Title: "Architecture", Summary: "What happens between a .gox file and a patched page."},
+}
+
+var load = sync.OnceValue(func() []Guide {
+	all := make([]Guide, len(index))
+	for i, g := range index {
+		src, err := content.ReadFile("content/" + g.Slug + ".md")
+		if err != nil {
+			panic(err) // The file list is fixed at build time.
+		}
+		g.Doc = Render(strings.ReplaceAll(string(src), "\r\n", "\n"))
+		all[i] = g
+	}
+	return all
+})
+
+// All returns every guide in reading order.
+func All() []Guide { return load() }
+
+// Find returns the guide for slug and its neighbours in reading order.
+func Find(slug string) (g, prev, next Guide, ok bool) {
+	all := load()
+	for i := range all {
+		if all[i].Slug != slug {
+			continue
+		}
+		if i > 0 {
+			prev = all[i-1]
+		}
+		if i+1 < len(all) {
+			next = all[i+1]
+		}
+		return all[i], prev, next, true
+	}
+	return Guide{}, Guide{}, Guide{}, false
+}
+
+// Filter returns the guides whose title, summary or headings contain query.
+func Filter(query string) []Guide {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" {
+		return load()
+	}
+	var out []Guide
+	for _, g := range load() {
+		text := g.Title + "\n" + g.Summary
+		for _, h := range g.Doc.Headings {
+			text += "\n" + h.Text
+		}
+		if strings.Contains(strings.ToLower(text), query) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// Sections returns up to n of the guide's main headings.
+func (g Guide) Sections(n int) []Heading {
+	var out []Heading
+	for _, h := range g.Doc.Headings {
+		if h.Level == 2 && len(out) < n {
+			h.Text = numberRE.ReplaceAllString(h.Text, "")
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// Outline returns the headings for the side of the page. Subheadings are left
+// out when they would make the list too long to scan.
+func (g Guide) Outline() []Heading {
+	deepest := 3
+	if len(g.Doc.Headings) > 16 {
+		deepest = 2
+	}
+	var out []Heading
+	for _, h := range g.Doc.Headings {
+		if h.Level <= deepest {
+			out = append(out, h)
+		}
+	}
+	return out
+}

@@ -1,0 +1,31 @@
+mod demos
+
+// Stage mounts the example that belongs to a page.
+export component Stage(slug string) {
+    return (
+        <div class="stage">
+            @go(switch slug {
+            case "pixel-wall":
+                <PixelWall />
+            case "split-bill":
+                <SplitBill />
+            case "package-search":
+                <PackageSearch />
+            case "reading-list":
+                <ReadingList />
+            case "undo-board":
+                <UndoBoard />
+            case "regex-lab":
+                <RegexLab />
+            case "minesweeper":
+                <Minesweeper />
+            case "gofmt":
+                <Gofmt />
+            case "auto-grid":
+                <AutoGrid />
+            case "browser-bridge":
+                <BrowserBridge />
+            })
+        </div>
+    )
+}

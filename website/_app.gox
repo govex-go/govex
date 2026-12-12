@@ -1,11 +1,11 @@
 mod __app__
 
 from "layouts" use { Main }
-from "pages"   use { Home, Docs, Examples, NotFound }
+from "pages"   use { Home, DocsIndex, Docs, Examples, Example, NotFound }
 
 app {
     lang          = "en"
-    title         = "GoVex - Go-First Full-Stack Web UI Framework"
+    title         = "GoVex, web apps written in Go"
     titleTemplate = "%s | GoVex"
     src           = "./core"
     static        = "./public"
@@ -15,20 +15,26 @@ app {
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" href="/icon.png" />
-        <meta name="description" content="Experimental Go-first full-stack web UI framework. Single-file .gox components, typed responsive styles, radix-tree routing, and WebSockets with zero Node.js." />
-        <meta name="theme-color" content="#0b1120" />
-        <meta property="og:title" content="GoVex - Go-First Full-Stack Web UI Framework" />
-        <meta property="og:description" content="Compile single-file .gox components into a standalone Go binary with zero external runtime dependencies." />
-        <meta property="og:image" content="https://govex-website.onrender.com/logo-dark.png" />
+        <link rel="preload" href="/fonts/red-hat-display.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+        <link rel="stylesheet" href="/site.css" />
+        <link rel="stylesheet" href="/icons.css" />
+        <script src="/site.js"></script>
+        <meta name="description" content="Write web apps in Go. GoVex compiles .gox components into one binary, keeps state on the server and updates the page over a WebSocket." />
+        <meta name="theme-color" content="#ffd23f" />
+        <meta property="og:title" content="GoVex, web apps written in Go" />
+        <meta property="og:description" content="Write the whole web app in Go. One binary, state on the server, and no Node.js to install." />
+        <meta property="og:image" content="https://govex-website.onrender.com/social.png" />
+        <meta name="twitter:card" content="summary_large_image" />
     )
 }
 
 routes {
     layout Main
 
-    "/"             -> Home
-    "/docs"         => "/docs/getting-started"
-    "/docs/{slug}"  -> Docs
-    "/examples"     -> Examples
-    _               -> NotFound
+    "/"                 -> Home
+    "/docs"             -> DocsIndex
+    "/docs/{slug}"      -> Docs
+    "/examples"         -> Examples
+    "/examples/{slug}"  -> Example
+    _                   -> NotFound
 }

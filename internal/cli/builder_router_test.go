@@ -83,6 +83,38 @@ func TestLandingSingleAppBackwardCompatibility(t *testing.T) {
 	}
 }
 
+func TestCollabBoardExampleEmbeddedBuild(t *testing.T) {
+	repoRoot := detectGoXRepoRoot()
+	collabSrc := filepath.Join(repoRoot, "examples", "collab-board")
+
+	tmpDir := t.TempDir()
+	copyExampleDir(t, collabSrc, tmpDir)
+
+	b, err := NewBuilder(tmpDir)
+	if err != nil {
+		t.Fatalf("NewBuilder: %v", err)
+	}
+	if _, err := b.Check(); err != nil {
+		t.Fatalf("Check(examples/collab-board) failed: %v", err)
+	}
+
+	b.ForceEmbeddedSDK = true
+	outBin := filepath.Join(tmpDir, "dist", "collab-board")
+	stats, err := b.Build(outBin, false)
+	if err != nil {
+		t.Fatalf("Build(examples/collab-board, ForceEmbeddedSDK=true) failed: %v", err)
+	}
+	if stats.GoxCompiled != 2 {
+		t.Fatalf("expected 2 compiled .gox files in collab-board example, got %d", stats.GoxCompiled)
+	}
+	if _, err := os.Stat(filepath.Join(b.WorkDir, "_sdk", "pkg", "flow", "flow.go")); err != nil {
+		t.Fatalf("expected extracted embedded SDK flow.go: %v", err)
+	}
+	if _, err := os.Stat(outBin); err != nil {
+		t.Fatalf("expected output binary at %s: %v", outBin, err)
+	}
+}
+
 func TestFlowCartExampleEmbeddedBuild(t *testing.T) {
 	repoRoot := detectGoXRepoRoot()
 	flowcartSrc := filepath.Join(repoRoot, "examples", "flowcart")

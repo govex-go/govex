@@ -1,0 +1,31 @@
+mod ui
+
+import (
+    "fmt"
+    "website/core/catalog"
+)
+
+// SourceView shows the files of an example in a panel that scrolls.
+// Each file has its own panel, so it keeps its scroll position when you switch back.
+export component SourceView(files []catalog.File) {
+    state open = 0
+    derived current = min(open, len(files)-1)
+
+    return (
+        <section class="source" aria-label="Source">
+            <div class="source-bar">
+                <div class="source-files">
+                    @go(for i, file := range files {
+                        <button type="button" aria-pressed={i == current} onClick={() => open = i}>
+                            <i class="ic ic-file-code" aria-hidden="true"></i>{file.Name}
+                        </button>
+                    })
+                </div>
+                <button type="button" class="copy" data-copy-from={fmt.Sprintf("source-%d", current)}><i class="ic ic-copy" aria-hidden="true"></i><span>Copy</span></button>
+            </div>
+            @go(for i, file := range files {
+                <pre tabindex="0" hidden={i != current}><code id={fmt.Sprintf("source-%d", i)}>{file.Code}</code></pre>
+            })
+        </section>
+    )
+}

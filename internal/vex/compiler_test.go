@@ -206,7 +206,7 @@ export component App() {
 		t.Fatalf("expected valid default module compile, got: %v", err)
 	}
 	code := string(out)
-	if !strings.Contains(code, `ui "__gox_internal__/gen/ui"`) || !strings.Contains(code, `ctx.MountChild(`) || !strings.Contains(code, `ui.NewHeader(ctx, "Hi")`) {
+	if !strings.Contains(code, `ui "__gox_internal__/gen/ui"`) || !strings.Contains(code, `ctx.RenderChild(`) || !strings.Contains(code, `ui.NewHeader(ctx, "Hi")`) {
 		t.Fatalf("unexpected generated Go:\n%s", code)
 	}
 
@@ -743,7 +743,7 @@ import "govex/router"
 export component Main() {
 	return (
 		<div>
-			<router.Link to="/about" activeClass="cur">About</router.Link>
+			<router.Link to="/about" activeClass="cur" noFocus>About</router.Link>
 			<router.Outlet />
 		</div>
 	)
@@ -811,6 +811,9 @@ routes {
 	layoutCode := string(layoutCodeBytes)
 	if !strings.Contains(layoutCode, "router.NewLink(") || !strings.Contains(layoutCode, "router.NewOutlet(ctx)") {
 		t.Fatalf("expected router.NewLink and router.NewOutlet in layout code:\n%s", layoutCode)
+	}
+	if !strings.Contains(layoutCode, "NoFocus: true") {
+		t.Fatalf("expected bare noFocus attribute to compile to LinkProps.NoFocus:\n%s", layoutCode)
 	}
 
 	// 2. Modular sub-router `mod __route__` gets package name `admin` from _mod.gox alias
@@ -1211,9 +1214,9 @@ export component App() {
 	}
 
 	for _, want := range []string{
-		`goxrt.WriteAttr(w, "data-gox-bind", "search")`,
+		`goxrt.WriteAttr(w, "data-gox-bind", ctx.BindKey("search"))`,
 		`goxrt.WriteAttr(w, "data-gox-live", "150")`,
-		`goxrt.WriteAttr(w, "data-gox-bind", "custom")`,
+		`goxrt.WriteAttr(w, "data-gox-bind", ctx.BindKey("custom"))`,
 		`goxrt.WriteAttr(w, "data-gox-live", "300")`,
 		`func(v string) { onlyOpen = (v == "true") }`,
 		`if onlyOpen {`,
@@ -1459,7 +1462,7 @@ export component App() {
 			t.Fatalf("expected exactly one %s, got %d:\n%s", reg, n, code)
 		}
 		regIdx := strings.Index(code, reg)
-		attrIdx := strings.Index(code, fmt.Sprintf("goxrt.WriteAttr(w, \"data-gox-bind\", %q)", name))
+		attrIdx := strings.Index(code, fmt.Sprintf("goxrt.WriteAttr(w, \"data-gox-bind\", ctx.BindKey(%q))", name))
 		// The binder is registered during render, right where its input is emitted, not once in the constructor.
 		if regIdx < renderIdx || attrIdx == -1 || regIdx > attrIdx {
 			t.Fatalf("expected %s inside the render closure before its data-gox-bind attr:\n%s", reg, code)

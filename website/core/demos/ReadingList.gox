@@ -1,0 +1,81 @@
+mod demos
+
+import (
+    "slices"
+    "strings"
+)
+
+type book struct {
+    ID    int
+    Title string
+    Read  bool
+}
+
+export component ReadingList() {
+    state title = ""
+    state nextID = 3
+    state books = []book{
+        {ID: 1, Title: "The Go Programming Language", Read: true},
+        {ID: 2, Title: "Concurrency in Go"},
+    }
+
+    add := func() {
+        name := strings.TrimSpace(title)
+        if name == "" || len(name) > 120 || len(books) >= 12 {
+            return
+        }
+        books = append(books, book{ID: nextID, Title: name})
+        nextID++
+        title = ""
+    }
+
+    return (
+        <div class="stack">
+            <div class="field-row">
+                <label class="field">
+                    <span>Book title</span>
+                    <input
+                        type="text"
+                        maxlength="120"
+                        bind={title}
+                        onKeyDown={(key string) => {
+                            if key == "Enter" {
+                                add()
+                            } else if key == "Escape" {
+                                title = ""
+                            }
+                        }}
+                    />
+                </label>
+                <button type="button" class="btn" onClick={add}>Add</button>
+            </div>
+            <p class="hint">Enter adds the title. Escape clears the field.</p>
+            @go(if len(books) == 0 {
+                <div class="empty">
+                    <strong>Nothing on the list</strong>
+                    <span>Type a title and press Enter.</span>
+                </div>
+            })
+            <ul class="rows">
+                @go(for i := range books {
+                    <li key={books[i].ID}>
+                        <button
+                            type="button"
+                            class="tick"
+                            aria-pressed={books[i].Read}
+                            aria-label={"Mark " + books[i].Title + " as read"}
+                            onClick={() => books[i].Read = !books[i].Read}
+                        ><i class="ic ic-check" aria-hidden="true"></i></button>
+                        <span>{books[i].Title}</span>
+                        <button
+                            type="button"
+                            class="link"
+                            aria-label={"Remove " + books[i].Title}
+                            onClick={() => books = slices.Delete(books, i, i+1)}
+                        ><i class="ic ic-trash-2" aria-hidden="true"></i></button>
+                    </li>
+                })
+            </ul>
+        </div>
+    )
+}

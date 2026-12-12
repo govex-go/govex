@@ -377,7 +377,8 @@ func (r *routerRootComponent) Render(w io.Writer) error {
 		if mounted, ok := r.ctx.TryMountChild(pageKey, sig, func() (goxrt.Component, bool) {
 			return res.Page(r.ctx, Use(r.ctx), res.Params)
 		}); ok && mounted != nil {
-			return r.renderChain(w, layoutComps, pageKey, mounted)
+			registerCompStyles(r.ctx, pageKey, mounted)
+			return r.renderChain(w, layoutComps, r.ctx.Scoped(pageKey, mounted))
 		}
 	}
 
@@ -393,7 +394,8 @@ func (r *routerRootComponent) Render(w io.Writer) error {
 		if mounted, ok := r.ctx.TryMountChild(nfKey, "", func() (goxrt.Component, bool) {
 			return r.tree.notFoundPage(r.ctx, Use(r.ctx), nil)
 		}); ok && mounted != nil {
-			return r.renderChain(w, nfLayouts, nfKey, mounted)
+			registerCompStyles(r.ctx, nfKey, mounted)
+			return r.renderChain(w, nfLayouts, r.ctx.Scoped(nfKey, mounted))
 		}
 	}
 
@@ -412,13 +414,12 @@ func (r *routerRootComponent) mountLayouts(layouts []LayoutEntry) []goxrt.Compon
 			return l.Factory(r.ctx)
 		})
 		registerCompStyles(r.ctx, layoutKey, mountedLayout)
-		comps = append(comps, mountedLayout)
+		comps = append(comps, r.ctx.Scoped(layoutKey, mountedLayout))
 	}
 	return comps
 }
 
-func (r *routerRootComponent) renderChain(w io.Writer, layoutComps []goxrt.Component, pageKey string, pageComp goxrt.Component) error {
-	registerCompStyles(r.ctx, pageKey, pageComp)
+func (r *routerRootComponent) renderChain(w io.Writer, layoutComps []goxrt.Component, pageComp goxrt.Component) error {
 	if len(layoutComps) == 0 {
 		return pageComp.Render(w)
 	}
@@ -524,6 +525,7 @@ func splitPathQuery(raw string) (string, string) {
 	if raw == "" {
 		return "/", ""
 	}
+	raw, _, _ = strings.Cut(raw, "#")
 	pathPart, queryPart, hasQ := strings.Cut(raw, "?")
 	if !hasQ {
 		queryPart = ""

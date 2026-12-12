@@ -1,0 +1,63 @@
+mod demos
+
+import (
+    "go/format"
+    "strings"
+)
+
+const ragged = `package main
+import "fmt"
+func main(){
+for i:=0;i<3;i++{
+fmt.Println( "line",i )
+ }
+}`
+
+export component Gofmt() {
+    state source = ragged
+    state problem = ""
+    state note = ""
+
+    run := func() {
+        problem, note = "", ""
+        out, err := format.Source([]byte(source))
+        if err != nil {
+            problem = "Line " + strings.TrimSpace(err.Error())
+            return
+        }
+        note = "Formatted"
+        if string(out) == source {
+            note = "Already formatted"
+        }
+        source = string(out)
+    }
+
+    reset := func() {
+        source, problem, note = ragged, "", ""
+    }
+
+    return (
+        <div class="stack">
+            <label class="field">
+                <span>Go source</span>
+                <textarea
+                    rows="10"
+                    class="mono"
+                    maxlength="8000"
+                    aria-invalid={problem != ""}
+                    bind={source}
+                ></textarea>
+            </label>
+            <div class="toolbar">
+                <button type="button" class="btn" onClick={run}>Format</button>
+                <button type="button" class="btn quiet" onClick={reset}>
+                    <i class="ic ic-rotate-ccw" aria-hidden="true"></i>Start over
+                </button>
+                <p class="hint" role="status">{note}</p>
+            </div>
+            @go(if problem != "" {
+                <p class="hint bad" role="alert">{problem}</p>
+            })
+        </div>
+    )
+}

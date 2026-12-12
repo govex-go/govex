@@ -14,6 +14,33 @@
   let clientSeq = 0;
   let lastAck = 0;
   const debounceTimers = new Map();
+  const pendingEls = new Map();
+
+  // Mark an event's trigger as pending until the server acknowledges its seq,
+  // so apps can show loading/disabled states with [data-gox-pending] in pure CSS.
+  function markPending(el, seq) {
+    clearPending(el);
+    pendingEls.set(el, seq);
+    el.setAttribute("data-gox-pending", "1");
+  }
+
+  function clearPending(el) {
+    if (!pendingEls.delete(el)) return;
+    el.removeAttribute("data-gox-pending");
+  }
+
+  function clearPendingThroughAck() {
+    for (const [el, seq] of pendingEls) {
+      if (seq <= lastAck) clearPending(el);
+    }
+  }
+
+  function clearAllPending() {
+    for (const el of pendingEls.keys()) {
+      el.removeAttribute("data-gox-pending");
+    }
+    pendingEls.clear();
+  }
 
   function clearAllDebounces() {
     for (const timer of debounceTimers.values()) {
@@ -30,6 +57,144 @@
     window.dispatchEvent(new CustomEvent("gox:connection", { detail: { state } }));
   }
 
+  // SPA navigation accessibility (#94): an SPA transition has no full page
+  // load, so the new <title> must be announced via a polite live region and
+  // keyboard focus must leave the clicked nav link for the new page content.
+  // The region lives outside #gox-root (SSR shell, recreated by
+  // ensureRouteLiveRegion when missing) so DOM morphing never removes it.
+  let suppressNextRouteFocus = false;
+  let routeAnnounceTimer = null;
+
+  function ensureRouteLiveRegion() {
+    let region = document.getElementById("gox-route-live-region");
+    if (!region) {
+      region = document.createElement("div");
+      region.id = "gox-route-live-region";
+      region.className = "gox-visually-hidden";
+      region.setAttribute("role", "status");
+      region.setAttribute("aria-live", "polite");
+      region.setAttribute("aria-atomic", "true");
+      (document.body || root).appendChild(region);
+    }
+    return region;
+  }
+
+  function announceRoute(title) {
+    const text = (title || "").trim();
+    if (!text) return;
+    const region = ensureRouteLiveRegion();
+    if (routeAnnounceTimer) clearTimeout(routeAnnounceTimer);
+    // Clear, then set after a tick, so assistive tech treats a repeat of the
+    // same title on a revisit as a fresh announcement instead of no change.
+    region.textContent = "";
+    routeAnnounceTimer = setTimeout(() => {
+      routeAnnounceTimer = null;
+      region.textContent = text;
+    }, 50);
+  }
+
+  function isNaturallyFocusable(el) {
+    if (!el || el.disabled) return false;
+    const tag = el.tagName;
+    if (tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA") return true;
+    if (tag === "INPUT" && el.type !== "hidden") return true;
+    if ((tag === "A" || tag === "AREA") && el.hasAttribute("href")) return true;
+    return !!el.isContentEditable;
+  }
+
+  // Move focus to the start of the new page content on SPA navigation only
+  // (never on ordinary state patches, where morphing preserves focus).
+  // Priority: an explicit [data-gox-focus-target] opt-in (value "none"
+  // opts out), then <main>, then the primary <h1>, then #gox-root itself.
+  // Targets get tabindex="-1" only when needed, so nothing new enters the
+  // tab order and skip-to-content links keep working exactly as authored.
+  function focusRouteTarget() {
+    let target = root.querySelector("[data-gox-focus-target]");
+    if (target && (target.getAttribute("data-gox-focus-target") || "").trim().toLowerCase() === "none") {
+      return;
+    }
+    if (!target) {
+      target = root.querySelector("main") || root.querySelector("h1") || root;
+    }
+    if (!target.hasAttribute("tabindex") && !isNaturallyFocusable(target)) {
+      target.setAttribute("tabindex", "-1");
+    }
+    try {
+      // applyRouteScroll owns the scroll position.
+      target.focus({ preventScroll: true });
+    } catch {}
+  }
+
+  // SPA scroll management. Route content arrives asynchronously over the
+  // WebSocket, so the browser's own restoration would run against the old
+  // page. Forward navigation goes to the #hash target or the top, and
+  // back/forward returns to the position stored in that history entry.
+  let pendingScroll = null;
+  let currentPath = location.pathname;
+  let scrollTimer = null;
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+
+  function saveScroll() {
+    if (scrollTimer) {
+      clearTimeout(scrollTimer);
+      scrollTimer = null;
+    }
+    history.replaceState({ ...(history.state || {}), goxY: window.scrollY }, "");
+  }
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      // While a navigation is in flight the URL is already the new route's,
+      // but the scroll position still belongs to the old one.
+      if (pendingScroll) return;
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        scrollTimer = null;
+        if (!pendingScroll) saveScroll();
+      }, 150);
+    },
+    { passive: true }
+  );
+
+  function scrollToHash(hash) {
+    if (!hash || hash === "#") return false;
+    let id = hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {}
+    const el = document.getElementById(id);
+    if (!el) return false;
+    el.scrollIntoView();
+    return true;
+  }
+
+  function applyRouteScroll() {
+    const want = pendingScroll || { hash: location.hash };
+    pendingScroll = null;
+    if (typeof want.y === "number") {
+      window.scrollTo(0, want.y);
+    } else if (!scrollToHash(want.hash)) {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  // The fresh page load (or reload) of an entry that was scrolled before.
+  if (history.state && typeof history.state.goxY === "number") {
+    window.scrollTo(0, history.state.goxY);
+  }
+
+  function handleRouteNavigation(title) {
+    const text = typeof title === "string" && title.trim() !== "" ? title : document.title;
+    announceRoute(text);
+    applyRouteScroll();
+    if (suppressNextRouteFocus) {
+      suppressNextRouteFocus = false;
+      return;
+    }
+    focusRouteTarget();
+  }
+
   function connect() {
     const isReconnect = hasConnectedOnce;
     setState(isReconnect ? "reconnecting" : "connecting");
@@ -40,6 +205,7 @@
     ws.onopen = () => {
       retryDelay = 150;
       if (isReconnect) {
+        clearAllPending();
         if (isDev) {
           // Dev server restarted (e.g. govex dev binary swap) — reload cleanly for fresh CSS + state
           location.reload();
@@ -63,18 +229,21 @@
       if (msg.type === "patch") {
         if (typeof msg.ack === "number" && msg.ack > lastAck) {
           lastAck = msg.ack;
+          clearPendingThroughAck();
         }
         const applyPatch = () => {
           if (typeof msg.title === "string" && msg.title !== "" && document.title !== msg.title) {
             document.title = msg.title;
           }
           if (typeof msg.url === "string" && msg.url !== "") {
-            const cur = location.pathname + location.search;
+            const cur = location.pathname + location.search + location.hash;
             if (msg.replace) {
               history.replaceState(null, "", msg.url);
             } else if (cur !== msg.url) {
+              saveScroll();
               history.pushState(null, "", msg.url);
             }
+            currentPath = location.pathname;
           }
           if (typeof msg.css === "string") {
             let styleEl = document.getElementById("gox-dynamic-styles");
@@ -91,6 +260,9 @@
             ? root.querySelector(`[data-gox-id="${CSS.escape(msg.target)}"]`) || root
             : root;
           morphRoot(target, msg.html);
+          if (msg.nav) {
+            handleRouteNavigation(msg.title);
+          }
         };
 
         const reduceMotion =
@@ -106,6 +278,8 @@
             }
             const vt = document.startViewTransition(applyPatch);
             activeTransition = vt;
+            // A transition skipped by a newer navigation or a hidden tab rejects ready.
+            if (vt && vt.ready && typeof vt.ready.catch === "function") vt.ready.catch(() => {});
             if (vt && vt.finished && typeof vt.finished.finally === "function") {
               vt.finished.finally(() => {
                 if (activeTransition === vt) {
@@ -145,6 +319,7 @@
     };
 
     ws.onclose = async () => {
+      clearAllPending();
       if (isDev) {
         // In `govex dev`, if the rebuild failed, reload immediately to show the Error Overlay
         try {
@@ -212,6 +387,7 @@
 
     if (target.hasAttribute("data-gox-on-input")) {
       const id = target.getAttribute("data-gox-on-input");
+      markPending(target, seq);
       send({ type: "event", id, value: val, seq, binds: collectBinds(root, seq) });
       return;
     }
@@ -231,14 +407,29 @@
     if (link && root.contains(link)) {
       if (!e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        const href = link.getAttribute("href") || "/";
+        const url = new URL(link.getAttribute("href") || "/", location.origin);
+        const href = url.pathname + url.search;
         const replace = link.getAttribute("data-gox-replace") === "1";
         const cur = location.pathname + location.search;
-        if (replace) {
-          history.replaceState(null, "", href);
-        } else if (cur !== href) {
-          history.pushState(null, "", href);
+        if (cur === href) {
+          // Same page: only the fragment can differ, so the server has nothing to render.
+          if (url.hash !== location.hash) {
+            saveScroll();
+            history[replace ? "replaceState" : "pushState"](null, "", href + url.hash);
+          }
+          if (!scrollToHash(url.hash)) window.scrollTo(0, 0);
+          return;
         }
+        const samePath = url.pathname === location.pathname;
+        // <router.Link noFocus> opts this navigation out of focus movement
+        // (the route title is still announced). Same-URL clicks produce no
+        // nav patch, so only arm the flag when the URL actually changes.
+        suppressNextRouteFocus = link.hasAttribute("data-gox-no-focus");
+        saveScroll();
+        // A query-only change re-renders the same page and keeps its scroll position.
+        if (!samePath) pendingScroll = { hash: url.hash };
+        history[replace ? "replaceState" : "pushState"](null, "", href + url.hash);
+        currentPath = url.pathname;
         send({ type: "navigate", path: href });
         return;
       }
@@ -248,11 +439,21 @@
     if (srvTarget && root.contains(srvTarget)) {
       const id = srvTarget.getAttribute("data-gox-on-click");
       const seq = ++clientSeq;
+      markPending(srvTarget, seq);
       send({ type: "event", id, seq, binds: collectBinds(root, seq) });
     }
   });
 
-  window.addEventListener("popstate", () => {
+  window.addEventListener("popstate", (e) => {
+    // Back/forward always moves focus to the restored page content.
+    suppressNextRouteFocus = false;
+    const y = e.state && typeof e.state.goxY === "number" ? e.state.goxY : undefined;
+    if (location.pathname === currentPath) {
+      if (y !== undefined) window.scrollTo(0, y);
+    } else {
+      pendingScroll = { y, hash: location.hash };
+    }
+    currentPath = location.pathname;
     send({ type: "navigate", path: location.pathname + location.search });
   });
 
@@ -264,6 +465,7 @@
     clearAllDebounces();
     const id = form.getAttribute("data-gox-on-submit");
     const seq = ++clientSeq;
+    markPending(form, seq);
     send({ type: "event", id, seq, binds: collectBinds(root, seq) });
   });
 
@@ -333,6 +535,7 @@
       const seq = ++clientSeq;
       target.__goxLastSent = val;
       target.__goxSentSeq = seq;
+      markPending(target, seq);
       send({ type: "event", id, value: val, seq, binds: collectBinds(root, seq) });
       return;
     }
@@ -366,6 +569,7 @@
       const seq = ++clientSeq;
       const payload = { type: "event", id, seq, binds: collectBinds(root, seq) };
       if (withKey) payload.value = e.key;
+      markPending(target, seq);
       send(payload);
     });
   }
@@ -551,6 +755,9 @@
       }
       for (const attr of Array.from(cur.attributes)) {
         if (isTextControl && attr.name === "value" && !shouldSyncVal) {
+          continue;
+        }
+        if (attr.name === "data-gox-pending" && pendingEls.has(cur)) {
           continue;
         }
         if (!next.hasAttribute(attr.name)) {

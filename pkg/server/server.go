@@ -56,6 +56,34 @@ func gzipBytes(data []byte) []byte {
 
 var gzipWriterPool = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
 
+// maxPooledRenderBufferSize caps the capacity of buffers kept in
+// renderBufferPool. A buffer that grew past it while rendering an unusually
+// large page is left to the garbage collector instead of pinning that memory
+// for later, smaller renders (the same trade-off fmt makes for its printers).
+const maxPooledRenderBufferSize = 64 << 10
+
+// renderBufferPool holds the buffers that SSR and WebSocket patch renders
+// write component HTML into.
+var renderBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// getRenderBuffer returns an empty buffer from renderBufferPool.
+func getRenderBuffer() *bytes.Buffer {
+	buf := renderBufferPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	return buf
+}
+
+// putRenderBuffer resets buf and returns it to renderBufferPool unless it has
+// grown past maxPooledRenderBufferSize. The caller must not use buf, or any
+// slice obtained from buf.Bytes(), afterwards.
+func putRenderBuffer(buf *bytes.Buffer) {
+	if buf == nil || buf.Cap() > maxPooledRenderBufferSize {
+		return
+	}
+	buf.Reset()
+	renderBufferPool.Put(buf)
+}
+
 // acceptsGzip reports whether the request's Accept-Encoding allows a gzip response.
 // An explicit gzip (or x-gzip) entry wins over "*"; a q-value of 0 or an
 // unparsable q-value refuses the coding.
@@ -95,29 +123,45 @@ type ComponentFactory func(ctx *goxrt.Context) goxrt.Component
 
 // App serves a GoX application over HTTP (SSR) + WebSocket (live updates & @js bridge).
 type App struct {
-	Title          string
-	TitleTemplate  string
-	Lang           string
-	HeadHTML       string
-	Styles         string
-	StaticDir      string
-	StaticFS       fs.FS
-	Factory        ComponentFactory
-	Router         *goxrouter.Tree
-	DevMode        bool
-	Transitions    string                     // Page transition mode on SPA route changes: "none" (default), "fade", or "slide"
-	CheckOrigin    func(r *http.Request) bool // Optional WebSocket Origin validator (defaults to strict same-origin)
-	MaxSessions    int                        // Maximum concurrent WebSocket sessions (<= 0 means unlimited)
-	CSP            string                     // Optional Content-Security-Policy response header
-	activeSessions atomic.Int64
-	mux            *http.ServeMux
-	middlewares    []func(http.Handler) http.Handler
-	handler        http.Handler
+	Title           string
+	TitleTemplate   string
+	Lang            string
+	HeadHTML        string
+	Styles          string
+	StaticDir       string
+	StaticFS        fs.FS
+	Factory         ComponentFactory
+	Router          *goxrouter.Tree
+	DevMode         bool
+	Transitions     string                     // Page transition mode on SPA route changes: "none" (default), "fade", or "slide"
+	CheckOrigin     func(r *http.Request) bool // Optional WebSocket Origin validator (defaults to strict same-origin)
+	AllowedOrigins  []string                   // Optional WebSocket Origin allowlist; when set, only these origins may upgrade
+	MaxEventRate    int                        // Max incoming WebSocket messages per second per connection (<= 0 disables rate limiting)
+	EventBurst      int                        // Burst allowance for MaxEventRate (defaults to MaxEventRate when unset)
+	MaxMessageBytes int                        // Max incoming WebSocket message size in bytes (<= 0 uses the 256 KiB default)
+	MaxSessions     int                        // Maximum concurrent WebSocket sessions (<= 0 means unlimited)
+	CSP             string                     // Optional Content-Security-Policy response header
+	activeSessions  atomic.Int64
+	mux             *http.ServeMux
+	middlewares     []func(http.Handler) http.Handler
+	handler         http.Handler
+
+	shuttingDown atomic.Bool
+	shutdownMu   sync.Mutex
+	wsMu         sync.Mutex
+	wsSessions   map[*wsSession]struct{} // Active WebSocket sessions eligible for shutdown drain
+	httpSrv      atomic.Pointer[http.Server]
+
+	reqMu    sync.Mutex
+	inFlight int           // Requests currently being served (HTTP + hijacked WebSocket handlers)
+	idleCh   chan struct{} // Closed + cleared when inFlight drops to zero
 }
 
 const (
 	defaultMaxSessions    = 4096
-	defaultBaseCSS        = "html,body{margin:0;padding:0}"
+	defaultEventRate      = 500
+	defaultEventBurst     = 1000
+	defaultBaseCSS        = "html,body{margin:0;padding:0}.gox-visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}"
 	fadeViewTransitionCSS = `::view-transition-old(root){animation:gox-vt-fade-out 150ms cubic-bezier(.4,0,1,1) both}
 ::view-transition-new(root){animation:gox-vt-fade-in 210ms cubic-bezier(.22,1,.36,1) both}
 @keyframes gox-vt-fade-out{from{opacity:1}to{opacity:0}}
@@ -155,12 +199,14 @@ func viewTransitionCSS(mode string) string {
 // New creates a new GoX HTTP/WebSocket server for the given root component factory.
 func New(title string, factory ComponentFactory) *App {
 	app := &App{
-		Title:       title,
-		Lang:        "en",
-		Factory:     factory,
-		DevMode:     os.Getenv("GOX_DEV") == "1",
-		MaxSessions: defaultMaxSessions,
-		mux:         http.NewServeMux(),
+		Title:        title,
+		Lang:         "en",
+		Factory:      factory,
+		DevMode:      os.Getenv("GOX_DEV") == "1",
+		MaxEventRate: defaultEventRate,
+		EventBurst:   defaultEventBurst,
+		MaxSessions:  defaultMaxSessions,
+		mux:          http.NewServeMux(),
 	}
 	app.initRoutes()
 	app.rebuildHandler()
@@ -170,12 +216,14 @@ func New(title string, factory ComponentFactory) *App {
 // NewWithRouter creates a new GoX HTTP/WebSocket server backed by a radix-tree router.
 func NewWithRouter(title string, tree *goxrouter.Tree) *App {
 	app := &App{
-		Title:       title,
-		Lang:        "en",
-		Router:      tree,
-		DevMode:     os.Getenv("GOX_DEV") == "1",
-		MaxSessions: defaultMaxSessions,
-		mux:         http.NewServeMux(),
+		Title:        title,
+		Lang:         "en",
+		Router:       tree,
+		DevMode:      os.Getenv("GOX_DEV") == "1",
+		MaxEventRate: defaultEventRate,
+		EventBurst:   defaultEventBurst,
+		MaxSessions:  defaultMaxSessions,
+		mux:          http.NewServeMux(),
 	}
 	app.initRoutes()
 	app.rebuildHandler()
@@ -235,12 +283,58 @@ func (a *App) docLang() string {
 }
 
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.beginRequest()
+	defer a.endRequest()
+
 	a.applySecurityHeaders(w)
 	h := a.handler
 	if h == nil {
 		h = a.mux
 	}
 	h.ServeHTTP(w, r)
+}
+
+// beginRequest registers an in-flight request for shutdown draining.
+func (a *App) beginRequest() {
+	a.reqMu.Lock()
+	a.inFlight++
+	a.reqMu.Unlock()
+}
+
+// endRequest marks an in-flight request complete, releasing Shutdown when idle.
+func (a *App) endRequest() {
+	a.reqMu.Lock()
+	a.inFlight--
+	if a.inFlight == 0 && a.idleCh != nil {
+		close(a.idleCh)
+		a.idleCh = nil
+	}
+	a.reqMu.Unlock()
+}
+
+// inFlightDone returns a channel closed once no requests are in flight.
+func (a *App) inFlightDone() <-chan struct{} {
+	a.reqMu.Lock()
+	defer a.reqMu.Unlock()
+	if a.inFlight == 0 {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}
+	if a.idleCh == nil {
+		a.idleCh = make(chan struct{})
+	}
+	return a.idleCh
+}
+
+// waitRequests blocks until all in-flight requests finish or ctx expires.
+func (a *App) waitRequests(ctx context.Context) error {
+	select {
+	case <-a.inFlightDone():
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // ActiveSessions returns the number of currently active WebSocket tab sessions.
@@ -284,9 +378,28 @@ func escapeStyleContent(css string) string {
 	return b.String()
 }
 
+// defaultShutdownTimeout bounds graceful shutdown once a shutdown signal arrives.
+const defaultShutdownTimeout = 5 * time.Second
+
 // ListenAndServe starts the GoX HTTP/WebSocket server.
 // If GOX_ADDR is set (e.g. by `govex dev`), it overrides addr.
+// On SIGINT/SIGTERM it drains in-flight HTTP requests, sends WebSocket close
+// frames (1001 Going Away), and shuts down within a bounded timeout.
 func (a *App) ListenAndServe(addr string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return a.ListenAndServeContext(ctx, addr, defaultShutdownTimeout)
+}
+
+// ListenAndServeContext is ListenAndServe with caller-supplied shutdown trigger
+// and a bounded shutdownTimeout for draining HTTP + WebSocket connections.
+func (a *App) ListenAndServeContext(ctx context.Context, addr string, shutdownTimeout time.Duration) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if shutdownTimeout <= 0 {
+		shutdownTimeout = defaultShutdownTimeout
+	}
 	if envAddr := os.Getenv("GOX_ADDR"); envAddr != "" {
 		addr = envAddr
 	}
@@ -302,9 +415,8 @@ func (a *App) ListenAndServe(addr string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	a.httpSrv.Store(srv)
+	defer a.httpSrv.CompareAndSwap(srv, nil)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -320,11 +432,141 @@ func (a *App) ListenAndServe(addr string) error {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
-		_ = srv.Shutdown(shutCtx)
-		return <-errCh
+		shutdownErr := a.Shutdown(shutCtx)
+		serveErr := <-errCh
+		return errors.Join(serveErr, shutdownErr)
 	}
+}
+
+// Shutdown gracefully stops the server: it stops accepting new connections,
+// drains in-flight HTTP requests, and sends active WebSocket sessions a clean
+// close frame (1001 Going Away) before closing them. Shutdown returns when all
+// connections have drained or ctx expires, whichever comes first.
+func (a *App) Shutdown(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	a.shutdownMu.Lock()
+	defer a.shutdownMu.Unlock()
+
+	a.shuttingDown.Store(true)
+
+	var httpErr, reqErr, wsErr error
+	var wg sync.WaitGroup
+
+	if srv := a.httpSrv.Load(); srv != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			httpErr = srv.Shutdown(ctx)
+		}()
+	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		reqErr = a.waitRequests(ctx)
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		wsErr = a.shutdownWebSockets(ctx)
+	}()
+
+	wg.Wait()
+	return errors.Join(httpErr, reqErr, wsErr)
+}
+
+// shutdownWebSockets sends a 1001 Going Away close frame to every active
+// WebSocket session, cancels session work, closes connections, and waits for
+// session teardown, bounded by ctx.
+func (a *App) shutdownWebSockets(ctx context.Context) error {
+	a.wsMu.Lock()
+	sessions := make([]*wsSession, 0, len(a.wsSessions))
+	for s := range a.wsSessions {
+		sessions = append(sessions, s)
+	}
+	a.wsMu.Unlock()
+
+	if len(sessions) == 0 {
+		return nil
+	}
+
+	closeAll := func() {
+		for _, s := range sessions {
+			s.cancel()
+			_ = s.ws.Close()
+		}
+	}
+
+	sendsDone := make(chan struct{})
+	var sendWG sync.WaitGroup
+	for _, s := range sessions {
+		sendWG.Add(1)
+		go func(s *wsSession) {
+			defer sendWG.Done()
+			_ = s.ws.WriteClose(wsCloseGoingAway)
+			s.cancel()
+			_ = s.ws.Close()
+		}(s)
+	}
+	go func() {
+		sendWG.Wait()
+		close(sendsDone)
+	}()
+
+	var shutdownErr error
+
+	select {
+	case <-sendsDone:
+	case <-ctx.Done():
+		shutdownErr = ctx.Err()
+		closeAll()
+	}
+
+	allDone := make(chan struct{})
+	go func() {
+		for _, s := range sessions {
+			<-s.done
+		}
+		close(allDone)
+	}()
+
+	select {
+	case <-allDone:
+	case <-ctx.Done():
+		closeAll()
+		if shutdownErr == nil {
+			shutdownErr = ctx.Err()
+		}
+	}
+
+	return shutdownErr
+}
+
+// registerWSSession tracks an active WebSocket session for shutdown drain.
+// It reports false when shutdown has already begun.
+func (a *App) registerWSSession(s *wsSession) bool {
+	a.wsMu.Lock()
+	defer a.wsMu.Unlock()
+	if a.shuttingDown.Load() {
+		return false
+	}
+	if a.wsSessions == nil {
+		a.wsSessions = make(map[*wsSession]struct{})
+	}
+	a.wsSessions[s] = struct{}{}
+	return true
+}
+
+func (a *App) unregisterWSSession(s *wsSession) {
+	a.wsMu.Lock()
+	delete(a.wsSessions, s)
+	a.wsMu.Unlock()
 }
 
 func (a *App) handleClientJS(w http.ResponseWriter, r *http.Request) {
@@ -389,6 +631,9 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 	ctx := goxrt.NewContext()
 	ctx.ReqCtx = r.Context()
+	// SSR renders once: refuse background ctx.Update calls so they cannot race this
+	// render. The WebSocket session mounts its own component instance afterwards.
+	ctx.OnUpdate = func(func()) bool { return false }
 	ctx.SetLocation(r.URL.Path, r.URL.RawQuery)
 
 	var comp goxrt.Component
@@ -417,8 +662,12 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx.BeginRender()
-	var body bytes.Buffer
-	err := comp.Render(&body)
+	body := getRenderBuffer()
+	// Registered before the gzip writer's deferred Close, so body goes back to
+	// the pool only after the page (which formats body.Bytes() synchronously)
+	// has been written and flushed.
+	defer putRenderBuffer(body)
+	err := comp.Render(body)
 	ctx.EndRender()
 	if err != nil {
 		http.Error(w, "render error: "+err.Error(), http.StatusInternalServerError)
@@ -490,9 +739,10 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 </head>
 <body>
   <div id="gox-root"%s>%s</div>
+  <div id="gox-route-live-region" class="gox-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
   <script src="/_gox/client.js"></script>
 </body>
-</html>`, html.EscapeString(a.docLang()), html.EscapeString(docTitle), extraHead, escapeStyleContent(css), escapeStyleContent(dynCSS), rootAttr, body.String())
+</html>`, html.EscapeString(a.docLang()), html.EscapeString(docTitle), extraHead, escapeStyleContent(css), escapeStyleContent(dynCSS), rootAttr, body.Bytes())
 }
 
 // Wire protocol messages
@@ -536,6 +786,7 @@ type wsSession struct {
 	comp             goxrt.Component
 	events           chan clientMessage
 	bindNotify       chan struct{}
+	updNotify        chan struct{} // Wakes the session worker when ctx.Update callbacks are queued
 	renderMu         sync.Mutex
 	lastHTML         string
 	lastCSS          string
@@ -548,25 +799,50 @@ type wsSession struct {
 	bindMu           sync.Mutex
 	pendingBinds     map[string]string
 	pendingBindSeq   uint64
+	updateMu         sync.Mutex
+	pendingUpdates   []func() // ctx.Update callbacks waiting for the session worker, in queue order
 	workerAppliedSeq uint64
 	evalSeq          atomic.Uint64
 	pendingMu        sync.Mutex
 	pending          map[string]chan jsEvalResult
+	done             chan struct{} // Closed when the session handler has returned
 }
 
 const (
-	wsPingInterval   = 25 * time.Second
-	wsReadTimeout    = 60 * time.Second
-	wsEventQueueSize = 64
+	wsPingInterval      = 25 * time.Second
+	wsReadTimeout       = 60 * time.Second
+	wsCloseDrainTimeout = 250 * time.Millisecond
+	wsEventQueueSize    = 64
+
+	// wsUpdateQueueLimit caps the ctx.Update callbacks waiting for one session's
+	// worker; Update returns false instead of queueing more.
+	wsUpdateQueueLimit = 1024
 )
 
-func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
-	check := a.CheckOrigin
-	if check == nil {
-		check = checkSameOrigin
+// wsOriginAllowed enforces, in order, an explicit CheckOrigin hook, the
+// AllowedOrigins allowlist, and finally strict same-origin validation.
+func (a *App) wsOriginAllowed(r *http.Request) bool {
+	if a.CheckOrigin != nil {
+		if !a.CheckOrigin(r) {
+			return false
+		}
+		if len(a.AllowedOrigins) == 0 {
+			return true
+		}
 	}
-	if !check(r) {
+	if len(a.AllowedOrigins) > 0 {
+		return originAllowed(r.Header.Get("Origin"), a.AllowedOrigins)
+	}
+	return checkSameOrigin(r)
+}
+
+func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
+	if !a.wsOriginAllowed(r) {
 		http.Error(w, "websocket origin not allowed", http.StatusForbidden)
+		return
+	}
+	if a.shuttingDown.Load() {
+		http.Error(w, "server shutting down", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -587,7 +863,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	defer a.activeSessions.Add(-1)
+	ws.SetLimits(a.MaxMessageBytes, a.MaxEventRate, a.EventBurst)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	sess := &wsSession{
@@ -598,10 +874,20 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		rtCtx:      goxrt.NewContext(),
 		events:     make(chan clientMessage, wsEventQueueSize),
 		bindNotify: make(chan struct{}, 1),
+		updNotify:  make(chan struct{}, 1),
 		pending:    make(map[string]chan jsEvalResult),
+		done:       make(chan struct{}),
 	}
 	sess.rtCtx.ReqCtx = ctx
 	sess.rtCtx.Bridge = sess
+	sess.rtCtx.OnUpdate = sess.queueUpdate
+
+	if !a.registerWSSession(sess) {
+		a.activeSessions.Add(-1)
+		cancel()
+		_ = ws.Close()
+		return
+	}
 
 	initLoc := r.URL.Query().Get("path")
 	initPath, initQuery := splitWSPath(initLoc)
@@ -623,8 +909,12 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		cancel()
+		ws.drainBeforeClose(wsCloseDrainTimeout)
 		_ = ws.Close()
 		sess.failAllPending(errors.New("websocket disconnected"))
+		a.unregisterWSSession(sess)
+		a.activeSessions.Add(-1)
+		close(sess.done)
 	}()
 
 	// Dedicated per-session event worker serializes state mutations without blocking the WS read loop for @js[T](...)
@@ -637,6 +927,8 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 				sess.handleEvent(ev)
 			case <-sess.bindNotify:
 				sess.flushPendingBinds()
+			case <-sess.updNotify:
+				sess.runPendingUpdates()
 			}
 		}
 	}()
@@ -699,6 +991,53 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 			sess.resolvePending(msg.ID, msg.Value, msg.Error)
 		}
 	}
+}
+
+// queueUpdate hands a ctx.Update callback to the session worker without blocking,
+// so it is safe to call from the worker itself (an event handler, another update's
+// fn) and during a render. It reports false, without queueing fn, once the session
+// context is cancelled or wsUpdateQueueLimit callbacks are already waiting.
+func (s *wsSession) queueUpdate(fn func()) bool {
+	if s.ctx.Err() != nil {
+		return false
+	}
+	s.updateMu.Lock()
+	if len(s.pendingUpdates) >= wsUpdateQueueLimit {
+		s.updateMu.Unlock()
+		return false
+	}
+	s.pendingUpdates = append(s.pendingUpdates, fn)
+	s.updateMu.Unlock()
+
+	select {
+	case s.updNotify <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+// runPendingUpdates runs the queued ctx.Update callbacks on the session worker, in
+// queue order, and pushes one patch afterwards. The callbacks run under renderMu,
+// like input binders, so they cannot overlap a render; MarkDirty calls inside them
+// are batched until renderMu is released. Callbacks queued while these run are
+// picked up on the worker's next pass.
+func (s *wsSession) runPendingUpdates() {
+	s.updateMu.Lock()
+	fns := s.pendingUpdates
+	s.pendingUpdates = nil
+	s.updateMu.Unlock()
+
+	if len(fns) == 0 || s.ctx.Err() != nil {
+		return
+	}
+	s.rtCtx.Batch(func() {
+		s.renderMu.Lock()
+		defer s.renderMu.Unlock()
+		for _, fn := range fns {
+			fn()
+		}
+		s.rtCtx.MarkDirty()
+	})
 }
 
 func (s *wsSession) recordAck(seq uint64) {
@@ -852,6 +1191,7 @@ func splitWSPath(raw string) (string, string) {
 	if raw == "" {
 		return "/", ""
 	}
+	raw, _, _ = strings.Cut(raw, "#")
 	pathPart, queryPart, hasQ := strings.Cut(raw, "?")
 	if pathPart == "" {
 		pathPart = "/"
@@ -881,8 +1221,9 @@ func (s *wsSession) pushPatch() {
 	defer s.renderMu.Unlock()
 
 	s.rtCtx.BeginRender()
-	var buf bytes.Buffer
-	err := s.comp.Render(&buf)
+	buf := getRenderBuffer()
+	defer putRenderBuffer(buf) // nextHTML below is a copy; sendJSON writes synchronously.
+	err := s.comp.Render(buf)
 	s.rtCtx.EndRender()
 	if err != nil {
 		log.Printf("gox render error: %v", err)

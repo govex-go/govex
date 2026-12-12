@@ -74,14 +74,23 @@ func (n *Nav) QueryValues() url.Values {
 // IsActive returns true when the current path matches target.
 // Root "/" only matches "/" exactly; other targets match exact path or subpaths (`target + "/..."`).
 func (n *Nav) IsActive(target string) bool {
-	targetPath, _, _ := strings.Cut(target, "?")
-	targetPath, _, _ = strings.Cut(targetPath, "#")
-	normTarget := normalizePath(targetPath)
+	normTarget := targetPath(target)
 	cur := n.Path()
 	if normTarget == "/" {
 		return cur == "/"
 	}
 	return cur == normTarget || strings.HasPrefix(cur, normTarget+"/")
+}
+
+// IsExact returns true only when the current path equals target, never for subpaths.
+func (n *Nav) IsExact(target string) bool {
+	return n.Path() == targetPath(target)
+}
+
+func targetPath(target string) string {
+	p, _, _ := strings.Cut(target, "?")
+	p, _, _ = strings.Cut(p, "#")
+	return normalizePath(p)
 }
 
 // SetTitle updates the browser/SSR document title for the current render pass.

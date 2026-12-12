@@ -6,21 +6,20 @@ import (
 )
 
 export component NotFound(nav *router.Nav) {
-    nav.SetTitle("Page Not Found")
+    nav.SetTitle("Page not found")
+    nav.Context().SetStatus(404)
 
     return (
-        <section style={theme.HeroSection}>
-            <div style={theme.HeroCenter}>
-                <span style={theme.HeroBadge}>HTTP 404</span>
-                <h1 style={theme.HeroTitle}>Page Not Found</h1>
-                <p style={theme.HeroSub}>
-                    No route matched <code>{nav.Path()}</code>. Return to the showcase home page or browse the documentation guides.
-                </p>
-                <div style={theme.HeroActions}>
-                    <router.Link to="/" style={theme.PrimaryBtn}>Back to Home</router.Link>
-                    <router.Link to="/docs" style={theme.SecondaryBtn}>Browse Docs</router.Link>
+        <section style={theme.LostRow}>
+            <div style={theme.HeroText}>
+                <h1 style={theme.PageTitle}>This page fell off the wall</h1>
+                <p style={theme.Lead}>Nothing lives at <code class="path">{nav.Path()}</code>. The address may be old, or have a typo in it.</p>
+                <div class="actions">
+                    <router.Link to="/" class="btn">Go home</router.Link>
+                    <router.Link to="/docs" class="btn quiet">Browse the guides</router.Link>
                 </div>
             </div>
+            <div style={theme.LostArt}><img src="/art/lost.svg" alt="The gopher from the pixel wall, missing some of its squares" width="560" height="400" /></div>
         </section>
     )
 }

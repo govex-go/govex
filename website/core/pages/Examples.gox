@@ -1,56 +1,56 @@
 mod pages
 
-from "ui" use { LivePlayground }
-
 import (
     "govex/router"
+    "website/core/catalog"
     "website/core/theme"
 )
 
+from "ui" use { ExampleCard }
+
 export component Examples(nav *router.Nav) {
+    state topic = ""
     nav.SetTitle("Examples")
 
     return (
         <div>
-            <section style={theme.Card}>
-                <span style={theme.SectionEyebrow}>Interactive Gallery</span>
-                <h1 style={theme.SectionTitle}>GoVex Examples &amp; Routing Tour</h1>
-                <p style={theme.SectionSub}>
-                    Explore runnable GoVex apps in the repository or try the live WebSocket playground below. Expand this tabbed gallery in{" "}
-                    <a href="https://github.com/newoxanamerym/GoVex/issues/71" target="_blank" rel="noopener noreferrer" style={theme.FooterLink}>Issue #71</a>.
-                </p>
-                <div style={theme.SectionWrap}>
-                    <div style={theme.FeatureGrid}>
-                        <article style={theme.FeatureCard}>
-                            <span style={theme.FeatureTag}>examples/hello</span>
-                            <h2 style={theme.FeatureTitle}>Minimal Starter</h2>
-                            <p style={theme.FeatureBody}>Single-file reactive component with state, derived values, and live WebSocket updates.</p>
-                        </article>
-                        <article style={theme.FeatureCard}>
-                            <span style={theme.FeatureTag}>examples/studio</span>
-                            <h2 style={theme.FeatureTitle}>Multi-Page Router</h2>
-                            <p style={theme.FeatureBody}>Radix-tree routing, nested sub-routers, Go route guards, persistent layout state, and SSR 404.</p>
-                        </article>
-                        <article style={theme.FeatureCard}>
-                            <span style={theme.FeatureTag}>examples/flowcart</span>
-                            <h2 style={theme.FeatureTitle}>Modular pkg/flow Store</h2>
-                            <p style={theme.FeatureBody}>Session-isolated vaults, shared live pulse, separated Go theme styles, and fade/slide transitions.</p>
-                        </article>
-                    </div>
+            <section style={theme.Top}>
+                <h1 style={theme.PageTitle}>Examples</h1>
+                <p style={theme.Lead}>Ten small apps that run in this page. Open one to use it next to the source it was compiled from.</p>
+                <div class="chips" role="group" aria-label="Show">
+                    <button type="button" class="chip" aria-pressed={topic == ""} onClick={() => topic = ""}>All<span>{len(catalog.All())}</span></button>
+                    @go(for _, t := range catalog.Topics() {
+                        <button type="button" class="chip" aria-pressed={topic == t.Name} onClick={() => topic = t.Name}>{t.Name}<span>{t.Count}</span></button>
+                    })
                 </div>
             </section>
-
-            <section style={theme.SectionWrap}>
-                <div style={theme.SplitGrid}>
-                    <LivePlayground />
-                    <section style={theme.Card}>
-                        <span style={theme.FeatureTag}>SPA Routing Tour</span>
-                        <h2 style={theme.FeatureTitle}>examples/studio in Motion</h2>
-                        <p style={theme.FeatureBody}>Zero page reload across dynamic params, nested sub-routers, and Go guards.</p>
-                        <div style={theme.SectionWrap}>
-                            <img src="/routing-tour.gif" alt="GoVex Studio multi-page SPA routing tour" style={theme.ShowcaseImg} />
-                        </div>
-                    </section>
+            <div class="gallery" data-all={topic == ""} style={theme.Gallery}>
+                @go(for _, e := range catalog.ByTopic(topic) {
+                    <ExampleCard key={e.Slug} example={e} />
+                })
+            </div>
+            <section style={theme.Larger}>
+                <h2 style={theme.SmallTitle}>Larger apps in the repository</h2>
+                <div class="table records">
+                    <table>
+                        <thead>
+                            <tr><th scope="col">App</th><th scope="col">What it shows</th><th scope="col">Run it from a clone</th></tr>
+                        </thead>
+                        <tbody>
+                            @go(for _, app := range catalog.Apps {
+                                <tr>
+                                    <th scope="row"><a href={"https://github.com/newoxanamerym/GoVex/tree/master/examples/" + app.Name}>{app.Name}</a></th>
+                                    <td>{app.Does}</td>
+                                    <td>
+                                        <span class="with-copy">
+                                            <code>{"govex dev examples/" + app.Name}</code>
+                                            <button type="button" class="copy icon" data-copy={"govex dev examples/" + app.Name} aria-label={"Copy the command for " + app.Name}><i class="ic ic-copy" aria-hidden="true"></i></button>
+                                        </span>
+                                    </td>
+                                </tr>
+                            })
+                        </tbody>
+                    </table>
                 </div>
             </section>
         </div>

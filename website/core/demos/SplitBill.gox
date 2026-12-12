@@ -1,0 +1,30 @@
+mod demos
+
+import "fmt"
+
+export component SplitBill() {
+    state bill = 84.0
+    state people = 4
+    derived each = bill / float64(max(people, 1))
+
+    return (
+        <div class="split">
+            <div class="split-inputs">
+                <label class="slider">
+                    <span>Bill</span>
+                    <b>{bill}</b>
+                    <input type="range" min="0" max="200" bind:live:30={bill} />
+                </label>
+                <label class="slider">
+                    <span>People</span>
+                    <b>{people}</b>
+                    <input type="range" min="1" max="12" bind:live:30={people} />
+                </label>
+            </div>
+            <output class="split-each">
+                <strong>{fmt.Sprintf("%.2f", each)}</strong>
+                <span>each</span>
+            </output>
+        </div>
+    )
+}

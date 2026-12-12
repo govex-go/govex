@@ -16,6 +16,15 @@ type LinkProps struct {
 	ActiveStyle any
 	Replace     bool
 	Target      string
+	// NoFocus opts this link's SPA navigation out of the client.js route
+	// focus management (the new route title is still announced via the
+	// aria-live region). Focus stays where the user left it instead of
+	// moving to <main>/<h1>; use it when the destination manages focus
+	// itself, e.g. by opening a dialog.
+	NoFocus bool
+	// Exact marks the link active only on its own path. By default a link also
+	// stays active on subpaths, so "/projects" is active on "/projects/123".
+	Exact bool
 }
 
 // NewLink renders an <a> element wired for SPA History API + WebSocket navigation when internal.
@@ -56,6 +65,11 @@ func (l *linkComponent) Render(w io.Writer) error {
 				return err
 			}
 		}
+		if l.props.NoFocus {
+			if err := goxrt.WriteAttr(w, "data-gox-no-focus", "1"); err != nil {
+				return err
+			}
+		}
 	}
 	if l.props.Target != "" {
 		if err := goxrt.WriteAttr(w, "target", l.props.Target); err != nil {
@@ -63,7 +77,11 @@ func (l *linkComponent) Render(w io.Writer) error {
 		}
 	}
 
-	active := Use(l.ctx).IsActive(href)
+	nav := Use(l.ctx)
+	active := nav.IsActive(href)
+	if l.props.Exact {
+		active = nav.IsExact(href)
+	}
 	if active {
 		if err := goxrt.WriteAttr(w, "aria-current", "page"); err != nil {
 			return err

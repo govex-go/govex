@@ -38,6 +38,14 @@ These typed `string` fields cover common layout and animation properties that pr
 | `ZIndex` | `z-index` |
 | `Overflow` | `overflow` |
 | `BoxSizing` | `box-sizing` |
+| `GridCols`, `GridTemplateColumns` | `grid-template-columns` (`GridTemplateColumns` wins when both are set) |
+| `GridTemplateRows` | `grid-template-rows` |
+| `GridColumn`, `GridRow` | `grid-column`, `grid-row` |
+| `GridAutoFlow` | `grid-auto-flow` |
+| `Cursor` | `cursor` |
+| `UserSelect` | `user-select` |
+| `Transition` | `transition` |
+| `BackdropFilter` | `backdrop-filter` |
 | `Transform` | `transform` |
 | `Animation` | `animation` |
 | `FlexGrow` | `flex-grow` |
@@ -162,6 +170,14 @@ Each change is also announced on `window`, for code that needs to react:
 
 ```js
 window.addEventListener("gox:connection", (ev) => console.log(ev.detail.state));
+```
+
+## Pending Event Feedback (`data-gox-pending`)
+
+A button, form, or input that dispatched a server event carries `data-gox-pending="1"` until the matching acknowledgement arrives, or until the socket disconnects. Loading and disabled states need no JavaScript:
+
+```css
+[data-gox-pending] { opacity: 0.7; pointer-events: none; }
 ```
 
 ## Sharing Styles Across `.gox` Components via a Go Package

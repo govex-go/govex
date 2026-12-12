@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"html"
 	"io"
 	"reflect"
@@ -52,6 +53,7 @@ type Context struct {
 	Bridge     JSBridge
 	OnDirty    func()
 	OnNavigate func(target string, replace bool)
+	OnUpdate   func(fn func()) bool // Set by a live session to run Update callbacks on its worker goroutine
 	Handlers   map[string]func(args []any)
 	Binders    map[string]func(val string)
 	Path       string
@@ -66,6 +68,8 @@ type Context struct {
 	styleOrder  []string
 	outletStack []Component
 	vault       map[any]any
+	scope       string            // Absolute key of the component being constructed or rendered ("" at the root)
+	binderScope map[string]string // Scope that registered each binder, so it can be pruned with its component
 	batchDepth  int
 	batchDirty  bool
 }
@@ -110,8 +114,77 @@ func (c *Context) EndRender() {
 	for k, entry := range c.children {
 		if !entry.seen {
 			delete(c.children, k)
+			c.dropBindersLocked(k)
 		}
 	}
+}
+
+func (c *Context) dropBindersLocked(scope string) {
+	for name, owner := range c.binderScope {
+		if owner == scope {
+			delete(c.binderScope, name)
+			delete(c.Binders, name)
+		}
+	}
+}
+
+// childKeyLocked qualifies key with the component currently being constructed or rendered, so equal
+// keys under different parents never resolve to the same instance.
+func (c *Context) childKeyLocked(key string) string {
+	if c.scope == "" {
+		return key
+	}
+	return c.scope + "/" + key
+}
+
+// withScope runs fn with scope as the active component scope and restores the previous one.
+func (c *Context) withScope(scope string, fn func()) {
+	c.mu.Lock()
+	prev := c.scope
+	c.scope = scope
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.scope = prev
+		c.mu.Unlock()
+	}()
+	fn()
+}
+
+// RenderChild mounts a child component below the active component and renders it. The child's own
+// children and bound inputs are scoped to it, so sibling instances keep independent state.
+func (c *Context) RenderChild(w io.Writer, key, propsSig string, factory func() Component) error {
+	if c == nil {
+		return factory().Render(w)
+	}
+	c.mu.Lock()
+	scope := c.childKeyLocked(key)
+	c.mu.Unlock()
+	comp := c.MountChild(key, propsSig, factory)
+	if comp == nil {
+		return nil
+	}
+	return c.Scoped(scope, comp).Render(w)
+}
+
+// Scoped wraps comp so that it renders with scope as its absolute component scope, wherever in the
+// tree Render is eventually called (for example from a layout's outlet).
+func (c *Context) Scoped(scope string, comp Component) Component {
+	if c == nil || comp == nil {
+		return comp
+	}
+	return &scopedComponent{ctx: c, scope: scope, comp: comp}
+}
+
+type scopedComponent struct {
+	ctx   *Context
+	scope string
+	comp  Component
+}
+
+func (s *scopedComponent) Render(w io.Writer) (err error) {
+	s.ctx.withScope(s.scope, func() { err = s.comp.Render(w) })
+	return err
 }
 
 // MountChild reconciles a child component by key and props signature.
@@ -133,6 +206,7 @@ func (c *Context) TryMountChild(key, propsSig string, factory func() (Component,
 	if c.children == nil {
 		c.children = make(map[string]*childEntry)
 	}
+	key = c.childKeyLocked(key)
 	if entry, ok := c.children[key]; ok && entry.propsSig == propsSig {
 		entry.seen = true
 		comp := entry.comp
@@ -141,7 +215,9 @@ func (c *Context) TryMountChild(key, propsSig string, factory func() (Component,
 	}
 	c.mu.Unlock()
 
-	comp, ok := factory()
+	var comp Component
+	var ok bool
+	c.withScope(key, func() { comp, ok = factory() })
 	if !ok || comp == nil {
 		return nil, false
 	}
@@ -177,15 +253,44 @@ func (c *Context) HandlerCount() int {
 }
 
 // PropsSig builds a deterministic string signature from component prop values.
+// Each value is length-prefixed so that ("a", "bc") and ("ab", "c") differ.
 func PropsSig(vals ...any) string {
 	if len(vals) == 0 {
 		return ""
 	}
-	return fmt.Sprint(vals...)
+	var b strings.Builder
+	for _, v := range vals {
+		s := fmt.Sprint(v)
+		b.WriteString(strconv.Itoa(len(s)))
+		b.WriteByte(':')
+		b.WriteString(s)
+	}
+	return b.String()
 }
 
-// RegisterBinder registers a state setter for an `<input bind={...}>` field rendered in the active pass.
-// Like handlers, binders are cleared by BeginRender, so only inputs present in the latest render accept SetBind.
+// BindKey returns the client-side name of a bound state field in the active component. Fields of the
+// root component keep their plain name; fields of nested components get a short, stable scope suffix.
+func (c *Context) BindKey(name string) string {
+	if c == nil {
+		return name
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return bindKey(c.scope, name)
+}
+
+func bindKey(scope, name string) string {
+	if scope == "" {
+		return name
+	}
+	h := fnv.New64a()
+	_, _ = io.WriteString(h, scope)
+	return name + "@" + strconv.FormatUint(h.Sum64(), 36)
+}
+
+// RegisterBinder registers a state setter for an `<input bind={...}>` field rendered in the active pass of the
+// active component. Like handlers, binders are cleared by BeginRender, so only inputs present in the latest
+// render accept SetBind.
 func (c *Context) RegisterBinder(name string, setter func(val string)) {
 	if c == nil {
 		return
@@ -195,17 +300,35 @@ func (c *Context) RegisterBinder(name string, setter func(val string)) {
 	if c.Binders == nil {
 		c.Binders = make(map[string]func(val string))
 	}
-	c.Binders[name] = setter
+	key := bindKey(c.scope, name)
+	c.Binders[key] = setter
+	if c.scope != "" {
+		if c.binderScope == nil {
+			c.binderScope = make(map[string]string)
+		}
+		c.binderScope[key] = c.scope
+	}
 }
 
-// SetBind updates a bound state field from client input. It returns false when no input bound to name
-// was rendered in the latest pass.
+// SetBind updates a bound state field from client input. name is the field's BindKey; a plain state name
+// also works while exactly one mounted component binds it, which keeps tests readable. It returns false
+// when no input bound to name was rendered in the latest pass.
 func (c *Context) SetBind(name, val string) bool {
 	if c == nil {
 		return false
 	}
 	c.mu.Lock()
 	setter, ok := c.Binders[name]
+	if !ok && !strings.Contains(name, "@") {
+		matches := 0
+		for key, fn := range c.Binders {
+			if strings.HasPrefix(key, name+"@") {
+				setter = fn
+				matches++
+			}
+		}
+		ok = matches == 1
+	}
 	c.mu.Unlock()
 	if !ok {
 		return false
@@ -294,6 +417,59 @@ func (c *Context) MarkDirty() {
 	if onDirty != nil {
 		onDirty()
 	}
+}
+
+// Update applies a state change from a background goroutine, such as the end of a
+// slow database or API call started by a component, and re-renders once.
+//
+// In a live WebSocket session, fn is queued and later runs on the session's event
+// worker, the goroutine that also runs event handlers, so it never races with them
+// or with rendering. Update never blocks, so it may also be called from an event
+// handler, from inside another Update's fn or while rendering. It returns true once
+// fn is queued, and false without queueing fn when the tab has disconnected
+// (ctx.ReqCtx is cancelled) or when too many updates (1024) are already waiting for
+// the worker; check ctx.ReqCtx.Err() to tell the two apart. A goroutine started by a
+// component should stop when ctx.ReqCtx.Done() closes. A queued fn is dropped if the
+// tab disconnects before the worker reaches it.
+//
+// Queued callbacks run in the order they were queued, and callbacks queued together
+// share one re-render. There is no ordering between them and browser events: an
+// event that arrives after Update returns may be handled before fn runs. fn runs on
+// the session worker like an event handler, so a panic in fn is handled the same
+// way as a panic in an event handler.
+//
+// During server-side rendering the server refuses updates (Update returns false),
+// because the page is rendered once; the WebSocket session that follows mounts the
+// component again. With no session hook at all, as in component tests, fn runs
+// synchronously on the calling goroutine followed by MarkDirty, unless ctx.ReqCtx is
+// already cancelled.
+//
+// fn runs while the session holds its render lock, so keep it short: do slow work,
+// including I/O and @js evaluation, before calling Update and only apply its result
+// in fn. Event handlers already run on the session worker and can change state
+// directly. A nil fn only schedules a re-render.
+func (c *Context) Update(fn func()) bool {
+	if fn == nil {
+		fn = func() {}
+	}
+	if c == nil {
+		fn()
+		return true
+	}
+	c.mu.Lock()
+	onUpdate := c.OnUpdate
+	c.mu.Unlock()
+	if onUpdate != nil {
+		return onUpdate(fn)
+	}
+	if c.ReqCtx != nil && c.ReqCtx.Err() != nil {
+		return false
+	}
+	c.Batch(func() {
+		fn()
+		c.MarkDirty()
+	})
+	return true
 }
 
 // SetTitle sets the active document title for the current render pass.
@@ -430,6 +606,7 @@ func splitPathAndQuery(raw string) (string, string) {
 	if raw == "" {
 		return "/", ""
 	}
+	raw, _, _ = strings.Cut(raw, "#") // Fragments are resolved by the browser
 	pathPart, queryPart, hasQ := strings.Cut(raw, "?")
 	if pathPart == "" {
 		pathPart = "/"
@@ -517,9 +694,17 @@ func (c *Context) Dispatch(id string, args []any) bool {
 	return true
 }
 
+// HTML is markup that is already safe to send to the browser. `{value}` writes it without escaping,
+// so only convert content you produced or sanitized yourself, never raw user input.
+type HTML string
+
 // WriteEscaped writes a Go value to w with automatic HTML escaping (anti-XSS).
+// Values of type HTML are the one explicit exception and are written as they are.
 func WriteEscaped(w io.Writer, val any) error {
 	switch v := val.(type) {
+	case HTML:
+		_, err := io.WriteString(w, string(v))
+		return err
 	case string:
 		_, err := io.WriteString(w, html.EscapeString(v))
 		return err
@@ -540,11 +725,22 @@ func WriteEscaped(w io.Writer, val any) error {
 	}
 }
 
-// WriteAttr writes an escaped HTML attribute ` name="val"`.
+// WriteAttr writes an escaped HTML attribute ` name="val"`. A boolean attribute
+// such as disabled is written bare when val is true and left out when it is false.
 // URL-bearing attributes (`href`, `src`, `action`, `formaction`) are sanitized to block `javascript:` / `vbscript:` / unsafe `data:` schemes.
 func WriteAttr(w io.Writer, name string, val any) error {
+	if on, ok := val.(bool); ok && isBooleanAttr(name) {
+		if !on {
+			return nil
+		}
+		val = ""
+	}
 	if isURLAttr(name) {
 		val = sanitizeURL(valueToString(val))
+	}
+	if markup, ok := val.(HTML); ok {
+		// Trusted markup is only trusted as an element's content.
+		val = string(markup)
 	}
 	if _, err := io.WriteString(w, " "); err != nil {
 		return err
@@ -560,6 +756,20 @@ func WriteAttr(w io.Writer, name string, val any) error {
 	}
 	_, err := io.WriteString(w, `"`)
 	return err
+}
+
+// isBooleanAttr reports whether the mere presence of an HTML attribute turns it
+// on, so that false has to be written by leaving the attribute out.
+func isBooleanAttr(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "allowfullscreen", "async", "autofocus", "autoplay", "checked", "controls",
+		"default", "defer", "disabled", "formnovalidate", "hidden", "inert", "ismap",
+		"itemscope", "loop", "multiple", "muted", "nomodule", "novalidate", "open",
+		"playsinline", "readonly", "required", "reversed", "selected":
+		return true
+	default:
+		return false
+	}
 }
 
 func isURLAttr(name string) bool {

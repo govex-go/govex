@@ -137,6 +137,34 @@ from "css" use { "reset.css", "theme.css" }
   <button type="button" onClick={@js(document.body.classList.toggle("dark"))}>Toggle Theme</button>
   ```
   Runs directly in the browser with zero WebSocket round-trip (`onClick`, `onInput`, `onChange`, etc. are all supported with `@js(...)`).
+- **Background work and async loading (`ctx.Update`)**:
+  Event handlers run one at a time on each tab's session worker, so they change `state` directly. A goroutine you start yourself, for a slow database or API call, a timer or a stream, must not touch `state` directly; it hands the change to `ctx.Update(func())`, which runs the function on the session worker and pushes one patch afterwards:
+  ```go
+  export component Report() {
+      state status = "loading"
+      state count = 0
+
+      load := func() {
+          rows, err := services.LoadRows(ctx.ReqCtx)
+          ctx.Update(func() {
+              if err != nil {
+                  status = "failed: " + err.Error()
+                  return
+              }
+              count = len(rows)
+              status = "ready"
+          })
+      }
+      go load()
+
+      return (
+          <p>{status} ({count} rows)</p>
+      )
+  }
+  ```
+  `ctx.Update` never blocks, so it can also be called from an event handler, from inside another update or while rendering. It returns `false`, without running the function, once the tab has disconnected and `ctx.ReqCtx` is cancelled, or when 1024 updates are already waiting for the session worker; a long-running goroutine (for example a ticker loop) should stop when `ctx.ReqCtx.Done()` closes. Queued updates run in the order they were queued, but there is no ordering between them and browser events, so an event can be handled before an update queued earlier. The function runs on the session worker like an event handler, so a panic in it is handled like a panic in an event handler, and it runs while the session holds its render lock: do slow work, such as I/O or `@js` evaluation, before calling `ctx.Update` and only apply the result inside it. During server-side rendering it also returns `false`: the page is rendered once, and the WebSocket session mounts the component again, which starts the goroutine again. In component tests (`MountTestComponent`) the function runs immediately on the calling goroutine; call `Render` to see the result.
+
+- **Escaping and attributes**: `{expr}` is always HTML-escaped. To render markup you produced and trust, such as Markdown rendered in Go, return `runtime.HTML` (from `github.com/newoxanamerym/GoVex/pkg/runtime`). Never wrap user input in it. Boolean attributes such as `disabled={busy}` are left out when the value is false.
 
 ---
 

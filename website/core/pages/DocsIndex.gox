@@ -1,0 +1,77 @@
+mod pages
+
+import (
+    "fmt"
+    "govex/router"
+    "website/core/guides"
+    "website/core/theme"
+)
+
+export component DocsIndex(nav *router.Nav) {
+    state query = ""
+    derived found = guides.Filter(query)
+    nav.SetTitle("Docs")
+
+    return (
+        <div>
+            <section style={theme.Top}>
+                <h1 style={theme.PageTitle}>Docs</h1>
+                <div style={theme.TopRow}>
+                    <p style={theme.Lead}>Eight guides, from installing the command to how the compiler works.</p>
+                    <label class="search" style={theme.Filter}>
+                        <i class="ic ic-search" aria-hidden="true"></i>
+                        <input type="search" placeholder="Filter the guides" aria-label="Filter the guides" bind:live:80={query} />
+                    </label>
+                </div>
+            </section>
+            <div style={theme.DocsBody}>
+                @go(if query == "" {
+                    <section class="start">
+                        <i class="px px-start s96" aria-hidden="true"></i>
+                        <div>
+                            <h2><router.Link to="/docs/getting-started">Getting started</router.Link></h2>
+                            <p>Install the CLI, create a project and run it.</p>
+                        </div>
+                        <p class="start-cmd">
+                            <code>govex init my-app</code>
+                            <button type="button" class="copy icon" data-copy="govex init my-app" aria-label="Copy govex init my-app"><i class="ic ic-copy" aria-hidden="true"></i></button>
+                        </p>
+                    </section>
+                } else {
+                    <p class="hint" role="status">{fmt.Sprintf("%d of %d guides", len(found), len(guides.All()))}</p>
+                })
+                <div style={theme.DocsGrid}>
+                    @go(for _, g := range found {
+                        if query != "" || g.Slug != "getting-started" {
+                            <article key={g.Slug} class="guide">
+                                <i class={"px s56 px-" + g.Icon} aria-hidden="true"></i>
+                                <div>
+                                    <h2><router.Link to={"/docs/" + g.Slug}>{g.Title}<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link></h2>
+                                    <p>{g.Summary}</p>
+                                    <ul>
+                                        @go(for _, h := range g.Sections(3) {
+                                            <li><router.Link to={"/docs/" + g.Slug + "#" + h.ID}>{h.Text}</router.Link></li>
+                                        })
+                                    </ul>
+                                </div>
+                            </article>
+                        }
+                    })
+                    <article class="guide">
+                        <i class="px px-lost s56" aria-hidden="true"></i>
+                        <div>
+                            @go(if len(found) == 0 {
+                                <h2>No guide matches "{query}"</h2>
+                                <p>Try a feature name, or <button type="button" class="link" onClick={() => query = ""}>clear the filter</button>.</p>
+                            } else {
+                                <h2>Something missing?</h2>
+                                <p>Ask in Discussions, or open an issue about the page that let you down.</p>
+                            })
+                            <a class="more" href="https://github.com/newoxanamerym/GoVex/discussions"><i class="ic ic-message-circle" aria-hidden="true"></i>Open Discussions</a>
+                        </div>
+                    </article>
+                </div>
+            </div>
+        </div>
+    )
+}

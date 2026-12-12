@@ -3,5 +3,6 @@ map {
     root    -> "./_app.gox"
     layouts -> "./core/layouts/"
     ui      -> "./core/components/"
+    demos   -> "./core/demos/"
     pages   -> "./core/pages/"
 }
