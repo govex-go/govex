@@ -636,9 +636,17 @@ func (c *Context) Dispatch(id string, args []any) bool {
 	return true
 }
 
+// HTML is markup that is already safe to send to the browser. `{value}` writes it without escaping,
+// so only convert content you produced or sanitized yourself, never raw user input.
+type HTML string
+
 // WriteEscaped writes a Go value to w with automatic HTML escaping (anti-XSS).
+// Values of type HTML are the one explicit exception and are written as they are.
 func WriteEscaped(w io.Writer, val any) error {
 	switch v := val.(type) {
+	case HTML:
+		_, err := io.WriteString(w, string(v))
+		return err
 	case string:
 		_, err := io.WriteString(w, html.EscapeString(v))
 		return err
