@@ -4,12 +4,15 @@ import (
     "govex/router"
     "flowcart/core/store"
     "flowcart/core/theme"
+    // "fmt"
 )
 
 export component Main() {
     derived flow count = store.CartCount
     derived flow total = store.CartTotal
     flow activity = store.Activity
+
+    // fmt.Println("Hello world")
 
     return (
         <div style={theme.Shell}>
