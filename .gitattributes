@@ -1,0 +1,2 @@
+# Tests compare client.js text, so keep LF on Windows checkouts too.
+*.js text eol=lf
