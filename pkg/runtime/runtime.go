@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"html"
 	"io"
 	"reflect"
@@ -66,6 +67,8 @@ type Context struct {
 	styleOrder  []string
 	outletStack []Component
 	vault       map[any]any
+	scope       string            // Absolute key of the component being constructed or rendered ("" at the root)
+	binderScope map[string]string // Scope that registered each binder, so it can be pruned with its component
 	batchDepth  int
 	batchDirty  bool
 }
@@ -109,8 +112,77 @@ func (c *Context) EndRender() {
 	for k, entry := range c.children {
 		if !entry.seen {
 			delete(c.children, k)
+			c.dropBindersLocked(k)
 		}
 	}
+}
+
+func (c *Context) dropBindersLocked(scope string) {
+	for name, owner := range c.binderScope {
+		if owner == scope {
+			delete(c.binderScope, name)
+			delete(c.Binders, name)
+		}
+	}
+}
+
+// childKeyLocked qualifies key with the component currently being constructed or rendered, so equal
+// keys under different parents never resolve to the same instance.
+func (c *Context) childKeyLocked(key string) string {
+	if c.scope == "" {
+		return key
+	}
+	return c.scope + "/" + key
+}
+
+// withScope runs fn with scope as the active component scope and restores the previous one.
+func (c *Context) withScope(scope string, fn func()) {
+	c.mu.Lock()
+	prev := c.scope
+	c.scope = scope
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.scope = prev
+		c.mu.Unlock()
+	}()
+	fn()
+}
+
+// RenderChild mounts a child component below the active component and renders it. The child's own
+// children and bound inputs are scoped to it, so sibling instances keep independent state.
+func (c *Context) RenderChild(w io.Writer, key, propsSig string, factory func() Component) error {
+	if c == nil {
+		return factory().Render(w)
+	}
+	c.mu.Lock()
+	scope := c.childKeyLocked(key)
+	c.mu.Unlock()
+	comp := c.MountChild(key, propsSig, factory)
+	if comp == nil {
+		return nil
+	}
+	return c.Scoped(scope, comp).Render(w)
+}
+
+// Scoped wraps comp so that it renders with scope as its absolute component scope, wherever in the
+// tree Render is eventually called (for example from a layout's outlet).
+func (c *Context) Scoped(scope string, comp Component) Component {
+	if c == nil || comp == nil {
+		return comp
+	}
+	return &scopedComponent{ctx: c, scope: scope, comp: comp}
+}
+
+type scopedComponent struct {
+	ctx   *Context
+	scope string
+	comp  Component
+}
+
+func (s *scopedComponent) Render(w io.Writer) (err error) {
+	s.ctx.withScope(s.scope, func() { err = s.comp.Render(w) })
+	return err
 }
 
 // MountChild reconciles a child component by key and props signature.
@@ -132,6 +204,7 @@ func (c *Context) TryMountChild(key, propsSig string, factory func() (Component,
 	if c.children == nil {
 		c.children = make(map[string]*childEntry)
 	}
+	key = c.childKeyLocked(key)
 	if entry, ok := c.children[key]; ok && entry.propsSig == propsSig {
 		entry.seen = true
 		comp := entry.comp
@@ -140,7 +213,9 @@ func (c *Context) TryMountChild(key, propsSig string, factory func() (Component,
 	}
 	c.mu.Unlock()
 
-	comp, ok := factory()
+	var comp Component
+	var ok bool
+	c.withScope(key, func() { comp, ok = factory() })
 	if !ok || comp == nil {
 		return nil, false
 	}
@@ -176,14 +251,42 @@ func (c *Context) HandlerCount() int {
 }
 
 // PropsSig builds a deterministic string signature from component prop values.
+// Each value is length-prefixed so that ("a", "bc") and ("ab", "c") differ.
 func PropsSig(vals ...any) string {
 	if len(vals) == 0 {
 		return ""
 	}
-	return fmt.Sprint(vals...)
+	var b strings.Builder
+	for _, v := range vals {
+		s := fmt.Sprint(v)
+		b.WriteString(strconv.Itoa(len(s)))
+		b.WriteByte(':')
+		b.WriteString(s)
+	}
+	return b.String()
 }
 
-// RegisterBinder registers a state setter for an `<input bind={...}>` field.
+// BindKey returns the client-side name of a bound state field in the active component. Fields of the
+// root component keep their plain name; fields of nested components get a short, stable scope suffix.
+func (c *Context) BindKey(name string) string {
+	if c == nil {
+		return name
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return bindKey(c.scope, name)
+}
+
+func bindKey(scope, name string) string {
+	if scope == "" {
+		return name
+	}
+	h := fnv.New64a()
+	_, _ = io.WriteString(h, scope)
+	return name + "@" + strconv.FormatUint(h.Sum64(), 36)
+}
+
+// RegisterBinder registers a state setter for an `<input bind={...}>` field of the active component.
 func (c *Context) RegisterBinder(name string, setter func(val string)) {
 	if c == nil {
 		return
@@ -193,16 +296,34 @@ func (c *Context) RegisterBinder(name string, setter func(val string)) {
 	if c.Binders == nil {
 		c.Binders = make(map[string]func(val string))
 	}
-	c.Binders[name] = setter
+	key := bindKey(c.scope, name)
+	c.Binders[key] = setter
+	if c.scope != "" {
+		if c.binderScope == nil {
+			c.binderScope = make(map[string]string)
+		}
+		c.binderScope[key] = c.scope
+	}
 }
 
-// SetBind updates a bound state field from client input.
+// SetBind updates a bound state field from client input. name is the field's BindKey. A plain state
+// name also works while exactly one mounted component binds it, which keeps tests readable.
 func (c *Context) SetBind(name, val string) bool {
 	if c == nil {
 		return false
 	}
 	c.mu.Lock()
 	setter, ok := c.Binders[name]
+	if !ok && !strings.Contains(name, "@") {
+		matches := 0
+		for key, fn := range c.Binders {
+			if strings.HasPrefix(key, name+"@") {
+				setter = fn
+				matches++
+			}
+		}
+		ok = matches == 1
+	}
 	c.mu.Unlock()
 	if !ok {
 		return false
