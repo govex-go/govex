@@ -205,7 +205,7 @@ export component App() {
 		t.Fatalf("expected valid default module compile, got: %v", err)
 	}
 	code := string(out)
-	if !strings.Contains(code, `ui "__gox_internal__/gen/ui"`) || !strings.Contains(code, `ctx.MountChild(`) || !strings.Contains(code, `ui.NewHeader(ctx, "Hi")`) {
+	if !strings.Contains(code, `ui "__gox_internal__/gen/ui"`) || !strings.Contains(code, `ctx.RenderChild(`) || !strings.Contains(code, `ui.NewHeader(ctx, "Hi")`) {
 		t.Fatalf("unexpected generated Go:\n%s", code)
 	}
 
@@ -1213,9 +1213,9 @@ export component App() {
 	}
 
 	for _, want := range []string{
-		`goxrt.WriteAttr(w, "data-gox-bind", "search")`,
+		`goxrt.WriteAttr(w, "data-gox-bind", ctx.BindKey("search"))`,
 		`goxrt.WriteAttr(w, "data-gox-live", "150")`,
-		`goxrt.WriteAttr(w, "data-gox-bind", "custom")`,
+		`goxrt.WriteAttr(w, "data-gox-bind", ctx.BindKey("custom"))`,
 		`goxrt.WriteAttr(w, "data-gox-live", "300")`,
 		`func(v string) { onlyOpen = (v == "true") }`,
 		`if onlyOpen {`,
