@@ -74,6 +74,7 @@ During each render pass in `wsSession.pushPatch` and `handleIndex`:
 - `App.Handle(pattern, handler)` and `App.HandleFunc(pattern, fn)` register custom endpoints on the underlying `http.ServeMux` alongside GoVex routes (`/` catch-all, `/_gox/client.js`, `/_gox/ws`).
 - `/_gox/ws` rejects cross-origin upgrades with 403 by default. `App.AllowedOrigins` replaces that same-origin default with a strict allowlist (scheme and host, case-insensitive); `App.CheckOrigin` remains an explicit hook that takes precedence, and both can be combined.
 - `App.MaxEventRate`, `App.EventBurst`, and `App.MaxMessageBytes` bound incoming WebSocket messages per connection; excess traffic closes the connection with status 1008 (rate limit) or 1009 (oversized frame). Defaults are 500 events/s, burst 1000, and 256 KiB; setting `MaxEventRate` to 0 or less disables rate limiting.
+- `App.ListenAndServe(addr)` shuts down gracefully on `SIGINT`/`SIGTERM`. `App.Shutdown(ctx)` stops accepting connections, drains in-flight requests, sends active WebSocket sessions a `1001 Going Away` close frame, and returns when connections drain or `ctx` expires. `App.ListenAndServeContext(ctx, addr, timeout)` accepts a caller-supplied shutdown trigger and bounded timeout. Generated server binaries wire `signal.NotifyContext` for `SIGINT`/`SIGTERM` with a 10s shutdown bound.
 
 ---
 

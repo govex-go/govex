@@ -123,3 +123,74 @@ and `Title` is the title set during the last render. The embedded component
 harness still provides `RenderedHTML`, `CollectedCSS`, `SetBind` and
 `Dispatch`, and a handler that calls `nav.Go` or `nav.Replace` renders the new
 route when it is dispatched.
+
+## Testing flow state
+
+Components that use [`pkg/flow`](flow-state.md) (`DefineWithActions`, `DefineShared`, `Derived`, and `Batch`) can be tested in memory with `MountTestComponent` and `MountTestRouter` without starting a server or browser.
+
+### Session-isolated flows across sibling components
+
+Each call to `MountTestRouter` creates a fresh `*runtime.Context` vault. Sibling components inside the same router—such as a layout and a child route—share session-isolated flows automatically while staying isolated from other mounted sessions:
+
+```go
+counterFlow := flow.DefineWithActions(
+	"counter",
+	counterState{Count: 1},
+	func(ctrl flow.Controller[counterState]) counterActions {
+		return counterActions{
+			Inc: func(by int) {
+				ctrl.Mutate(func(s *counterState) { s.Count += by })
+			},
+		}
+	},
+)
+doubledFlow := flow.Derived(counterFlow, func(s counterState) int {
+	return s.Count * 2
+})
+
+h1, _ := router.MountTestRouter(tree, "/", nil)
+h2, _ := router.MountTestRouter(tree, "/", nil)
+
+// Dispatching in session 1 updates both the route and layout in h1.
+_, _ = h1.Dispatch("inc")
+
+// Session 2 remains at its initial state.
+_ = h2.Render()
+```
+
+When writing hand-written `runtime.Component` implementations in Go tests (rather than compiled `.gox` components), call `handle.Sync()` at the top of `Render` so `handle.Data` reflects the latest state before writing HTML, and register event handlers inside `Render` when using `MountTestComponent` so they are not pruned during the initial render pass.
+
+### Shared flows across sessions (`DefineShared`)
+
+Flows declared with `flow.DefineShared` fan out updates across all subscribed test sessions:
+
+```go
+shared := flow.DefineShared("online_counter", 0)
+
+// Mount two sessions (s1, s2) that call shared.Use(ctx) and clean up
+// with t.Cleanup(func() { shared.Unsubscribe(ctx) }).
+_, _ = s1.Dispatch("bump")
+
+// s2 receives an OnDirty notification; call Render() to inspect its updated HTML.
+_ = s2.Render()
+```
+
+Because the test harness does not run a background WebSocket loop, `s1.Dispatch(...)` re-renders `s1` automatically while `s2` only receives an `OnDirty` notification—call `s2.Render()` before asserting on `s2.RenderedHTML()`.
+
+### Verifying `Batch` coalescing
+
+Attach a callback to `ctx.OnDirty` (using `sync/atomic` so tests stay clean under `-race`) to verify that `flow.Batch` and nested `Ctrl.Batch` calls coalesce multiple mutations into a single notification and render:
+
+```go
+var dirtyCount atomic.Int32
+ctx.OnDirty = func() { dirtyCount.Add(1) }
+
+flow.Batch(ctx, func() {
+	ha.Ctrl.Set(1)
+	hb.Ctrl.Set(2)
+	// dirtyCount.Load() is still 0 until the outermost batch exits.
+})
+// Exactly one OnDirty flush has fired for both updates.
+```
+
+See `pkg/flow/integration_test.go` for complete runnable examples of all three patterns, and [flow-state.md](flow-state.md) for the full `pkg/flow` API reference.

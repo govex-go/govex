@@ -20,6 +20,9 @@ const (
 	wsGUID         = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	wsWriteTimeout = 10 * time.Second
 	wsMaxFrameSize = 256 << 10
+
+	// wsCloseGoingAway is RFC 6455 status code 1001 ("Going Away"), sent on server shutdown.
+	wsCloseGoingAway = 1001
 )
 
 func parseWSOrigin(origin string) (*url.URL, bool) {
@@ -334,6 +337,13 @@ func (ws *wsConn) WriteText(data []byte) error {
 // WritePing sends a WebSocket Ping control frame for heartbeat liveness checks.
 func (ws *wsConn) WritePing() error {
 	return ws.writeFrame(0x9, nil)
+}
+
+// WriteClose sends a Close control frame carrying the given status code (RFC 6455 section 7.4).
+func (ws *wsConn) WriteClose(code uint16) error {
+	payload := make([]byte, 2)
+	binary.BigEndian.PutUint16(payload, code)
+	return ws.writeFrame(0x8, payload)
 }
 
 // SetReadDeadline sets the read deadline on the underlying network connection.

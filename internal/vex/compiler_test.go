@@ -742,7 +742,7 @@ import "govex/router"
 export component Main() {
 	return (
 		<div>
-			<router.Link to="/about" activeClass="cur">About</router.Link>
+			<router.Link to="/about" activeClass="cur" noFocus>About</router.Link>
 			<router.Outlet />
 		</div>
 	)
@@ -810,6 +810,9 @@ routes {
 	layoutCode := string(layoutCodeBytes)
 	if !strings.Contains(layoutCode, "router.NewLink(") || !strings.Contains(layoutCode, "router.NewOutlet(ctx)") {
 		t.Fatalf("expected router.NewLink and router.NewOutlet in layout code:\n%s", layoutCode)
+	}
+	if !strings.Contains(layoutCode, "NoFocus: true") {
+		t.Fatalf("expected bare noFocus attribute to compile to LinkProps.NoFocus:\n%s", layoutCode)
 	}
 
 	// 2. Modular sub-router `mod __route__` gets package name `admin` from _mod.gox alias
