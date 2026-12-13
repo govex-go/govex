@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -577,11 +578,16 @@ func (s *wsSession) pushPatch() {
 }
 
 func (s *wsSession) sendJSON(msg serverMessage) {
-	data, err := json.Marshal(msg)
-	if err != nil {
+	// json.Marshal writes < and > as \u003c and \u003e, which more than doubles the
+	// size of a patch. That protects JSON placed inside a <script> tag; this JSON only
+	// ever reaches JSON.parse.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(msg); err != nil {
 		return
 	}
-	if err := s.ws.WriteText(data); err != nil {
+	if err := s.ws.WriteText(bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})); err != nil {
 		s.cancel()
 		_ = s.ws.Close()
 	}
