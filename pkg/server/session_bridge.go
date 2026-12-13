@@ -50,9 +50,13 @@ func (s *wsSession) EvalJS(code string, vars map[string]any) (any, error) {
 	}
 }
 
+// resolvePending runs on the WebSocket read loop, so it must never block: the id
+// is removed so a duplicate js_result is ignored, and a result nobody waits for
+// any more is dropped.
 func (s *wsSession) resolvePending(id string, val any, errMsg string) {
 	s.pendingMu.Lock()
 	ch, ok := s.pending[id]
+	delete(s.pending, id)
 	s.pendingMu.Unlock()
 	if !ok {
 		return
@@ -61,7 +65,10 @@ func (s *wsSession) resolvePending(id string, val any, errMsg string) {
 	if errMsg != "" {
 		err = errors.New(errMsg)
 	}
-	ch <- jsEvalResult{val: val, err: err}
+	select {
+	case ch <- jsEvalResult{val: val, err: err}:
+	default:
+	}
 }
 
 func (s *wsSession) failAllPending(err error) {
