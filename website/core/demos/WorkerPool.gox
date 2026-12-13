@@ -1,0 +1,55 @@
+mod demos
+
+import (
+    "fmt"
+    "website/core/play"
+)
+
+export component WorkerPool() {
+    state workers = 4
+    state busy = false
+    state jobs = make([]play.Job, play.JobCount)
+    state runs = []play.Run{}
+
+    start := func() {
+        busy = true
+        size := workers
+        go func() {
+            took := play.WorkThrough(ctx.ReqCtx, size, func(now []play.Job) {
+                ctx.Update(func() { jobs = now })
+            })
+            ctx.Update(func() {
+                busy = false
+                runs = append([]play.Run{{Workers: size, Took: took}}, runs[:min(len(runs), 3)]...)
+            })
+        }()
+    }
+
+    return (
+        <div class="stack pool">
+            <div class="toolbar">
+                <button type="button" class="btn" disabled={busy} onClick={start}>{busy ? "Running" : "Run 48 jobs"}</button>
+                <span class="pool-size">Workers</span>
+                @go(for _, n := range []int{1, 2, 4, 8} {
+                    <button type="button" class="chip" aria-pressed={fmt.Sprint(n == workers)} disabled={busy} onClick={() => workers = n}>{n}</button>
+                })
+            </div>
+            <div class="jobs" aria-hidden="true">
+                @go(for _, job := range jobs {
+                    <i class={"job " + string(job)}></i>
+                })
+            </div>
+            @go(if len(runs) == 0 {
+                <p class="hint">Each square is a job that waits a moment, like a slow API call. Try 1 worker, then 8.</p>
+            })
+            <dl class="runs" aria-live="polite">
+                @go(for _, run := range runs {
+                    <div>
+                        <dt>{run.Label()}</dt>
+                        <dd><i style={run.Width(runs)}></i><b>{fmt.Sprintf("%.1f s", run.Took.Seconds())}</b></dd>
+                    </div>
+                })
+            </dl>
+        </div>
+    )
+}

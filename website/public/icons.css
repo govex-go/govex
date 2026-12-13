@@ -1,4 +1,7 @@
 /* Generated art: pixel icons name things, line icons (Lucide, ISC) mark actions. */
+.px-jobs { --on-light: url(icons/jobs.svg); --on-dark: url(icons/dark/jobs.svg); }
+.px-sheet { --on-light: url(icons/sheet.svg); --on-dark: url(icons/dark/sheet.svg); }
+.px-fractal { --on-light: url(icons/fractal.svg); --on-dark: url(icons/dark/fractal.svg); }
 .px-architecture { --on-light: url(icons/architecture.svg); --on-dark: url(icons/dark/architecture.svg); }
 .px-bill { --on-light: url(icons/bill.svg); --on-dark: url(icons/dark/bill.svg); }
 .px-binary { --on-light: url(icons/binary.svg); --on-dark: url(icons/dark/binary.svg); }

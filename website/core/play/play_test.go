@@ -1,6 +1,14 @@
 package play
 
-import "testing"
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"image/png"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestMinefield(t *testing.T) {
 	for range 50 {
@@ -62,5 +70,62 @@ func TestSearchPackages(t *testing.T) {
 	}
 	if len(SearchPackages("")) != len(Packages) {
 		t.Error("an empty query must list everything")
+	}
+}
+
+func TestSheet(t *testing.T) {
+	s := Receipt()
+	if got, _ := s.Show("D6"); got != "554.6" {
+		t.Errorf("total = %q", got)
+	}
+	s = s.With("B2", "100")
+	if got, _ := s.Show("D6"); got != "486.16" {
+		t.Errorf("total after a new price = %q", got)
+	}
+	for formula, want := range map[string]string{
+		"=1 + 2*3": "7", "=-(4-1)": "-3", "=d2": "200",
+		"=A1": "A1 is text", "=1/0": "divides by 0", "=2 *": "unfinished", "=C5": "loops back", `=os.Exit(1)`: "not supported",
+	} {
+		if got, _ := s.With("C5", formula).Show("C5"); got != want {
+			t.Errorf("%s = %q, want %q", formula, got, want)
+		}
+	}
+}
+
+func TestWorkThrough(t *testing.T) {
+	var last []Job
+	WorkThrough(context.Background(), 16, func(now []Job) { last = now })
+	for i, job := range last {
+		if job != Done {
+			t.Fatalf("job %d is %s", i, job)
+		}
+	}
+	if len(last) != JobCount {
+		t.Fatalf("%d jobs", len(last))
+	}
+
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	if took := WorkThrough(ctx, 1, func([]Job) {}); took > 2*time.Second {
+		t.Fatalf("kept working for %s after the visitor left", took)
+	}
+}
+
+func TestDraw(t *testing.T) {
+	v := WholeSet
+	for range maxDepth + 3 {
+		v = v.Into(19)
+	}
+	if v.Depth != maxDepth {
+		t.Fatalf("depth %d", v.Depth)
+	}
+	p := Draw(WholeSet)
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(p.Src, "data:image/png;base64,"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil || img.Bounds().Dx() != fractalWidth {
+		t.Fatalf("%v, %v", img, err)
 	}
 }

@@ -7,6 +7,12 @@ export component Stage(slug string) {
             @go(switch slug {
             case "pixel-wall":
                 <PixelWall />
+            case "worker-pool":
+                <WorkerPool />
+            case "tiny-sheet":
+                <TinySheet />
+            case "fractal":
+                <Fractal />
             case "split-bill":
                 <SplitBill />
             case "package-search":
