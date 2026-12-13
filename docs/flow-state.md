@@ -216,3 +216,18 @@ cart.Ctrl.Batch(func() {
     cart.Actions.Add("Item B", 25)
 })
 ```
+## 6. Reacting to changes with `Subscribe`
+
+Use `Subscribe` to run Go code after a flow update. Common uses include saving
+state to a file or database, recording telemetry, and writing an audit log.
+Both `Flow` and `ActionFlow` expose the same method.
+
+```go
+unsubscribe := Cart.Subscribe(ctx, func(prev, next CartState) {
+    // here saveCart is an application function that writes the cart to storage.
+    if err := saveCart(next); err != nil {
+        log.Printf("save cart: %v", err)
+    }
+})
+defer unsubscribe()
+```
