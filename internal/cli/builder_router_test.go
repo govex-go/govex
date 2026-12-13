@@ -129,8 +129,8 @@ func TestCollabBoardExampleEmbeddedBuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build(examples/collab-board, ForceEmbeddedSDK=true) failed: %v", err)
 	}
-	if stats.GoxCompiled != 2 {
-		t.Fatalf("expected 2 compiled .gox files in collab-board example, got %d", stats.GoxCompiled)
+	if stats.GoxCompiled != 3 {
+		t.Fatalf("expected 3 compiled .gox files in collab-board example, got %d", stats.GoxCompiled)
 	}
 	if _, err := os.Stat(filepath.Join(b.WorkDir, "_sdk", "pkg", "flow", "flow.go")); err != nil {
 		t.Fatalf("expected extracted embedded SDK flow.go: %v", err)

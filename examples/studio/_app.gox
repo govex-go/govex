@@ -14,8 +14,9 @@ app {
 
     head (
         <link rel="icon" href="/favicon.svg" />
+        <link rel="stylesheet" href="/fonts.css" />
         <meta name="description" content="Multi-page radix-tree routing, persistent layouts, and responsive styles in pure Go." />
-        <meta name="theme-color" content="#0b1120" />
+        <meta name="theme-color" content="#ffd23f" />
     )
 }
 

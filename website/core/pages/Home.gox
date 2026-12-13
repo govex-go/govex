@@ -96,7 +96,7 @@ export component Home(nav *router.Nav) {
 
             <section style={theme.Section}>
                 <div style={theme.TitleRow}>
-                    <h2 style={theme.SectionTitle}>Ten small apps, with their source</h2>
+                    <h2 style={theme.SectionTitle}>Thirteen small apps, with their source</h2>
                     <router.Link to="/examples" class="more">All examples<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
                 </div>
                 <div class="picks" style={theme.Picks}>

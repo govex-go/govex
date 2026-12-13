@@ -7,30 +7,18 @@ import (
 
 export component Home(nav *router.Nav) {
     return (
-        <section style={theme.Card}>
-            <h1 style={theme.Title}>GoVex Studio</h1>
-            <p style={theme.Muted}>
-                Multi-page radix-tree routing, modular sub-routers, persistent layouts, and zero external Go dependencies. Current path: <code>{nav.Path()}</code>
-            </p>
-            <div style={theme.Grid}>
-                <div style={theme.Tile}>
-                    <strong>Explicit pkg/router</strong>
-                    <p>Components declare <code>nav *router.Nav</code> explicitly and render <code>&lt;router.Link&gt;</code> &amp; <code>&lt;router.Outlet /&gt;</code>.</p>
-                </div>
-                <div style={theme.Tile}>
-                    <strong>_app.gox manifest</strong>
-                    <p>Defines HTML shell metadata, static assets (<code>/favicon.svg</code>), and top-level routes in one file.</p>
-                </div>
-                <div style={theme.Tile}>
-                    <strong>Modular mod __route__</strong>
-                    <p>Sub-routers like <code>/admin</code> live in their own feature folders and mount with guards and nested layouts.</p>
+        <section style={theme.Split}>
+            <div style={theme.Page}>
+                <h1 style={theme.Title}>One file holds every route</h1>
+                <p style={theme.Lead}>
+                    Each page is a component, and each address is one line in <code>_app.gox</code>. The bar at the bottom shows the line that matched.
+                </p>
+                <div style={theme.Actions}>
+                    <router.Link to="/projects" style={theme.Btn}>See the projects</router.Link>
+                    <button type="button" style={theme.QuietBtn} onClick={() => nav.Go("/projects/field-notes")}>Open one from Go</button>
                 </div>
             </div>
-            <div style={theme.ActionsRow}>
-                <router.Link to="/projects" style={theme.Btn}>Browse Projects</router.Link>
-                <router.Link to="/docs/routing/radix-tree" style={theme.GhostBtn}>Catch-all Docs</router.Link>
-                <button type="button" style={theme.Btn} onClick={() => nav.Go("/projects/field-notes")}>Programmatic nav.Go</button>
-            </div>
+            <img src="/covers/common-ground.svg" alt="" style={theme.Cover} />
         </section>
     )
 }

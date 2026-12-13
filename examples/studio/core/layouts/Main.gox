@@ -3,22 +3,28 @@ mod layouts
 import (
     "govex/router"
     "studio/core/theme"
+    "studio/core/work"
 )
 
 from "ui" use { Navbar }
 
-export component Main() {
-    state shellClicks = 0
+export component Main(nav *router.Nav) {
+    state clicks = 0
 
     return (
         <div style={theme.Shell}>
-            <Navbar shellClicks={shellClicks} />
+            <Navbar />
             <main style={theme.Main}>
                 <router.Outlet />
             </main>
-            <footer style={theme.Footer}>
-                <span>Persistent layout state survives route changes (clicks: {shellClicks}).</span>
-                <button type="button" style={theme.GhostBtn} onClick={() => shellClicks++}>Increment shell state</button>
+            <footer style={theme.RouteBar}>
+                <div style={theme.Bar}>
+                    <span style={theme.Route}><span style={theme.RoutePath}>"{work.Route(nav.Path()).Pattern}"</span> -&gt; {work.Route(nav.Path()).Page}</span>
+                    <span style={theme.RouteCount}>
+                        Clicks kept by the layout: {clicks}
+                        <button type="button" style={theme.RouteBtn} onClick={() => clicks++}>Add one</button>
+                    </span>
+                </div>
             </footer>
         </div>
     )

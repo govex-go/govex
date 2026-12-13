@@ -4,7 +4,6 @@ import (
     "govex/router"
     "flowcart/core/store"
     "flowcart/core/theme"
-    // "fmt"
 )
 
 export component Main() {
@@ -12,30 +11,29 @@ export component Main() {
     derived flow total = store.CartTotal
     flow activity = store.Activity
 
-    // fmt.Println("Hello world")
-
     return (
         <div style={theme.Shell}>
             <header style={theme.Header}>
-                <router.Link to="/" style={theme.Brand}>
-                    <img src="/icon.png" alt="GoVex" style={theme.LogoImg} />
-                    <span>FlowCart</span>
-                </router.Link>
-                <nav style={theme.Nav}>
-                    <router.Link to="/" style={theme.NavLink} activeStyle={theme.ActiveNavLink}>Catalog</router.Link>
-                    <router.Link to="/cart" style={theme.NavLink} activeStyle={theme.ActiveNavLink}>
-                        Cart ({count})
-                    </router.Link>
-                    <span style={theme.Pill}>Total: ${total}</span>
-                    <button type="button" style={theme.ThemeBtn} onClick={@js(document.body.classList.toggle("dark"))}>Theme</button>
-                </nav>
+                <div style={theme.Bar}>
+                    <router.Link to="/" style={theme.Brand}>FlowCart</router.Link>
+                    <nav style={theme.Nav} aria-label="Main">
+                        <router.Link to="/" exact style={theme.NavLink} activeStyle={theme.ActiveNavLink}>Shop</router.Link>
+                        <router.Link to="/cart" style={theme.NavLink} activeStyle={theme.ActiveNavLink}>Cart</router.Link>
+                        <span style={theme.CartBadge} role="status">{store.Summary(count, total)}</span>
+                        <button type="button" style={theme.ThemeBtn} title="Light or dark" aria-label="Light or dark" onClick={@js(document.body.classList.toggle("dark"))}>
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+                        </button>
+                    </nav>
+                </div>
             </header>
             <main style={theme.Main}>
                 <router.Outlet />
             </main>
             <footer style={theme.Footer}>
-                <span>Session Vault: <strong>pkg/flow</strong> + modular <code>core/theme/styles.go</code></span>
-                <span>Shared live pulse ({activity.Data.TotalAdded} adds): {activity.Data.LastEvent}</span>
+                <div style={theme.Bar}>
+                    <span>{activity.Data.LastEvent}</span>
+                    <span>{activity.Data.TotalAdded} added across every open tab</span>
+                </div>
             </footer>
         </div>
     )

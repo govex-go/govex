@@ -1,0 +1,5 @@
+@font-face { font-family: "Red Hat Display"; src: url(fonts/red-hat-display.woff2) format("woff2"); font-weight: 700 900; font-display: swap; }
+@font-face { font-family: "Red Hat Text"; src: url(fonts/red-hat-text.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+body { margin: 0; }
+button, input { font: inherit; }
+:focus-visible { outline: 3px solid #0057ff; outline-offset: 2px; }

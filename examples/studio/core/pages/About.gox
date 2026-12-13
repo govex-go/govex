@@ -8,16 +8,18 @@ import (
 export component About(nav *router.Nav) {
     nav.SetTitle("About")
 
-    guardStatus := nav.Query("guard")
-
     return (
-        <section style={theme.Card}>
-            <h1 style={theme.Title}>About GoVex Studio</h1>
-            @go(if guardStatus == "blocked" {
-                <div style={theme.Notice}>Redirected by <code>auth.RequireAdmin</code> guard because admin access is currently disabled.</div>
+        <section style={theme.Page}>
+            @go(if nav.Query("guard") == "blocked" {
+                <div style={theme.Notice} role="status">The admin area is locked, so the guard <code>auth.RequireAdmin</code> sent you here.</div>
             })
-            <p>Notice the footer counter in <code>Main</code> stays intact as you navigate across pages, and links trigger instant WebSocket DOM morphing.</p>
-            <router.Link to="/" style={theme.GhostBtn}>Back to Home</router.Link>
+            <h1 style={theme.Title}>About this example</h1>
+            <p style={theme.Lead}>
+                Add a few clicks in the bottom bar, then move between pages. The count stays, because the bar belongs to the layout and only the page inside it changes.
+            </p>
+            <div style={theme.Actions}>
+                <router.Link to="/projects" style={theme.QuietBtn}>See the projects</router.Link>
+            </div>
         </section>
     )
 }

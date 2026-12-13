@@ -9,14 +9,14 @@ export component Docs(nav *router.Nav, path string) {
     nav.SetTitle("Docs: " + path)
 
     return (
-        <section style={theme.Card}>
-            <h1 style={theme.Title}>Documentation</h1>
-            <p>Catch-all wildcard <code>/docs/&#123;path...&#125;</code> matched: <code>{path}</code></p>
-            <div style={theme.ActionsRow}>
-                <router.Link to="/docs/getting-started" style={theme.GhostBtn}>Getting Started</router.Link>
-                <router.Link to="/docs/routing/radix-tree" style={theme.GhostBtn}>Radix Tree Internals</router.Link>
-                <router.Link to="/docs/deployment/single-binary" style={theme.GhostBtn}>Single Binary</router.Link>
-            </div>
+        <section style={theme.Page}>
+            <h1 style={theme.Title}>Docs</h1>
+            <p style={theme.Lead}>One route serves every page below this address. It received <code>{path}</code>.</p>
+            <nav style={theme.List} aria-label="Docs">
+                <router.Link to="/docs/getting-started" style={theme.Row}>Getting started</router.Link>
+                <router.Link to="/docs/routing/radix-tree" style={theme.Row}>How routes are matched</router.Link>
+                <router.Link to="/docs/deployment/single-binary" style={theme.Row}>Shipping one binary</router.Link>
+            </nav>
         </section>
     )
 }

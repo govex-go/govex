@@ -1,0 +1,46 @@
+mod demos
+
+import (
+    "fmt"
+    "website/core/play"
+)
+
+export component TinySheet() {
+    state saved = play.Receipt()
+    state at = "D5"
+    state formula = saved["D5"]
+    derived sheet = saved.With(at, formula)
+
+    choose := func(cell string) {
+        saved = sheet
+        at = cell
+        formula = saved[cell]
+    }
+
+    return (
+        <div class="stack">
+            <label class="formula">
+                <b>{at}</b>
+                <input type="text" class="mono" maxlength="120" autocomplete="off" aria-label={"Contents of " + at} bind:live:30={formula} />
+            </label>
+            <div class="sheet" role="group" aria-label="Sheet">
+                @go(for _, row := range play.Numbers {
+                    for _, column := range play.Letters {
+                        cell := column + row
+                        text, bad := sheet.Show(cell)
+                        <button
+                            type="button"
+                            class={fmt.Sprintf("cell row-%s col-%s", row, column)}
+                            title={cell}
+                            aria-label={cell + " " + text}
+                            aria-pressed={fmt.Sprint(cell == at)}
+                            data-bad={fmt.Sprint(bad)}
+                            onClick={() => choose(cell)}
+                        >{text}</button>
+                    }
+                })
+            </div>
+            <p class="hint">Pick a cell and type a number or a formula, such as <code>=B2*2</code>. Go parses it and works out every cell that depends on it.</p>
+        </div>
+    )
+}

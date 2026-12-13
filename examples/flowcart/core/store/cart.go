@@ -13,17 +13,18 @@ type Product struct {
 	Category string
 	Price    int
 	InStock  bool
+	Ground   string // tile colour
 }
 
 var Categories = []string{"All", "Hardware", "Accessories", "Audio"}
 
 var Products = []Product{
-	{ID: "kb-mech", Name: "Tactile Mechanical Keyboard", Category: "Hardware", Price: 129, InStock: true},
-	{ID: "mouse-ergo", Name: "Precision Wireless Mouse", Category: "Hardware", Price: 79, InStock: true},
-	{ID: "stand-alu", Name: "Anodized Laptop Stand", Category: "Accessories", Price: 54, InStock: true},
-	{ID: "dac-amp", Name: "Studio USB-C DAC", Category: "Audio", Price: 145, InStock: false},
-	{ID: "cable-coil", Name: "Braided Coiled Cable", Category: "Accessories", Price: 29, InStock: true},
-	{ID: "mon-arm", Name: "Desk Monitor Arm", Category: "Hardware", Price: 110, InStock: false},
+	{ID: "kb-mech", Name: "Tactile keyboard", Category: "Hardware", Price: 129, InStock: true, Ground: "#ffd23f"},
+	{ID: "mouse-ergo", Name: "Wireless mouse", Category: "Hardware", Price: 79, InStock: true, Ground: "#00d4ff"},
+	{ID: "stand-alu", Name: "Laptop stand", Category: "Accessories", Price: 54, InStock: true, Ground: "#dde8ff"},
+	{ID: "dac-amp", Name: "USB-C DAC", Category: "Audio", Price: 145, InStock: false, Ground: "#ffe3dc"},
+	{ID: "cable-coil", Name: "Coiled cable", Category: "Accessories", Price: 29, InStock: true, Ground: "#00d4ff"},
+	{ID: "mon-arm", Name: "Monitor arm", Category: "Hardware", Price: 110, InStock: false, Ground: "#ffd23f"},
 }
 
 func FilterProducts(query, category string, inStockOnly bool) []Product {
@@ -45,10 +46,11 @@ func FilterProducts(query, category string, inStockOnly bool) []Product {
 }
 
 type CartItem struct {
-	ID    string
-	Name  string
-	Price int
-	Qty   int
+	ID     string
+	Name   string
+	Price  int
+	Qty    int
+	Ground string
 }
 
 type CartState struct {
@@ -75,10 +77,11 @@ var Cart = flow.DefineWithActions("cart", CartState{}, func(ctrl flow.Controller
 					}
 				}
 				s.Items = append(s.Items, CartItem{
-					ID:    p.ID,
-					Name:  p.Name,
-					Price: p.Price,
-					Qty:   1,
+					ID:     p.ID,
+					Name:   p.Name,
+					Price:  p.Price,
+					Qty:    1,
+					Ground: p.Ground,
 				})
 			})
 		},
@@ -130,6 +133,14 @@ var CartTotal = flow.Derived(Cart, func(s CartState) int {
 	return sum
 })
 
+// Summary is the short text in the header.
+func Summary(count, total int) string {
+	if count == 1 {
+		return fmt.Sprintf("1 item, $%d", total)
+	}
+	return fmt.Sprintf("%d items, $%d", count, total)
+}
+
 type ActivityState struct {
 	TotalAdded int
 	LastEvent  string
@@ -138,12 +149,12 @@ type ActivityState struct {
 // Activity is a real-time shared flow: updates from any open tab fan out to all connected tabs.
 var Activity = flow.DefineShared("activity", ActivityState{
 	TotalAdded: 0,
-	LastEvent:  "Storefront ready",
+	LastEvent:  "Nobody has added anything yet",
 })
 
 func RecordActivity(ctrl flow.Controller[ActivityState], label string) {
 	ctrl.Mutate(func(a *ActivityState) {
 		a.TotalAdded++
-		a.LastEvent = fmt.Sprintf("Added %s", label)
+		a.LastEvent = fmt.Sprintf("Someone added the %s", label)
 	})
 }

@@ -13,7 +13,8 @@ app {
 
     head (
         <link rel="icon" href="/favicon.svg" />
-        <meta name="description" content="Modular GoVex showcase combining pkg/flow, bind:live, page transitions, and separated theme styles." />
+        <link rel="stylesheet" href="/fonts.css" />
+        <meta name="description" content="A small shop built with GoVex: a cart shared between pages, live search and page transitions." />
     )
 }
 
