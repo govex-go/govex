@@ -120,6 +120,7 @@ type wsConn struct {
 	readTimeout    time.Duration
 	maxMessageSize int
 	limiter        *wsRateLimiter
+	deflate        bool // RFC 7692 permessage-deflate negotiated (see ws_deflate.go)
 }
 
 // SetLimits applies per-connection guards for incoming data messages.
@@ -145,6 +146,12 @@ func headerContainsToken(h http.Header, key, token string) bool {
 }
 
 func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
+	return upgradeWebSocketExt(w, r, false)
+}
+
+// upgradeWebSocketExt is upgradeWebSocket that also accepts permessage-deflate
+// when allowDeflate is set and the client offers it.
+func upgradeWebSocketExt(w http.ResponseWriter, r *http.Request, allowDeflate bool) (*wsConn, error) {
 	if r.Method != http.MethodGet {
 		return nil, errors.New("ws: method must be GET")
 	}
@@ -182,7 +189,15 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	resp := "HTTP/1.1 101 Switching Protocols\r\n" +
 		"Upgrade: websocket\r\n" +
 		"Connection: Upgrade\r\n" +
-		"Sec-WebSocket-Accept: " + accept + "\r\n\r\n"
+		"Sec-WebSocket-Accept: " + accept + "\r\n"
+	deflate := false
+	if allowDeflate {
+		var ext string
+		if ext, deflate = negotiateDeflate(r.Header); deflate {
+			resp += "Sec-WebSocket-Extensions: " + ext + "\r\n"
+		}
+	}
+	resp += "\r\n"
 
 	if _, err := rw.WriteString(resp); err != nil {
 		conn.Close()
@@ -194,8 +209,9 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	}
 
 	return &wsConn{
-		conn: conn,
-		br:   rw.Reader,
+		conn:    conn,
+		br:      rw.Reader,
+		deflate: deflate,
 	}, nil
 }
 
@@ -221,6 +237,7 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 	var ext2 [2]byte
 	var ext8 [8]byte
 	fragmented := false
+	compressed := false
 	maxMessageSize := wsMaxFrameSize
 	if ws.maxMessageSize > 0 {
 		maxMessageSize = ws.maxMessageSize
@@ -259,7 +276,10 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 			}
 		}
 
-		if rsv != 0 {
+		// RSV1 marks a compressed message: only with permessage-deflate, and
+		// only on the first frame of a data message (RFC 7692 section 6).
+		// Binary frames then get the same 1003 as uncompressed ones below.
+		if rsv != 0 && (rsv != 0x40 || !ws.deflate || (opcode != 0x1 && opcode != 0x2)) {
 			return nil, ws.closeProtocolError("ws: non-zero RSV bits")
 		}
 
@@ -321,8 +341,14 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 		case 0xA: // Pong
 			continue
 		case 0x1, 0x0: // Text or continuation
+			if opcode == 0x1 {
+				compressed = rsv != 0
+			}
 			full = append(full, payload...)
 			if fin {
+				if compressed {
+					return ws.inflate(full, maxMessageSize)
+				}
 				return full, nil
 			}
 			fragmented = true
@@ -332,6 +358,11 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 
 // WriteText sends a text frame to the client.
 func (ws *wsConn) WriteText(data []byte) error {
+	if ws.deflate {
+		if c, ok := deflateMessage(data); ok {
+			return ws.writeFrame(0x1|0x40, c) // RSV1: compressed message
+		}
+	}
 	return ws.writeFrame(0x1, data)
 }
 

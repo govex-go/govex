@@ -143,7 +143,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ws, err := upgradeWebSocket(w, r)
+	ws, err := upgradeWebSocketExt(w, r, a.WSCompression)
 	if err != nil {
 		a.activeSessions.Add(-1)
 		http.Error(w, err.Error(), http.StatusBadRequest)

@@ -32,6 +32,7 @@ type App struct {
 	MaxEventRate    int                        // Max incoming WebSocket messages per second per connection (<= 0 disables rate limiting)
 	EventBurst      int                        // Burst allowance for MaxEventRate (defaults to MaxEventRate when unset)
 	MaxMessageBytes int                        // Max incoming WebSocket message size in bytes (<= 0 uses the 256 KiB default)
+	WSCompression   bool                       // Negotiate RFC 7692 permessage-deflate on /_gox/ws when the browser offers it (off by default)
 	MaxSessions     int                        // Maximum concurrent WebSocket sessions (<= 0 means unlimited)
 	CSP             string                     // Optional Content-Security-Policy response header
 	activeSessions  atomic.Int64

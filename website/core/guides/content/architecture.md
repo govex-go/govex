@@ -47,7 +47,7 @@ GoVex splits responsibilities cleanly between **compile-time code generation** (
 | `internal/cli` | Incremental builder, `.gox/_sdk` extractor, reverse-proxy hot-reload dev server (`govex dev`), and error overlay HTML. |
 | `internal/lsp` | GoVex Language Server over stdio + line-preserving shadow `.go` translator + `gopls` proxy. |
 | `pkg/runtime` | Per-session `Context`, child reconciliation (`MountChild`, `PropsSig`, pruning), HTML escaping, and dynamic style registry. |
-| `pkg/server` | HTTP SSR handler, pure Go RFC 6455 WebSocket engine (`ws.go`), live patching, and embedded `client.js` DOM morphing. |
+| `pkg/server` | HTTP SSR handler, pure Go RFC 6455 WebSocket engine (`ws.go`) with optional RFC 7692 `permessage-deflate` (`ws_deflate.go`), live patching, and embedded `client.js` DOM morphing. |
 | `pkg/styles` | Typed Flutter-inspired `Style` struct, deterministic responsive CSS compiler (`CompileClass`), and layout helpers. |
 | `pkg/embed.go` | `//go:embed` archive of `pkg/runtime`, `pkg/server`, and `pkg/styles` so standalone `govex` binaries require no external repo checkout. |
 
@@ -98,6 +98,7 @@ During each render pass in `wsSession.pushPatch` and `handleIndex`:
 - `App.Handle(pattern, handler)` and `App.HandleFunc(pattern, fn)` register custom endpoints on the underlying `http.ServeMux` alongside GoVex routes (`/` catch-all, `/_gox/client.js`, `/_gox/ws`).
 - `/_gox/ws` rejects cross-origin upgrades with 403 by default. `App.AllowedOrigins` replaces that same-origin default with a strict allowlist (scheme and host, case-insensitive); `App.CheckOrigin` remains an explicit hook that takes precedence, and both can be combined.
 - `App.MaxEventRate`, `App.EventBurst`, and `App.MaxMessageBytes` bound incoming WebSocket messages per connection; excess traffic closes the connection with status 1008 (rate limit) or 1009 (oversized frame). Defaults are 500 events/s, burst 1000, and 256 KiB; setting `MaxEventRate` to 0 or less disables rate limiting.
+- `App.WSCompression` (off by default) accepts RFC 7692 `permessage-deflate` on `/_gox/ws` when the browser offers it, using `compress/flate` with `server_no_context_takeover` and `client_no_context_takeover`, so each message is compressed on its own and no compression state is kept between messages. Outgoing patches are sent compressed when that makes them smaller. A compressed incoming message that inflates past `MaxMessageBytes` closes the connection with 1009, and a compressed frame on a connection that did not negotiate the extension closes it with 1002. Compressing pages that mix secrets with text an attacker can influence can leak those secrets through message sizes (as in CRIME/BREACH), so leave it off for such pages.
 - `App.ListenAndServe(addr)` shuts down gracefully on `SIGINT`/`SIGTERM`. `App.Shutdown(ctx)` stops accepting connections, drains in-flight requests, sends active WebSocket sessions a `1001 Going Away` close frame, and returns when connections drain or `ctx` expires. `App.ListenAndServeContext(ctx, addr, timeout)` accepts a caller-supplied shutdown trigger and bounded timeout. Generated server binaries wire `signal.NotifyContext` for `SIGINT`/`SIGTERM` with a 10s shutdown bound.
 
 ---
