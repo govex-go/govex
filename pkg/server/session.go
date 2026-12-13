@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,6 +59,7 @@ type wsSession struct {
 	comp             goxrt.Component
 	events           chan clientMessage
 	bindNotify       chan struct{}
+	dirtyNotify      chan struct{} // Wakes the session worker when a render is due
 	updNotify        chan struct{} // Wakes the session worker when ctx.Update callbacks are queued
 	renderMu         sync.Mutex
 	lastHTML         string
@@ -141,16 +143,17 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(r.Context())
 	sess := &wsSession{
-		app:        a,
-		ws:         ws,
-		ctx:        ctx,
-		cancel:     cancel,
-		rtCtx:      goxrt.NewContext(),
-		events:     make(chan clientMessage, wsEventQueueSize),
-		bindNotify: make(chan struct{}, 1),
-		updNotify:  make(chan struct{}, 1),
-		pending:    make(map[string]chan jsEvalResult),
-		done:       make(chan struct{}),
+		app:         a,
+		ws:          ws,
+		ctx:         ctx,
+		cancel:      cancel,
+		rtCtx:       goxrt.NewContext(),
+		events:      make(chan clientMessage, wsEventQueueSize),
+		bindNotify:  make(chan struct{}, 1),
+		dirtyNotify: make(chan struct{}, 1),
+		updNotify:   make(chan struct{}, 1),
+		pending:     make(map[string]chan jsEvalResult),
+		done:        make(chan struct{}),
 	}
 	sess.rtCtx.ReqCtx = ctx
 	sess.rtCtx.Bridge = sess
@@ -163,24 +166,8 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	initLoc := r.URL.Query().Get("path")
-	initPath, initQuery := splitWSPath(initLoc)
-	sess.rtCtx.SetLocation(initPath, initQuery)
-
-	if a.Router != nil {
-		sess.comp = a.Router.RootComponent(sess.rtCtx)
-	} else {
-		sess.comp = a.Factory(sess.rtCtx)
-	}
-	sess.rtCtx.OnNavigate = func(target string, replace bool) {
-		p, q := splitWSPath(target)
-		sess.rtCtx.SetLocation(p, q)
-		sess.setPendingNavigate(target, replace)
-	}
-	sess.rtCtx.OnDirty = func() {
-		sess.pushPatch()
-	}
-
+	// Registered before the component is mounted, so a panic in its constructor
+	// still releases the connection and the session slot.
 	defer func() {
 		cancel()
 		ws.drainBeforeClose(wsCloseDrainTimeout)
@@ -191,21 +178,27 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		close(sess.done)
 	}()
 
-	// Dedicated per-session event worker serializes state mutations without blocking the WS read loop for @js[T](...)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case ev := <-sess.events:
-				sess.handleEvent(ev)
-			case <-sess.bindNotify:
-				sess.flushPendingBinds()
-			case <-sess.updNotify:
-				sess.runPendingUpdates()
-			}
+	initLoc := r.URL.Query().Get("path")
+	initPath, initQuery := splitWSPath(initLoc)
+	sess.rtCtx.SetLocation(initPath, initQuery)
+	sess.rtCtx.OnDirty = sess.requestRender
+
+	if !sess.guard("mount", func() {
+		if a.Router != nil {
+			sess.comp = a.Router.RootComponent(sess.rtCtx)
+		} else {
+			sess.comp = a.Factory(sess.rtCtx)
 		}
-	}()
+	}) {
+		return
+	}
+	sess.rtCtx.OnNavigate = func(target string, replace bool) {
+		p, q := splitWSPath(target)
+		sess.rtCtx.SetLocation(p, q)
+		sess.setPendingNavigate(target, replace)
+	}
+
+	go sess.run(r.URL.Query().Get("recover") == "1")
 
 	// Heartbeat goroutine: pings client periodically so dead tabs are reaped cleanly
 	go func() {
@@ -224,14 +217,6 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-
-	if r.URL.Query().Get("recover") == "1" {
-		// Prime binders/handlers without pushing an initial patch that would overwrite half-filled DOM inputs
-		sess.primeRender()
-	} else {
-		// Initial render to bind server-side handlers on this live session
-		sess.pushPatch()
-	}
 
 	ws.SetReadTimeout(wsReadTimeout)
 	for {
@@ -265,6 +250,75 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 			sess.resolvePending(msg.ID, msg.Value, msg.Error)
 		}
 	}
+}
+
+// run is the session worker. It is the only goroutine that runs this tab's event
+// handlers, binders, ctx.Update callbacks and renders, so component state needs no
+// locks. It is separate from the WebSocket read loop, which must stay free to
+// receive the reply to an @js[T](...) call made by a handler.
+func (s *wsSession) run(recovering bool) {
+	// The first render below covers anything the constructor marked dirty.
+	select {
+	case <-s.dirtyNotify:
+	default:
+	}
+	if recovering {
+		// Prime binders/handlers without pushing an initial patch that would overwrite half-filled DOM inputs
+		s.primeRender()
+	} else {
+		// Initial render to bind server-side handlers on this live session
+		s.pushPatch()
+	}
+
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case ev := <-s.events:
+			s.handleEvent(ev)
+		case <-s.bindNotify:
+			s.flushPendingBinds()
+		case <-s.updNotify:
+			s.runPendingUpdates()
+		case <-s.dirtyNotify:
+			s.pushPatch()
+			continue
+		}
+		// Render what the step above changed before taking the next event, so that
+		// event meets the handlers of the page it was sent from.
+		s.renderIfDirty()
+	}
+}
+
+// requestRender asks the session worker for a render. It never blocks and may be
+// called from any goroutine, such as another tab writing a shared flow. Requests
+// made before the worker gets to them share one render.
+func (s *wsSession) requestRender() {
+	select {
+	case s.dirtyNotify <- struct{}{}:
+	default:
+	}
+}
+
+func (s *wsSession) renderIfDirty() {
+	select {
+	case <-s.dirtyNotify:
+		s.pushPatch()
+	default:
+	}
+}
+
+// guard runs app code and reports whether it returned normally. A panic is logged
+// with its stack and goes no further: without this, one failing handler would end
+// the process and every other visitor's session with it.
+func (s *wsSession) guard(what string, fn func()) (ok bool) {
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("gox: panic in %s: %v\n%s", what, v, debug.Stack())
+		}
+	}()
+	fn()
+	return true
 }
 
 // queueUpdate hands a ctx.Update callback to the session worker without blocking,
@@ -308,7 +362,7 @@ func (s *wsSession) runPendingUpdates() {
 		s.renderMu.Lock()
 		defer s.renderMu.Unlock()
 		for _, fn := range fns {
-			fn()
+			s.guard("ctx.Update", fn)
 		}
 		s.rtCtx.MarkDirty()
 	})
@@ -359,11 +413,7 @@ func (s *wsSession) flushPendingBinds() {
 	if len(binds) == 0 && seq == 0 {
 		return
 	}
-	s.renderMu.Lock()
-	for k, v := range binds {
-		s.rtCtx.SetBind(k, v)
-	}
-	s.renderMu.Unlock()
+	s.applyBinds(binds)
 
 	if seq > s.workerAppliedSeq {
 		s.workerAppliedSeq = seq
@@ -384,11 +434,7 @@ func (s *wsSession) handleEvent(msg clientMessage) {
 		if msg.Seq > 0 && msg.Seq <= s.workerAppliedSeq {
 			return
 		}
-		s.renderMu.Lock()
-		for k, v := range msg.Binds {
-			s.rtCtx.SetBind(k, v)
-		}
-		s.renderMu.Unlock()
+		s.applyBinds(msg.Binds)
 		if msg.Seq > s.workerAppliedSeq {
 			s.workerAppliedSeq = msg.Seq
 		}
@@ -397,9 +443,7 @@ func (s *wsSession) handleEvent(msg clientMessage) {
 		return
 	}
 
-	s.renderMu.Lock()
 	unapplied := s.applyBinds(msg.Binds)
-	s.renderMu.Unlock()
 
 	if msg.Seq > s.workerAppliedSeq {
 		s.workerAppliedSeq = msg.Seq
@@ -410,9 +454,7 @@ func (s *wsSession) handleEvent(msg clientMessage) {
 		// input (e.g. a checkbox gating a field), so re-render and retry until no further bind applies.
 		for len(unapplied) > 0 {
 			s.primeRender()
-			s.renderMu.Lock()
 			next := s.applyBinds(unapplied)
-			s.renderMu.Unlock()
 			if len(next) == len(unapplied) {
 				break
 			}
@@ -427,10 +469,18 @@ func (s *wsSession) handleEvent(msg clientMessage) {
 	if msg.Value != nil {
 		args = []any{msg.Value}
 	}
-	var dispatched bool
+	// Acknowledge even if the handler panics, so the button that was clicked does not
+	// stay pending. The page is rendered either way: the handler may have changed
+	// state before it failed.
+	s.recordAck(msg.Seq)
+	dispatched := true
 	s.rtCtx.Batch(func() {
-		dispatched = s.rtCtx.Dispatch(msg.ID, args)
-		s.recordAck(msg.Seq)
+		ok := s.guard("event handler", func() {
+			dispatched = s.rtCtx.Dispatch(msg.ID, args)
+		})
+		if !ok {
+			s.rtCtx.MarkDirty()
+		}
 	})
 	if !dispatched {
 		s.flushAck()
@@ -456,11 +506,15 @@ func (s *wsSession) flushAckLocked() {
 }
 
 // applyBinds sets each bound field whose input was rendered in the latest pass and returns the binds
-// that were rejected. Callers must hold renderMu.
+// that were rejected.
 func (s *wsSession) applyBinds(binds map[string]string) map[string]string {
+	s.renderMu.Lock()
+	defer s.renderMu.Unlock()
 	var rejected map[string]string
 	for k, v := range binds {
-		if !s.rtCtx.SetBind(k, v) {
+		applied := true
+		s.guard("input binding", func() { applied = s.rtCtx.SetBind(k, v) })
+		if !applied {
 			if rejected == nil {
 				rejected = make(map[string]string)
 			}
@@ -504,29 +558,37 @@ func splitWSPath(raw string) (string, string) {
 	return pathPart, queryPart
 }
 
+// render runs one render pass into w and reports whether the result is usable.
+// Callers must hold renderMu.
+func (s *wsSession) render(w io.Writer) bool {
+	var err error
+	ok := s.guard("render", func() {
+		s.rtCtx.BeginRender()
+		err = s.comp.Render(w)
+		s.rtCtx.EndRender()
+	})
+	if err != nil {
+		log.Printf("gox render error: %v", err)
+	}
+	return ok && err == nil
+}
+
 func (s *wsSession) primeRender() {
 	s.renderMu.Lock()
 	defer s.renderMu.Unlock()
 
-	s.rtCtx.BeginRender()
-	err := s.comp.Render(io.Discard)
-	s.rtCtx.EndRender()
-	if err != nil {
-		log.Printf("gox render error: %v", err)
-	}
+	s.render(io.Discard)
 }
 
 func (s *wsSession) pushPatch() {
 	s.renderMu.Lock()
 	defer s.renderMu.Unlock()
 
-	s.rtCtx.BeginRender()
 	buf := getRenderBuffer()
 	defer putRenderBuffer(buf) // nextHTML below is a copy; sendJSON writes synchronously.
-	err := s.comp.Render(buf)
-	s.rtCtx.EndRender()
-	if err != nil {
-		log.Printf("gox render error: %v", err)
+	if !s.render(buf) {
+		// The browser keeps the last page that worked.
+		s.flushAckLocked()
 		return
 	}
 
