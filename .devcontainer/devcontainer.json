@@ -2,6 +2,9 @@
   "name": "GoVex",
   "image": "mcr.microsoft.com/devcontainers/go:1.22",
   "postCreateCommand": "go install ./cmd/govex && govex check website",
-  "forwardPorts": [6550],
-  "portsAttributes": { "6550": { "label": "GoVex website", "onAutoForward": "openPreview" } }
+  "forwardPorts": [6550, 3000],
+  "portsAttributes": {
+    "6550": { "label": "GoVex website", "onAutoForward": "openPreview" },
+    "3000": { "label": "GoVex app", "onAutoForward": "openPreview" }
+  }
 }
