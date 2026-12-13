@@ -228,8 +228,8 @@
     ws.onopen = () => {
       retryDelay = 150;
       if (isReconnect) {
-        pageGen = -1; // The buttons on screen belong to the old session until the first patch
         clearAllPending();
+        pageGen = -1; // The buttons on screen belong to the old session until the first patch
         if (isDev) {
           // Dev server restarted (e.g. govex dev binary swap) — reload cleanly for fresh CSS + state
           location.reload();
