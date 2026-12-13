@@ -45,7 +45,11 @@ govex init my-app
 govex dev my-app
 ```
 
-Open http://localhost:3000. The page reloads when you save, and compile errors show up in the browser. When you are ready to ship:
+Open http://localhost:3000 and edit `core/pages/Home.gox`. Each save rebuilds the app and reloads the page, and a mistake is shown in the browser until you fix it.
+
+![Editing App.gox while the page is open. The heading changes after a save, a wrong closing tag is reported with its line number, and the page returns after the fix.](docs/media/readme/live-reload.gif)
+
+When you are ready to ship:
 
 ```bash
 govex build my-app
@@ -72,35 +76,85 @@ export component App() {
 
 `state` is an ordinary Go variable, and `onClick` runs a Go function on the server. There is no route, handler or fetch call to write in between.
 
-## See what it can do
+## A whole app, start to finish
 
-Every recording below is a real GoVex app. Click one to read its source.
+[Huddle Board](examples/collab-board) creates, edits, moves and deletes cards, with undo. Everyone who has it open sees the same board.
+
+![Adding a card, renaming it, moving it to Done, deleting another card and undoing that](docs/media/readme/tasks.gif)
+
+The board is one shared value in Go. Undo, redo and updating every open tab come with it:
+
+```go
+var Board = flow.DefineSharedWithActions("collab-board", initialBoard, actions).WithHistory(40)
+```
+
+[Watch the one minute tour](docs/media/readme/tour.mp4) for this, live reload, routes and styles in a single video.
+
+## Every route in one file
+
+`_app.gox` maps each address to a component. Parameters arrive as typed Go arguments, layouts stay in place between pages, and a guard is a Go function that can send people elsewhere.
+
+![Moving through the Studio example while the matching line of its routes is highlighted](docs/media/readme/routes.gif)
+
+_This is [`examples/studio`](examples/studio). Read [Routing](docs/routing.md) for layouts, sub-routers, redirects and 404 pages._
+
+## Styles are Go too
+
+A style is a Go value, so your editor completes it and the compiler checks it. Breakpoints, hover, focus and dark mode are fields on the same value.
+
+![The FlowCart example going from three columns on a desktop to one on a phone, then to its dark theme](docs/media/readme/responsive.gif)
+
+```go
+ProductGrid = styles.AutoGrid("260px", "28px 24px")
+
+Panel = styles.Style{
+    Padding: styles.Px(20),
+    Md:      &styles.Style{Padding: styles.Px(32)},
+    Dark:    &styles.Style{Bg: styles.Colors.Gray900, Color: styles.Colors.White},
+}
+```
+
+_This is [`examples/flowcart`](examples/flowcart). Read [Styling](docs/styling-and-responsive.md) for the rest._
+
+## Go does the work
+
+Each of these is a small app on the [website](website). Click one to read its source.
 
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="website/core/demos/WorkerPool.gox"><img alt="Squares filling in as two, then eight workers finish 48 jobs" src="docs/media/readme/worker-pool.gif" width="100%" /></a>
+      <br /><b>Goroutines, live.</b> Workers read from a channel, and <code>ctx.Update</code> puts their progress on the page.
+    </td>
+    <td width="50%" valign="top">
+      <a href="website/core/demos/TinySheet.gox"><img alt="A spreadsheet whose totals follow a new price and a new formula" src="docs/media/readme/tiny-sheet.gif" width="100%" /></a>
+      <br /><b>The standard library as your backend.</b> The formulas are read by <code>go/parser</code>.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="website/core/demos/Fractal.gox"><img alt="Zooming into the Mandelbrot set one click at a time" src="docs/media/readme/fractal.gif" width="100%" /></a>
+      <br /><b>Pictures on demand.</b> Every click draws a new PNG in a few milliseconds.
+    </td>
+    <td width="50%" valign="top">
+      <a href="website/core/demos/Minesweeper.gox"><img alt="A game of Minesweeper" src="docs/media/readme/minesweeper.gif" width="100%" /></a>
+      <br /><b>Secrets stay on the server.</b> The browser only gets the squares you open, never the mines.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="website/core/demos/PackageSearch.gox"><img alt="A list of Go packages filtering while someone types" src="docs/media/readme/package-search.gif" width="100%" /></a>
+      <br /><b>Live input.</b> <code>bind:live</code> sends what people type to a Go function.
+    </td>
+    <td width="50%" valign="top">
+      <a href="website/core/demos/UndoBoard.gox"><img alt="Cards moving across a board, then undo and redo" src="docs/media/readme/undo-board.gif" width="100%" /></a>
+      <br /><b>Undo and redo.</b> Add <code>WithHistory</code> to a flow.
+    </td>
+  </tr>
   <tr>
     <td colspan="2">
       <a href="website/core/demos/PixelWall.gox"><img alt="Two browser windows painting the same pixel wall" src="docs/media/readme/shared-wall.gif" width="100%" /></a>
       <br /><b>Shared state.</b> Two browsers paint the same wall. It is one <code>DefineShared</code> in Go.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <a href="website/core/demos/UndoBoard.gox"><img alt="Cards moving across a board, then undo and redo" src="docs/media/readme/undo-board.gif" width="100%" /></a>
-      <br /><b>Undo and redo.</b> Add <code>WithHistory</code> to a flow.
-    </td>
-    <td width="50%">
-      <a href="website/core/demos/PackageSearch.gox"><img alt="A list of Go packages filtering while someone types" src="docs/media/readme/package-search.gif" width="100%" /></a>
-      <br /><b>Live input.</b> <code>bind:live</code> sends what people type to Go.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <a href="website/core/demos/Minesweeper.gox"><img alt="A game of Minesweeper" src="docs/media/readme/minesweeper.gif" width="100%" /></a>
-      <br /><b>Plain Go underneath.</b> The rules are a normal Go package. The mines stay on the server.
-    </td>
-    <td width="50%">
-      <a href="examples/studio"><img alt="Moving between pages in the Studio example" src="docs/media/routing-tour.gif" width="100%" /></a>
-      <br /><b>Pages and layouts.</b> Routes, guards and a 404 page, all in one <code>_app.gox</code>.
     </td>
   </tr>
 </table>
@@ -119,61 +173,6 @@ Every recording below is a real GoVex app. Click one to read its source.
 | **Tools** | Hot reload, `govex check`, `govex doctor`, a language server and a VS Code extension |
 
 The compiler, server and tools use only the Go standard library, so there are no other packages to install.
-
-<details>
-<summary><b>Styles for every screen, written in Go</b></summary>
-<br />
-
-```go
-card := styles.Style{
-    Padding: styles.Px(20),
-    Radius:  styles.Px(12),
-    Md:      &styles.Style{Padding: styles.Px(32)},
-    Dark:    &styles.Style{Bg: styles.Colors.Gray900, Color: styles.Colors.White},
-}
-```
-
-![The Studio example on a desktop, a tablet and a phone](docs/media/responsive-devices.png)
-
-Keep styles in a Go package such as `core/theme/styles.go` so your `.gox` files stay about logic and markup. `govex init` sets this up. Read [Styling and Responsive Design](docs/styling-and-responsive.md).
-
-</details>
-
-<details>
-<summary><b>Routes in one file</b></summary>
-<br />
-
-```go
-mod __app__
-
-from "pages"   use { Home, ProjectDetail, Docs, NotFound }
-from "layouts" use { Main }
-from "admin"   use { AdminRoutes }
-
-app {
-    lang          = "en"
-    title         = "GoVex Studio"
-    titleTemplate = "%s | GoVex Studio"
-    static        = "./public"
-}
-
-routes {
-    layout Main
-
-    "/"               -> Home
-    "/projects/{id}"  -> ProjectDetail
-    "/docs/{path...}" -> Docs
-    "/admin"          -> AdminRoutes
-    "/home"           => "/"
-    _                 -> NotFound
-}
-```
-
-![Dynamic params, nested routes, route guards and a 404 page in the Studio example](docs/media/routing-highlights.png)
-
-Read [Routing and Multi-Page Apps](docs/routing.md), or run [`examples/studio`](examples/studio).
-
-</details>
 
 <details>
 <summary><b>How a project is laid out</b></summary>
@@ -198,9 +197,9 @@ Export a component with `export component`, and bring it in with `from "pages" u
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/how-it-works-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/media/readme/how-it-works-light.png" />
-  <img alt="When you build: you write .gox, Vex compiles it to Go, Go builds it, and you ship one file. When someone clicks: the browser sends the event, your Go function runs, the component renders again, and the page updates in place." src="docs/media/readme/how-it-works-light.png" width="100%" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/how-it-works-dark.gif" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/readme/how-it-works-light.gif" />
+  <img alt="When you build, Vex turns .gox into Go and Go makes one file. When someone clicks, the event goes to the server, your Go function changes the state, and the new page comes back." src="docs/media/readme/how-it-works-light.gif" width="100%" />
 </picture>
 
 The first page arrives as plain HTML. After that a small script, about 9 kB compressed, keeps the WebSocket open and updates the page without losing focus or typed text. [Architecture](docs/architecture.md) has the details.
@@ -240,7 +239,7 @@ The first page arrives as plain HTML. After that a small script, about 9 kB comp
 
 ## Examples
 
-The [website](website) is built with GoVex and has [ten small apps](website/core/demos) with their source. The [online copy](https://newoxanamerym.github.io/GoVex/) is static, so run it locally to use them:
+The [website](website) is built with GoVex and has [thirteen small apps](website/core/demos) with their source. The [online copy](https://newoxanamerym.github.io/GoVex/) is static, so run it locally to use them:
 
 ```bash
 git clone https://github.com/newoxanamerym/GoVex.git
@@ -252,11 +251,11 @@ go run ./cmd/govex dev website
 | --- | --- |
 | [`hello`](examples/hello) | The smallest app. Start here |
 | [`landing`](examples/landing) | A one page site with a filterable grid, a contact form and dark mode |
-| [`studio`](examples/studio) | Many pages, layouts, params, guards and static files |
+| [`studio`](examples/studio) | Many pages, with layouts, params, a guarded admin area and a 404 page |
 | [`flowcart`](examples/flowcart) | A shop with `govex/flow`, live search and page transitions |
-| [`collab-board`](examples/collab-board) | A shared board with live undo and redo |
+| [`collab-board`](examples/collab-board) | Create, edit, move and delete cards on a board everyone shares, with undo |
 | [`FieldNotes`](examples/FieldNotes) | A small portfolio in a single component |
-| [GoXDemo](https://github.com/newoxanamerym/GoXDemo) | A complete task manager in its own repository ([36 second video](docs/media/demo.mp4)) |
+| [GoXDemo](https://github.com/newoxanamerym/GoXDemo) | A complete task manager in its own repository |
 
 ## Documentation
 
@@ -289,8 +288,7 @@ A huge thank you to everyone who has contributed code, tests, bug fixes, documen
 
 [![GoVex Contributors](https://contrib.rocks/image?repo=newoxanamerym/GoVex)](https://github.com/newoxanamerym/GoVex/graphs/contributors)
 
-<details>
-<summary><b>Who built what</b></summary>
+### Community & Core Contributors
 
 - [@ktwu1997](https://github.com/ktwu1997): `ctx.Update` goroutine-safe async updates, SSR/WS buffer pooling, LSP quick fixes (`W033`/`E031`), `bind=` pruning, `flow.WithEqual`, accessibility lints (`W037`/`W038`), typed `styles` layout/transform fields, numeric `bind`, keyboard/focus delegation, ETag/gzip, and RFC 6455 WS tests ([#61](https://github.com/newoxanamerym/GoVex/pull/61), [#62](https://github.com/newoxanamerym/GoVex/pull/62), [#63](https://github.com/newoxanamerym/GoVex/pull/63), [#64](https://github.com/newoxanamerym/GoVex/pull/64), [#66](https://github.com/newoxanamerym/GoVex/pull/66), [#75](https://github.com/newoxanamerym/GoVex/pull/75), [#108](https://github.com/newoxanamerym/GoVex/pull/108), [#110](https://github.com/newoxanamerym/GoVex/pull/110), [#111](https://github.com/newoxanamerym/GoVex/pull/111), [#112](https://github.com/newoxanamerym/GoVex/pull/112), [#118](https://github.com/newoxanamerym/GoVex/pull/118))
 - [@mrigankad](https://github.com/mrigankad): new GoVex website (home, docs reader, live examples), `MountTestRouter`, `pkg/runtime` trusted HTML & scoped nested state, scroll restoration / `#hash` / `<router.Link exact>`, view-transition fix, and `data-gox-state` reconnect jitter ([#41](https://github.com/newoxanamerym/GoVex/pull/41), [#49](https://github.com/newoxanamerym/GoVex/pull/49), [#113](https://github.com/newoxanamerym/GoVex/pull/113), [#114](https://github.com/newoxanamerym/GoVex/pull/114), [#115](https://github.com/newoxanamerym/GoVex/pull/115), [#116](https://github.com/newoxanamerym/GoVex/pull/116), [#117](https://github.com/newoxanamerym/GoVex/pull/117))
@@ -306,8 +304,6 @@ A huge thank you to everyone who has contributed code, tests, bug fixes, documen
 - [@risoweb](https://github.com/risoweb): `internal/diag` unit test suite ([#31](https://github.com/newoxanamerym/GoVex/pull/31))
 - [@zetad2](https://github.com/zetad2): compiler modularization, WebSocket origin validation and context propagation, documentation, and landing example ([#1](https://github.com/newoxanamerym/GoVex/pull/1), [#8](https://github.com/newoxanamerym/GoVex/pull/8), [#10](https://github.com/newoxanamerym/GoVex/pull/10), [#50](https://github.com/newoxanamerym/GoVex/pull/50))
 - Core & early contributors: [@newoxanamerym](https://github.com/newoxanamerym), [@supper-coder](https://github.com/supper-coder), [@iDevo-ll](https://github.com/iDevo-ll), [@loanhakim](https://github.com/loanhakim)
-
-</details>
 
 See the full auto-updated roster in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
