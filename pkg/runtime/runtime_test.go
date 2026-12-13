@@ -397,3 +397,15 @@ func TestUpdateDelegatesToOnUpdate(t *testing.T) {
 		t.Fatal("Update did not return OnUpdate's false")
 	}
 }
+
+func TestQueuesUpdatesReportsSessionHook(t *testing.T) {
+	var nilCtx *Context
+	ctx := NewContext()
+	if nilCtx.QueuesUpdates() || ctx.QueuesUpdates() {
+		t.Fatal("QueuesUpdates is true without an OnUpdate hook")
+	}
+	ctx.OnUpdate = func(func()) bool { return false }
+	if !ctx.QueuesUpdates() {
+		t.Fatal("QueuesUpdates is false with an OnUpdate hook")
+	}
+}

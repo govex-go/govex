@@ -108,7 +108,7 @@ Use `flow.DefineShared` (or `flow.DefineSharedWithActions`) when a flow should b
 var Activity = flow.DefineShared("activity", ActivityState{})
 ```
 
-When any session updates `Activity`, `pkg/flow` marks every active subscribed session dirty so all open tabs re-render automatically. Subscriptions are cleaned up automatically when a tab WebSocket disconnects (`ctx.ReqCtx.Done()`).
+When any session updates `Activity`, `pkg/flow` asks every other subscribed session to re-render through `ctx.Update`, so each open tab re-renders automatically on its own session worker. The session that wrote is marked dirty directly, and a session whose update queue is full is marked dirty instead. Subscriptions are cleaned up automatically when a tab WebSocket disconnects (`ctx.ReqCtx.Done()`).
 
 ---
 

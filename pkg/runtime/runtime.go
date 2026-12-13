@@ -244,6 +244,18 @@ func (c *Context) Update(fn func()) bool {
 	return true
 }
 
+// QueuesUpdates reports whether a session hook (OnUpdate) receives Update callbacks,
+// as in a live WebSocket session or during server-side rendering, instead of Update
+// running them on the calling goroutine.
+func (c *Context) QueuesUpdates() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.OnUpdate != nil
+}
+
 // SetTitle sets the active document title for the current render pass.
 // Because rendering is top-down, the deepest / last call wins deterministically.
 func (c *Context) SetTitle(title string) {

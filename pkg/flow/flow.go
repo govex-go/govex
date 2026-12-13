@@ -248,7 +248,15 @@ func (f *Flow[S]) Unsubscribe(ctx *goxrt.Context) {
 	f.mu.Unlock()
 }
 
-func (f *Flow[S]) notifyShared() {
+// notifyShared asks every subscriber to re-render after a write made through
+// writer. Another subscriber with a session hook gets the request through
+// ctx.Update, so its own session worker is the only goroutine that renders it. When
+// Update refuses (the update queue is full, the session has ended, or the context
+// renders once for SSR), and for a context with no session hook, as in component
+// tests, the subscriber is marked dirty directly. So is the writer's own context, as
+// before: a write from an event handler is rendered right after the handler, and a
+// Batch on the writer's context still coalesces its writes.
+func (f *Flow[S]) notifyShared(writer *goxrt.Context) {
 	f.mu.RLock()
 	targets := make([]*goxrt.Context, 0, len(f.subs))
 	for sub := range f.subs {
@@ -257,13 +265,15 @@ func (f *Flow[S]) notifyShared() {
 	f.mu.RUnlock()
 
 	for _, sub := range targets {
-		sub.MarkDirty()
+		if sub == writer || !sub.QueuesUpdates() || !sub.Update(nil) {
+			sub.MarkDirty()
+		}
 	}
 }
 
 func (f *Flow[S]) notify(ctx *goxrt.Context) {
 	if f.IsShared() {
-		f.notifyShared()
+		f.notifyShared(ctx)
 	} else if ctx != nil {
 		ctx.MarkDirty()
 	}
