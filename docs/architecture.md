@@ -53,6 +53,14 @@ GoVex splits responsibilities cleanly between **compile-time code generation** (
 
 ---
 
+## One Goroutine per Session
+
+Each open tab has one session worker. It runs that tab's event handlers, input binders, `ctx.Update` callbacks and renders, one at a time, so component state needs no locks. A write to a shared flow only asks the other tabs' workers to render. It never renders them itself, so a slow tab cannot hold up the writer.
+
+A panic in any of these is logged with its stack and stays inside the session. The browser keeps the last page that rendered, and other visitors are not affected. A panic in a goroutine you start yourself still ends the process, as in any Go program.
+
+---
+
 ## Child Reconciliation
 
 During each render pass in `wsSession.pushPatch` and `handleIndex`:
