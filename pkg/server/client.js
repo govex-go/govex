@@ -13,6 +13,8 @@
   let activeTransition = null;
   let clientSeq = 0;
   let lastAck = 0;
+  let pageHTML = ""; // The page as the server last described it; partial patches build on it
+  let pageGen = 0; // Version of the page on screen, sent with every event
   const debounceTimers = new Map();
   const pendingEls = new Map();
 
@@ -220,13 +222,14 @@
     const isReconnect = hasConnectedOnce;
     setState(isReconnect ? "reconnecting" : "connecting");
     const loc = encodeURIComponent(location.pathname + location.search);
-    const wsPath = isReconnect && !isDev ? `/_gox/ws?path=${loc}&recover=1` : `/_gox/ws?path=${loc}`;
+    const wsPath = `/_gox/ws?partial=1&path=${loc}${isReconnect && !isDev ? "&recover=1" : ""}`;
     ws = new WebSocket(`${proto}//${location.host}${wsPath}`);
 
     ws.onopen = () => {
       retryDelay = 150;
       if (isReconnect) {
         clearAllPending();
+        pageGen = -1; // The buttons on screen belong to the old session until the first patch
         if (isDev) {
           // Dev server restarted (e.g. govex dev binary swap) — reload cleanly for fresh CSS + state
           location.reload();
@@ -256,7 +259,14 @@
       }
 
       if (msg.type === "patch") {
+        // keep holds the lengths of the old page to reuse before and after msg.html.
+        const changed = msg.html || "";
+        const html = msg.keep
+          ? pageHTML.slice(0, msg.keep[0]) + changed + pageHTML.slice(pageHTML.length - msg.keep[1])
+          : changed;
+        pageHTML = html;
         const applyPatch = () => {
+          pageGen = msg.gen || 0;
           if (typeof msg.title === "string" && msg.title !== "" && document.title !== msg.title) {
             document.title = msg.title;
           }
@@ -287,7 +297,7 @@
           const target = msg.target
             ? root.querySelector(`[data-gox-id="${CSS.escape(msg.target)}"]`) || root
             : root;
-          morphRoot(target, msg.html);
+          morphRoot(target, html);
           if (msg.nav) {
             handleRouteNavigation(msg.title);
           }
@@ -371,6 +381,7 @@
 
   function send(payload) {
     if (ws && ws.readyState === WebSocket.OPEN) {
+      if (payload.type === "event") payload.gen = pageGen;
       ws.send(JSON.stringify(payload));
     }
   }

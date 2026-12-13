@@ -1673,10 +1673,9 @@ func TestLiveBindInputChangeAndCoalescing(t *testing.T) {
 	}
 
 	// 3. "event" with Value passes args[0] to onChange/onInput handler and echoes Ack
-	// Note: step 2 re-rendered, so the select's event ID advanced to evt_2.
 	sendTestWSMessage(t, conn, clientMessage{
 		Type:  "event",
-		ID:    "evt_2",
+		ID:    "evt_1",
 		Seq:   2,
 		Value: "backend",
 		Binds: map[string]string{"search": "aurora"},
@@ -1772,16 +1771,16 @@ func TestKeyAndFocusEvents(t *testing.T) {
 	}
 	const keyEventID, focusEventID, blurEventID = "evt_1", "evt_2", "evt_3"
 
-	// 2. focus event runs the onFocus handler (Render 1: keydown=evt_1, focus=evt_2, blur=evt_3)
+	// 2. focus event runs the onFocus handler
 	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: focusEventID, Seq: 1})
 	if msg := readTestWSMessage(t, br); msg.Ack != 1 || !strings.Contains(msg.HTML, "focused:true") {
 		t.Fatalf("unexpected focus patch: %+v", msg)
 	}
 
-	// 3. keydown passes ev.key to the handler and applies buffered binds first (Render 2: keydown=evt_4)
+	// 3. keydown passes ev.key to the handler and applies buffered binds first
 	sendTestWSMessage(t, conn, clientMessage{
 		Type:  "event",
-		ID:    "evt_4",
+		ID:    keyEventID,
 		Seq:   2,
 		Value: "Enter",
 		Binds: map[string]string{"draft": "ship it"},
@@ -1790,13 +1789,11 @@ func TestKeyAndFocusEvents(t *testing.T) {
 		t.Fatalf("unexpected keydown patch: %+v", msg)
 	}
 
-	// 4. blur event runs the onBlur handler (Render 3: blur=evt_9)
-	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_9", Seq: 3})
+	// 4. blur event runs the onBlur handler
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: blurEventID, Seq: 3})
 	if msg := readTestWSMessage(t, br); msg.Ack != 3 || !strings.Contains(msg.HTML, "focused:false") {
 		t.Fatalf("unexpected blur patch: %+v", msg)
 	}
-	_ = keyEventID
-	_ = blurEventID
 }
 
 type testCtxKey string
@@ -2368,8 +2365,8 @@ func TestStaleEventIDIgnoredAndNoOpAcks(t *testing.T) {
 	}
 
 	// Simulate rapid double-click on "A" before the first patch reaches the browser.
-	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_1", Seq: 1})
-	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_1", Seq: 2})
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_1", Gen: init.Gen, Seq: 1})
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_1", Gen: init.Gen, Seq: 2})
 
 	first := readTestWSMessage(t, br)
 	if first.Type != "patch" || first.Ack != 1 || strings.Contains(first.HTML, ">A<") || !strings.Contains(first.HTML, ">B<") {
@@ -2381,10 +2378,10 @@ func TestStaleEventIDIgnoredAndNoOpAcks(t *testing.T) {
 		t.Fatalf("expected ack=2 for stale evt_1 without removing B, got %+v", second)
 	}
 
-	// Render 2 assigned evt_7 to the noop button (evt_1..4 in render 1, evt_5..7 in render 2).
-	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_7", Seq: 3})
+	// B and C are left, so the noop button is evt_3. The page stays the same, so it sends only an ack.
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_3", Gen: first.Gen, Seq: 3})
 	noop := readTestWSMessage(t, br)
-	if noop.Ack != 3 {
+	if noop.Type != "ack" || noop.Ack != 3 {
 		t.Fatalf("expected ack=3 for no-op handler, got %+v", noop)
 	}
 }

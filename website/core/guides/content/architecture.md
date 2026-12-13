@@ -61,6 +61,22 @@ A panic in any of these is logged with its stack and stays inside the session. T
 
 ---
 
+## Patches
+
+The server keeps the last HTML it sent to each tab. After a render it compares the two versions and sends only the part between the first and the last difference, with the lengths of the old page to keep on either side:
+
+```json
+{"type":"patch","gen":8,"keep":[10412,8120],"html":"27"}
+```
+
+Lengths are in UTF-16 code units, which is how JavaScript counts. `client.js` rebuilds the page from this and morphs the DOM as before. If nothing changed, the server sends only an `ack`.
+
+`gen` numbers each version of the page. The browser sends it back with every event, so a click made on an older version cannot reach a different button that now has the same event ID.
+
+The browser asks for partial patches with `?partial=1` when it connects. A tab that was open before an upgrade still runs the old script, does not ask, and receives whole pages.
+
+---
+
 ## Child Reconciliation
 
 During each render pass in `wsSession.pushPatch` and `handleIndex`:

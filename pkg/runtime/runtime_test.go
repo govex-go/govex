@@ -204,7 +204,7 @@ func TestBinderPruningOnBeginRender(t *testing.T) {
 	}
 }
 
-func TestNextEventIDMonotonicAcrossRenders(t *testing.T) {
+func TestNextEventIDUniqueAcrossTreeAndResetsOnBeginRender(t *testing.T) {
 	ctx := NewContext()
 	ctx.BeginRender()
 	id1 := ctx.NextEventID()
@@ -227,8 +227,8 @@ func TestNextEventIDMonotonicAcrossRenders(t *testing.T) {
 	}
 
 	ctx.BeginRender()
-	if nextID := ctx.NextEventID(); nextID != "evt_4" {
-		t.Fatalf("expected NextEventID to stay monotonic across renders, got %q", nextID)
+	if resetID := ctx.NextEventID(); resetID != "evt_1" {
+		t.Fatalf("expected NextEventID to reset on BeginRender, got %q", resetID)
 	}
 	if ctx.Dispatch(id1, nil) {
 		t.Fatalf("expected stale handler %s to be cleared on BeginRender", id1)
