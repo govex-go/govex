@@ -107,7 +107,7 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 	}
 
 	// 3. Directives `@...`
-	if strings.HasSuffix(trimmed, "@") || (strings.Contains(trimmed, "@") && !strings.Contains(trimmed, "@js") && !strings.Contains(trimmed, "@style")) {
+	if !insideOpenGoDirective(curLine) && (strings.HasSuffix(trimmed, "@") || (strings.Contains(trimmed, "@") && !strings.Contains(trimmed, "@js") && !strings.Contains(trimmed, "@style"))) {
 		return []completionItem{
 			{Label: "@go(...)", Kind: 15, Detail: "Embed native Go block in HTML", InsertText: "go(\n\t$0\n)", InsertTextFormat: 2},
 			{Label: "@js(...)", Kind: 15, Detail: "Run browser JS (fire-and-forget)", InsertText: "js($0)", InsertTextFormat: 2},
@@ -585,6 +585,13 @@ func isInsideGoImportBlock(lines []string, line int, curLine string) bool {
 		}
 	}
 	return inBlock
+}
+
+// insideOpenGoDirective reports whether the cursor sits inside an unclosed
+// `@go(` block on the line, where Go completions (not directive snippets) apply.
+func insideOpenGoDirective(curLine string) bool {
+	idx := strings.Index(curLine, "@go(")
+	return idx != -1 && countParenDelta(curLine[idx:]) > 0
 }
 
 func isMemberAccessPrefix(curLine string) bool {

@@ -1,6 +1,9 @@
 package lsp
 
 import (
+	"bytes"
+	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -27,5 +30,21 @@ func TestExtractGoExprStatementsUnterminatedQuoteKeepsBraceScan(t *testing.T) {
 	}
 	if !strings.Contains(got, "_ = y") {
 		t.Fatalf("extractGoExprStatements(%s) lost the expression after the malformed one, got %s", line, got)
+	}
+}
+
+// Completing inside an open `@go(...)` block must query gopls instead of
+// returning the GoX directive snippets (`@go(...)`, `@js(...)`, ...).
+func TestCompleteInsideAtGoBlockSkipsDirectiveSnippets(t *testing.T) {
+	srv := NewServer(bytes.NewBuffer(nil), io.Discard)
+	dir := t.TempDir()
+	uri := pathToFileURI(filepath.Join(dir, "core", "Board.gox"))
+	line := "@go(if board.Ctrl."
+	srv.docs[uri] = "mod Board\n" + line + "\n"
+	items := srv.complete(uri, 1, len(line))
+	for _, it := range items {
+		if strings.HasPrefix(it.Label, "@") {
+			t.Fatalf("expected no directive snippets inside @go(...), got %q among %+v", it.Label, items)
+		}
 	}
 }
