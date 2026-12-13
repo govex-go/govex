@@ -2,7 +2,7 @@ package styles
 
 import (
 	"crypto/sha256"
-	"fmt"
+	"encoding/hex"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,62 +86,57 @@ func (s Style) CompileClass() (string, string) {
 		return "", ""
 	}
 	const ph = "%CLS%"
-	var rules strings.Builder
-	var classOffsets []int
-	writeClass := func() {
-		classOffsets = append(classOffsets, rules.Len())
-		rules.WriteString(ph)
+	// Typical rule sets fit in these stack buffers, so the hot path only allocates
+	// the returned class name and stylesheet.
+	var rulesScratch [512]byte
+	var offsetScratch [16]int
+	rules := rulesScratch[:0]
+	classOffsets := offsetScratch[:0]
+
+	// openRule writes `<prefix>.%CLS%<suffix>{` and returns the rollback marks.
+	openRule := func(prefix, suffix string) (int, int) {
+		mark, offs := len(rules), len(classOffsets)
+		rules = append(rules, prefix...)
+		rules = append(rules, '.')
+		classOffsets = append(classOffsets, len(rules))
+		rules = append(rules, ph...)
+		rules = append(rules, suffix...)
+		rules = append(rules, '{')
+		return mark, offs
 	}
-	writeRule := func(prefix, suffix, decl string) {
-		if decl == "" {
+	// closeRule appends sub's declarations and the rule's closing text, or rolls
+	// the rule back to mark when sub produces no declarations.
+	closeRule := func(mark, offs int, sub *Style, end string) {
+		declStart := len(rules)
+		rules = sub.appendCSS(rules)
+		if len(rules) == declStart {
+			rules, classOffsets = rules[:mark], classOffsets[:offs]
 			return
 		}
-		rules.WriteString(prefix)
-		rules.WriteByte('.')
-		writeClass()
-		rules.WriteString(suffix)
-		rules.WriteByte('{')
-		rules.WriteString(decl)
-		rules.WriteString("}\n")
+		rules = append(rules, end...)
 	}
-	writeMedia := func(minWidth string, sub *Style) {
+	writeRule := func(prefix, suffix string, sub *Style, end string) {
 		if sub == nil {
 			return
 		}
-		decl := sub.CSS()
-		if decl == "" {
-			return
-		}
-		rules.WriteString("@media (min-width: ")
-		rules.WriteString(minWidth)
-		rules.WriteString("){.")
-		writeClass()
-		rules.WriteByte('{')
-		rules.WriteString(decl)
-		rules.WriteString("}}\n")
+		mark, offs := openRule(prefix, suffix)
+		closeRule(mark, offs, sub, end)
 	}
 
-	writeRule("", "", s.CSS())
-	if s.Hover != nil {
-		writeRule("", ":hover", s.Hover.CSS())
-	}
-	if s.Focus != nil {
-		writeRule("", ":focus", s.Focus.CSS())
-	}
-	if s.Active != nil {
-		writeRule("", ":active", s.Active.CSS())
-	}
-	if s.Dark != nil {
-		writeRule("body.dark ", "", s.Dark.CSS())
-	}
+	writeRule("", "", &s, "}\n")
+	writeRule("", ":hover", s.Hover, "}\n")
+	writeRule("", ":focus", s.Focus, "}\n")
+	writeRule("", ":active", s.Active, "}\n")
+	writeRule("body.dark ", "", s.Dark, "}\n")
 
-	writeMedia("640px", s.Sm)
-	writeMedia("768px", s.Md)
-	writeMedia("1024px", s.Lg)
-	writeMedia("1280px", s.Xl)
+	writeRule("@media (min-width: 640px){", "", s.Sm, "}}\n")
+	writeRule("@media (min-width: 768px){", "", s.Md, "}}\n")
+	writeRule("@media (min-width: 1024px){", "", s.Lg, "}}\n")
+	writeRule("@media (min-width: 1280px){", "", s.Xl, "}}\n")
 
 	if len(s.Container) > 0 {
-		keys := make([]string, 0, len(s.Container))
+		var keyScratch [8]string
+		keys := keyScratch[:0]
 		for k := range s.Container {
 			keys = append(keys, k)
 		}
@@ -151,50 +146,39 @@ func (s Style) CompileClass() (string, string) {
 			if sub == nil {
 				continue
 			}
-			decl := sub.CSS()
-			if decl == "" {
+			mark := len(rules)
+			rules = append(rules, "@container "...)
+			queryStart := len(rules)
+			rules = appendContainerQuery(rules, k)
+			if !isSafeContainerQuery(rules[queryStart:]) {
+				rules = rules[:mark]
 				continue
 			}
-			query := formatContainerQuery(k)
-			if !isSafeContainerQuery(query) {
-				continue
-			}
-			rules.WriteString("@container ")
-			rules.WriteString(query)
-			rules.WriteString("{.")
-			writeClass()
-			rules.WriteByte('{')
-			rules.WriteString(decl)
-			rules.WriteString("}}\n")
+			_, offs := openRule("{", "")
+			closeRule(mark, offs, sub, "}}\n")
 		}
 	}
 
-	if s.ReducedMotion != nil {
-		if decl := s.ReducedMotion.CSS(); decl != "" {
-			rules.WriteString("@media (prefers-reduced-motion: reduce){.")
-			writeClass()
-			rules.WriteByte('{')
-			rules.WriteString(decl)
-			rules.WriteString("}}\n")
-		}
-	}
+	writeRule("@media (prefers-reduced-motion: reduce){", "", s.ReducedMotion, "}}\n")
 
-	raw := rules.String()
-	if raw == "" {
+	if len(rules) == 0 {
 		return "", ""
 	}
-	sum := sha256.Sum256([]byte(raw))
-	cls := fmt.Sprintf("gx-%x", sum[:4])
+	sum := sha256.Sum256(rules)
+	var clsBuf [11]byte
+	copy(clsBuf[:], "gx-")
+	hex.Encode(clsBuf[3:], sum[:4])
+	cls := string(clsBuf[:])
 	// Replace only generated selector slots; declarations can contain the same text.
 	var css strings.Builder
-	css.Grow(len(raw) + len(classOffsets)*(len(cls)-len(ph)))
+	css.Grow(len(rules) + len(classOffsets)*(len(cls)-len(ph)))
 	start := 0
 	for _, offset := range classOffsets {
-		css.WriteString(raw[start:offset])
+		css.Write(rules[start:offset])
 		css.WriteString(cls)
 		start = offset + len(ph)
 	}
-	css.WriteString(raw[start:])
+	css.Write(rules[start:])
 	return cls, css.String()
 }
 
@@ -220,15 +204,21 @@ func (s Style) CompileAtRules() (keys []string, rules []string) {
 	return keys, rules
 }
 
-func formatContainerQuery(key string) string {
+// appendContainerQuery appends the @container query for a Container map key.
+func appendContainerQuery(dst []byte, key string) []byte {
 	k := strings.TrimSpace(key)
 	if strings.Contains(k, "(") {
-		return k
+		return append(dst, k...)
 	}
 	if name, cond, ok := strings.Cut(k, " "); ok {
-		return strings.TrimSpace(name) + " (min-width: " + strings.TrimSpace(cond) + ")"
+		dst = append(dst, strings.TrimSpace(name)...)
+		dst = append(dst, " (min-width: "...)
+		dst = append(dst, strings.TrimSpace(cond)...)
+		return append(dst, ')')
 	}
-	return "(min-width: " + k + ")"
+	dst = append(dst, "(min-width: "...)
+	dst = append(dst, k...)
+	return append(dst, ')')
 }
 
 func isSafeCSSPropName(name string) bool {
@@ -302,8 +292,8 @@ func isSafeCSSValue(val string) bool {
 	return true
 }
 
-func isSafeContainerQuery(q string) bool {
-	if q == "" {
+func isSafeContainerQuery[T string | []byte](q T) bool {
+	if len(q) == 0 {
 		return false
 	}
 	for i := 0; i < len(q); i++ {

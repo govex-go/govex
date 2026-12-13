@@ -2,7 +2,6 @@ package styles
 
 import (
 	"sort"
-	"strings"
 )
 
 // Style provides a Flutter-inspired typed styling struct in pure Go.
@@ -99,15 +98,21 @@ func (s Style) String() string {
 
 // CSS builds the inline CSS declaration string (e.g. "background:#fff;padding:16px;").
 func (s Style) CSS() string {
-	var b strings.Builder
+	// Typical declarations fit in the stack scratch buffer, leaving one allocation for the result.
+	var scratch [256]byte
+	return string(s.appendCSS(scratch[:0]))
+}
+
+// appendCSS appends the declarations returned by CSS to dst and returns the extended slice.
+func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp := func(k, v string) {
 		if v == "" || !isSafeCSSPropName(k) || !isSafeCSSValue(v) {
 			return
 		}
-		b.WriteString(k)
-		b.WriteByte(':')
-		b.WriteString(v)
-		b.WriteByte(';')
+		dst = append(dst, k...)
+		dst = append(dst, ':')
+		dst = append(dst, v...)
+		dst = append(dst, ';')
 	}
 
 	writeProp("display", s.Display)
@@ -181,7 +186,7 @@ func (s Style) CSS() string {
 			writeProp(k, s.Extra[k])
 		}
 	}
-	return b.String()
+	return dst
 }
 
 // HasRules reports whether the style defines responsive breakpoints, pseudo-states,
