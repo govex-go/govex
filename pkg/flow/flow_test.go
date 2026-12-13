@@ -569,6 +569,42 @@ func TestSharedActionFlowWithEqualSkipsFanOut(t *testing.T) {
 	}
 }
 
+func TestFlowSubscribe(t *testing.T) {
+	counter := Define("counter", 0)
+	ctx := goxrt.NewContext()
+	handle := counter.Use(ctx)
+
+	var calls, gotPrev, gotNext, gotCurrent int
+	unsubscribe := counter.Subscribe(ctx, func(prev, next int) {
+		calls++
+		gotPrev, gotNext = prev, next
+		gotCurrent = handle.Ctrl.Get()
+	})
+
+	if calls != 0 {
+		t.Fatalf("expected no callback on subscribe, got %d calls", calls)
+	}
+
+	handle.Ctrl.Set(1)
+
+	if calls != 1 {
+		t.Fatalf("expected one callback after Set, got %d", calls)
+	}
+	if gotPrev != 0 || gotNext != 1 {
+		t.Fatalf("expected transition 0 -> 1, got %d -> %d", gotPrev, gotNext)
+	}
+	if gotCurrent != 1 {
+		t.Fatalf("expected callback to read committed value 1, got %d", gotCurrent)
+	}
+
+	unsubscribe()
+	handle.Ctrl.Set(2)
+
+	if calls != 1 {
+		t.Fatalf("expected no callback after unsubscribe, got %d total calls", calls)
+	}
+}
+
 func benchmarkSharedSet(b *testing.B, store *Flow[int]) {
 	h := store.Use(goxrt.NewContext())
 	for i := 0; i < 8; i++ {

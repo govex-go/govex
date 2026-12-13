@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"reflect"
 	"sync"
 
@@ -124,6 +125,11 @@ type cell[S any] struct {
 	history *history[S]
 }
 
+type effectSubscription[S any] struct {
+	ctx *goxrt.Context
+	fn  func(prev, next S)
+}
+
 // Flow represents a decentralized, session-isolated (or opt-in shared) reactive state container.
 type Flow[S any] struct {
 	name       string
@@ -134,6 +140,9 @@ type Flow[S any] struct {
 
 	mu   sync.RWMutex
 	subs map[*goxrt.Context]struct{}
+
+	callbacks      map[uint64]effectSubscription[S]
+	nextCallbackID uint64
 }
 
 // Define declares a session-isolated flow backed by each session's Context vault.
@@ -295,25 +304,46 @@ func (f *Flow[S]) mutateFor(ctx *goxrt.Context, fn func(*S)) {
 }
 
 func (f *Flow[S]) write(ctx *goxrt.Context, next func(S) S) {
-	if f.cellFor(ctx).write(next, f.equal) {
-		f.notify(ctx)
+
+	prev, nex, written := f.cellFor(ctx).write(next, f.equal)
+	if !written {
+		return
 	}
+
+	var callbacks []func(S, S)
+	f.mu.RLock()
+
+	for _, sub := range f.callbacks {
+		if f.IsShared() || sub.ctx == ctx {
+			callbacks = append(callbacks, sub.fn)
+		}
+	}
+
+	f.mu.RUnlock()
+
+	for _, callback := range callbacks {
+		callback(cloneValue(prev), cloneValue(nex))
+	}
+
+	f.notify(ctx)
 }
 
 // write stores next(current) and reports whether it did; it stores nothing
 // when equal reports the new value equal to the current one.
-func (c *cell[S]) write(next func(S) S, equal func(prev, next S) bool) bool {
+func (c *cell[S]) write(next func(S) S, equal func(prev, next S) bool) (prev S, current S, written bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	value := next(c.val)
 	if equal != nil && equal(c.val, value) {
-		return false
+		return prev, current, false
 	}
 	if c.history != nil {
 		c.history.record(c.val)
 	}
+	prev = cloneValue(c.val)
+	current = cloneValue(value)
 	c.val = value
-	return true
+	return prev, current, true
 }
 
 func (f *Flow[S]) stepFor(ctx *goxrt.Context, redo bool) bool {
@@ -439,6 +469,44 @@ func (af *ActionFlow[S, A]) Use(ctx *goxrt.Context) *ActionHandle[S, A] {
 		h.Actions = af.build(h.Ctrl)
 	}
 	return h
+}
+
+func (af *ActionFlow[S, A]) Subscribe(ctx *goxrt.Context, fn func(prev, next S)) func() {
+	return af.core.Subscribe(ctx, fn)
+}
+
+// use Subscribe to will make persistence, telemetry, and side effects seamless when a flow's state changes.
+func (f *Flow[S]) Subscribe(ctx *goxrt.Context, fn func(prev, next S)) func() {
+	f.mu.Lock()
+	if f.callbacks == nil {
+		f.callbacks = make(map[uint64]effectSubscription[S])
+	}
+
+	f.nextCallbackID++
+	id := f.nextCallbackID
+
+	f.callbacks[id] = effectSubscription[S]{ctx: ctx, fn: fn}
+
+	f.mu.Unlock()
+
+	remove := func() { f.remove(id) }
+
+	if ctx == nil || ctx.ReqCtx == nil {
+		return remove
+	}
+
+	stop := context.AfterFunc(ctx.ReqCtx, remove)
+
+	return func() {
+		stop()
+		remove()
+	}
+}
+
+func (f *Flow[S]) remove(id uint64) {
+	f.mu.Lock()
+	delete(f.callbacks, id)
+	f.mu.Unlock()
 }
 
 // DerivedFlow is a read-only computed flow derived from one, two, or three upstream Readable flows.
