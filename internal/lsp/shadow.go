@@ -432,6 +432,23 @@ func findMatchingParenIdx(s string, openIdx int) int {
 	return len(s) - 1
 }
 
+// skipStringLiteral returns the index just past the Go string, raw string, or rune
+// literal that starts at s[i]. If the literal is unterminated, it returns i+1 so the
+// quote is treated as an ordinary character and brace counting continues as before.
+func skipStringLiteral(s string, i int) int {
+	q := s[i]
+	for j := i + 1; j < len(s); j++ {
+		if s[j] == '\\' && q != '`' {
+			j++
+			continue
+		}
+		if s[j] == q {
+			return j + 1
+		}
+	}
+	return i + 1
+}
+
 // extractGoExprStatements pulls Go expressions inside `{...}` on an HTML line
 // (skipping `@js(...)`, arrow functions `=>`, and ternary `? :`), padding with spaces
 // so each expression begins at its exact original column index for `gopls` hover & go-to-def.
@@ -445,6 +462,10 @@ func extractGoExprStatements(line string) string {
 		start := i + 1
 		j := start
 		for j < len(line) && depth > 0 {
+			if line[j] == '"' || line[j] == '\'' || line[j] == '`' {
+				j = skipStringLiteral(line, j)
+				continue
+			}
 			if line[j] == '{' {
 				depth++
 			} else if line[j] == '}' {
