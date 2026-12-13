@@ -243,19 +243,28 @@ func (t *Tree) insert(pattern string, rec routeRecord) error {
 }
 
 // Match resolves rawPath against the radix tree with precedence: static > {param} > {path...}.
+// Params is nil when the matched route captures no parameters.
 func (t *Tree) Match(rawPath string) MatchResult {
 	clean, _, _ := strings.Cut(rawPath, "?")
 	clean, _, _ = strings.Cut(clean, "#")
 	norm := normalizePath(clean)
-	segs := splitSegments(norm)
-	params := make(Params)
 
-	matched := matchNode(t.root, segs, 0, params)
+	// Captured parameters are collected on the stack and only copied into a
+	// Params map once a route with parameters has matched.
+	var captured [4]paramCapture
+	matched, caps := matchNode(t.root, strings.TrimPrefix(norm, "/"), captured[:0])
 	if matched == nil || !matched.hasRoute {
 		return MatchResult{
 			Matched: false,
 			Page:    t.notFoundPage,
 			Layouts: t.notFoundLayouts,
+		}
+	}
+	var params Params
+	if len(caps) > 0 {
+		params = make(Params, len(caps))
+		for _, c := range caps {
+			params[c.name] = c.value
 		}
 	}
 	return MatchResult{
@@ -269,43 +278,48 @@ func (t *Tree) Match(rawPath string) MatchResult {
 	}
 }
 
-func matchNode(cur *node, segs []string, idx int, params Params) *node {
+type paramCapture struct {
+	name, value string
+}
+
+// matchNode matches rest, the remaining normalized path without a leading slash
+// (segments separated by single slashes, "" once every segment is consumed).
+func matchNode(cur *node, rest string, caps []paramCapture) (*node, []paramCapture) {
 	if cur == nil {
-		return nil
+		return nil, caps
 	}
-	if idx == len(segs) {
+	if rest == "" {
 		if cur.hasRoute {
-			return cur
+			return cur, caps
 		}
 		// Match empty catch-all (e.g. "/docs" matching "/docs/{path...}")
 		if cur.catchAllChild != nil && cur.catchAllChild.hasRoute {
-			params[cur.catchAllName] = ""
-			return cur.catchAllChild
+			return cur.catchAllChild, append(caps, paramCapture{cur.catchAllName, ""})
 		}
-		return nil
+		return nil, caps
 	}
 
-	seg := segs[idx]
+	seg, next := rest, ""
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		seg, next = rest[:i], rest[i+1:]
+	}
 	// 1. Static match
-	if next, ok := cur.staticChildren[seg]; ok {
-		if found := matchNode(next, segs, idx+1, params); found != nil {
-			return found
+	if child, ok := cur.staticChildren[seg]; ok {
+		if found, c := matchNode(child, next, caps); found != nil {
+			return found, c
 		}
 	}
 	// 2. Single-segment parameter match
 	if cur.paramChild != nil {
-		params[cur.paramName] = seg
-		if found := matchNode(cur.paramChild, segs, idx+1, params); found != nil {
-			return found
+		if found, c := matchNode(cur.paramChild, next, append(caps, paramCapture{cur.paramName, seg})); found != nil {
+			return found, c
 		}
-		delete(params, cur.paramName)
 	}
 	// 3. Catch-all wildcard match
 	if cur.catchAllChild != nil && cur.catchAllChild.hasRoute {
-		params[cur.catchAllName] = strings.Join(segs[idx:], "/")
-		return cur.catchAllChild
+		return cur.catchAllChild, append(caps, paramCapture{cur.catchAllName, rest})
 	}
-	return nil
+	return nil, caps
 }
 
 // RootComponent returns a live goxrt.Component rendering the matched route, layouts, guards, and redirects.
