@@ -38,6 +38,11 @@ type App struct {
 	mux             *http.ServeMux
 	middlewares     []func(http.Handler) http.Handler
 	handler         http.Handler
+	// staticCache maps a static file key to its *staticAsset (content-hash
+	// ETag and gzip body). It holds at most one entry per static file that is
+	// read up front (see serveStaticFile); an entry is replaced when the file's
+	// size or modification time changes and dropped when building it fails.
+	staticCache sync.Map
 
 	shuttingDown atomic.Bool
 	shutdownMu   sync.Mutex

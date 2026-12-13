@@ -322,6 +322,7 @@ Set `static = "./public"` inside `app { ... }` to expose static assets such as `
 
 - During `govex dev`, files in the `static` directory are served directly with live updates.
 - During `govex build`, the generated standalone Go binary embeds the `static` directory with `//go:embed`, preserving zero-dependency single-binary deployment.
+- Static responses carry `Cache-Control: no-cache` and an `ETag` that answers `If-None-Match` with `304 Not Modified`. `.css`, `.js`, `.svg`, `.json` and `.txt` files up to 8 MiB get a content-hash `ETag` and are gzip-compressed when the client sends `Accept-Encoding: gzip` (never for `Range` requests). Other files get a weak `ETag` from their size and modification time and are not read up front; embedded files, which have no modification time, get a content-hash `ETag` up to 8 MiB and no `ETag` above that.
 
 ---
 

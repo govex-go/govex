@@ -12,10 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -2165,7 +2169,7 @@ func TestSSRGzipAndUnaffectedRoutes(t *testing.T) {
 		t.Fatalf("gunzipped SSR differs from plain SSR:\n%s\n---\n%s", got, plainRec.Body.String())
 	}
 
-	// Static files keep their existing (uncompressed) serving path.
+	// Tiny static files that gzip would not shrink are served uncompressed.
 	staticReq := httptest.NewRequest(http.MethodGet, "/robots.txt", nil)
 	staticReq.Header.Set("Accept-Encoding", "gzip")
 	staticRec := httptest.NewRecorder()
@@ -2430,4 +2434,370 @@ func (c *ackOrderComp) Render(w io.Writer) error {
 	})
 	_, err := fmt.Fprintf(w, `<button data-gox-on-click=%q>done:%t</button>`, id, c.done)
 	return err
+}
+
+func TestStaticETagCacheControlAndGzip(t *testing.T) {
+	css := []byte(strings.Repeat(".card { color: #333; padding: 4px 8px; }\n", 64))
+	png := bytes.Repeat([]byte{0x89, 'P', 'N', 'G', 0, 0, 0, 0}, 256)
+
+	newApp := func() *App {
+		return New("Test", func(ctx *goxrt.Context) goxrt.Component {
+			return &counterTestComp{ctx: ctx}
+		})
+	}
+	writeDir := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "css"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "css", "site.css"), css, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "logo.png"), png, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, app *App)
+	}{
+		{"StaticFS", func(t *testing.T, app *App) {
+			app.StaticFS = fstest.MapFS{
+				"css/site.css": &fstest.MapFile{Data: css},
+				"logo.png":     &fstest.MapFile{Data: png},
+			}
+		}},
+		{"StaticDir", func(t *testing.T, app *App) {
+			app.StaticDir = writeDir(t)
+		}},
+		{"StaticDirDevMode", func(t *testing.T, app *App) {
+			app.StaticDir = writeDir(t)
+			app.DevMode = true
+		}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newApp()
+			tc.setup(t, app)
+			get := func(method, p string, hdr map[string]string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(method, p, nil)
+				for k, v := range hdr {
+					req.Header.Set(k, v)
+				}
+				rec := httptest.NewRecorder()
+				app.ServeHTTP(rec, req)
+				return rec
+			}
+
+			plain := get(http.MethodGet, "/css/site.css", nil)
+			etag := plain.Header().Get("ETag")
+			if plain.Code != http.StatusOK || !bytes.Equal(plain.Body.Bytes(), css) {
+				t.Fatalf("plain css: status=%d len=%d", plain.Code, plain.Body.Len())
+			}
+			if len(etag) < 3 || !strings.HasPrefix(etag, `"`) || !strings.HasSuffix(etag, `"`) {
+				t.Fatalf("expected a quoted strong ETag, got %q", etag)
+			}
+			if ce := plain.Header().Get("Content-Encoding"); ce != "" {
+				t.Fatalf("unexpected Content-Encoding %q without Accept-Encoding", ce)
+			}
+			if !strings.HasPrefix(plain.Header().Get("Content-Type"), "text/css") {
+				t.Fatalf("Content-Type = %q, want text/css", plain.Header().Get("Content-Type"))
+			}
+			if cc := plain.Header().Get("Cache-Control"); cc != "no-cache" {
+				t.Fatalf("Cache-Control = %q, want no-cache", cc)
+			}
+			if !varyHasAcceptEncoding(plain.Header()) {
+				t.Fatalf("expected Vary: Accept-Encoding, got %q", plain.Header().Values("Vary"))
+			}
+			if again := get(http.MethodGet, "/css/site.css", nil).Header().Get("ETag"); again != etag {
+				t.Fatalf("ETag not stable: %q vs %q", etag, again)
+			}
+			if rec := get(http.MethodGet, "/css/site.css", map[string]string{"If-None-Match": etag}); rec.Code != http.StatusNotModified || rec.Body.Len() != 0 {
+				t.Fatalf("If-None-Match: status=%d len=%d, want 304 with empty body", rec.Code, rec.Body.Len())
+			}
+			if rec := get(http.MethodGet, "/css/site.css", map[string]string{"If-None-Match": `"other"`}); rec.Code != http.StatusOK {
+				t.Fatalf("If-None-Match other: status=%d, want 200", rec.Code)
+			}
+
+			gz := get(http.MethodGet, "/css/site.css", map[string]string{"Accept-Encoding": "gzip"})
+			gzTag := gz.Header().Get("ETag")
+			if gz.Code != http.StatusOK || gz.Header().Get("Content-Encoding") != "gzip" {
+				t.Fatalf("gzip css: status=%d Content-Encoding=%q", gz.Code, gz.Header().Get("Content-Encoding"))
+			}
+			if gz.Body.Len() >= len(css) || !bytes.Equal(gunzipTestBody(t, gz.Body.Bytes()), css) {
+				t.Fatalf("gzip css body: len=%d (identity %d) or content mismatch", gz.Body.Len(), len(css))
+			}
+			if !strings.HasPrefix(gz.Header().Get("Content-Type"), "text/css") || !varyHasAcceptEncoding(gz.Header()) {
+				t.Fatalf("gzip css headers: %v", gz.Header())
+			}
+			if gzTag == "" || gzTag == etag {
+				t.Fatalf("gzip ETag %q must differ from identity ETag %q", gzTag, etag)
+			}
+			if rec := get(http.MethodGet, "/css/site.css", map[string]string{"Accept-Encoding": "gzip", "If-None-Match": gzTag}); rec.Code != http.StatusNotModified || rec.Body.Len() != 0 {
+				t.Fatalf("gzip If-None-Match: status=%d len=%d, want 304", rec.Code, rec.Body.Len())
+			}
+			head := get(http.MethodHead, "/css/site.css", map[string]string{"Accept-Encoding": "gzip"})
+			if head.Code != http.StatusOK || head.Body.Len() != 0 || head.Header().Get("ETag") != gzTag {
+				t.Fatalf("HEAD css: status=%d len=%d etag=%q", head.Code, head.Body.Len(), head.Header().Get("ETag"))
+			}
+
+			// Range requests are never gzipped and still return the requested identity bytes.
+			rng := get(http.MethodGet, "/css/site.css", map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=0-9"})
+			if rng.Code != http.StatusPartialContent || rng.Header().Get("Content-Encoding") != "" || !bytes.Equal(rng.Body.Bytes(), css[:10]) {
+				t.Fatalf("Range css: status=%d ce=%q body=%q", rng.Code, rng.Header().Get("Content-Encoding"), rng.Body.String())
+			}
+
+			// Binary assets get an ETag but are never gzipped.
+			bin := get(http.MethodGet, "/logo.png", map[string]string{"Accept-Encoding": "gzip"})
+			binTag := bin.Header().Get("ETag")
+			if bin.Code != http.StatusOK || bin.Header().Get("Content-Encoding") != "" || !bytes.Equal(bin.Body.Bytes(), png) {
+				t.Fatalf("png: status=%d ce=%q len=%d", bin.Code, bin.Header().Get("Content-Encoding"), bin.Body.Len())
+			}
+			if binTag == "" || binTag == etag || bin.Header().Get("Cache-Control") != "no-cache" {
+				t.Fatalf("png headers: etag=%q cache-control=%q", binTag, bin.Header().Get("Cache-Control"))
+			}
+			if rec := get(http.MethodGet, "/logo.png", map[string]string{"If-None-Match": binTag}); rec.Code != http.StatusNotModified {
+				t.Fatalf("png If-None-Match: status=%d, want 304", rec.Code)
+			}
+
+			if app.StaticDir != "" {
+				if plain.Header().Get("Last-Modified") == "" {
+					t.Fatalf("expected Last-Modified for disk-served file")
+				}
+				// Rewriting a file on disk changes its ETag and gzip body.
+				updated := append(append([]byte{}, css...), "body { margin: 0; }\n"...)
+				full := filepath.Join(app.StaticDir, "css", "site.css")
+				if err := os.WriteFile(full, updated, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				later := time.Now().Add(time.Hour)
+				if err := os.Chtimes(full, later, later); err != nil {
+					t.Fatal(err)
+				}
+				rec := get(http.MethodGet, "/css/site.css", map[string]string{"Accept-Encoding": "gzip", "If-None-Match": gzTag})
+				if rec.Code != http.StatusOK || rec.Header().Get("ETag") == gzTag || !bytes.Equal(gunzipTestBody(t, rec.Body.Bytes()), updated) {
+					t.Fatalf("updated css: status=%d etag=%q (old %q)", rec.Code, rec.Header().Get("ETag"), gzTag)
+				}
+			}
+		})
+	}
+
+	// A Cache-Control chosen by middleware is left alone.
+	app := newApp()
+	app.StaticFS = fstest.MapFS{"css/site.css": &fstest.MapFile{Data: css}}
+	app.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "public, max-age=60")
+			next.ServeHTTP(w, r)
+		})
+	})
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/css/site.css", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "public, max-age=60" || rec.Header().Get("ETag") == "" {
+		t.Fatalf("middleware Cache-Control: status=%d cc=%q etag=%q", rec.Code, rec.Header().Get("Cache-Control"), rec.Header().Get("ETag"))
+	}
+}
+
+// countingFS wraps an fs.FS and counts opens and bytes read through it.
+type countingFS struct {
+	fsys  fs.FS
+	opens atomic.Int64
+	read  atomic.Int64
+}
+
+func (c *countingFS) Open(name string) (fs.File, error) {
+	f, err := c.fsys.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	c.opens.Add(1)
+	return &countingFile{File: f, c: c}, nil
+}
+
+func (c *countingFS) Stat(name string) (fs.FileInfo, error) { return fs.Stat(c.fsys, name) }
+
+type countingFile struct {
+	fs.File
+	c *countingFS
+}
+
+func (f *countingFile) Read(p []byte) (int, error) {
+	n, err := f.File.Read(p)
+	f.c.read.Add(int64(n))
+	return n, err
+}
+
+func (f *countingFile) Seek(offset int64, whence int) (int64, error) {
+	return f.File.(io.Seeker).Seek(offset, whence)
+}
+
+func TestStaticLargeFilesNotReadUpFront(t *testing.T) {
+	mtime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	big := bytes.Repeat([]byte{0, 1, 2, 3, 4, 5, 6, 7}, (maxStaticHashSize+4096)/8)
+	cfs := &countingFS{fsys: fstest.MapFS{
+		"video.bin":     &fstest.MapFile{Data: big, ModTime: mtime},
+		"bundle.js":     &fstest.MapFile{Data: big, ModTime: mtime},
+		"embedded.bin":  &fstest.MapFile{Data: big},
+		"small-mod.png": &fstest.MapFile{Data: big[:1024], ModTime: mtime},
+	}}
+	app := New("Test", func(ctx *goxrt.Context) goxrt.Component {
+		return &counterTestComp{ctx: ctx}
+	})
+	app.StaticFS = cfs
+	get := func(p string, hdr map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, req)
+		return rec
+	}
+	const limit = 64 << 10 // far below the file sizes
+
+	for _, p := range []string{"/video.bin", "/bundle.js", "/embedded.bin"} {
+		cfs.read.Store(0)
+		rec := get(p, map[string]string{"Range": "bytes=0-9", "Accept-Encoding": "gzip"})
+		if rec.Code != http.StatusPartialContent || !bytes.Equal(rec.Body.Bytes(), big[:10]) || rec.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("%s Range: status=%d ce=%q body=%v", p, rec.Code, rec.Header().Get("Content-Encoding"), rec.Body.Bytes())
+		}
+		if n := cfs.read.Load(); n > limit {
+			t.Fatalf("%s: first Range request read %d bytes, want <= %d", p, n, limit)
+		}
+		if rec.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s: Cache-Control = %q", p, rec.Header().Get("Cache-Control"))
+		}
+		etag := rec.Header().Get("ETag")
+		if p == "/embedded.bin" {
+			// No modification time and too large to hash: served as before, without an ETag.
+			if etag != "" {
+				t.Fatalf("%s: unexpected ETag %q", p, etag)
+			}
+			continue
+		}
+		if !strings.HasPrefix(etag, `W/"`) {
+			t.Fatalf("%s: ETag = %q, want weak size/mtime ETag", p, etag)
+		}
+		cfs.read.Store(0)
+		if rec := get(p, map[string]string{"If-None-Match": etag}); rec.Code != http.StatusNotModified || rec.Body.Len() != 0 {
+			t.Fatalf("%s If-None-Match: status=%d len=%d, want 304", p, rec.Code, rec.Body.Len())
+		}
+		if n := cfs.read.Load(); n > limit {
+			t.Fatalf("%s: revalidation read %d bytes", p, n)
+		}
+	}
+
+	// Small binaries with a modification time are not read up front either.
+	cfs.read.Store(0)
+	rec := get("/small-mod.png", map[string]string{"Range": "bytes=0-9"})
+	if rec.Code != http.StatusPartialContent || !strings.HasPrefix(rec.Header().Get("ETag"), `W/"`) || cfs.read.Load() > 1024 {
+		t.Fatalf("small png: status=%d etag=%q read=%d", rec.Code, rec.Header().Get("ETag"), cfs.read.Load())
+	}
+	if cnt := countCacheEntries(app); cnt != 0 {
+		t.Fatalf("expected no cached assets for files not read up front, got %d", cnt)
+	}
+}
+
+func countCacheEntries(app *App) int {
+	n := 0
+	app.staticCache.Range(func(any, any) bool { n++; return true })
+	return n
+}
+
+func TestStaticConcurrentFirstRequestsBuildOnce(t *testing.T) {
+	css := []byte(strings.Repeat(".card { color: #333; padding: 4px 8px; }\n", 16384))
+	cfs := &countingFS{fsys: fstest.MapFS{"site.css": &fstest.MapFile{Data: css}}}
+	app := New("Test", func(ctx *goxrt.Context) goxrt.Component {
+		return &counterTestComp{ctx: ctx}
+	})
+	app.StaticFS = cfs
+
+	const n = 16
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	tags := make([]string, n)
+	codes := make([]string, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			req := httptest.NewRequest(http.MethodGet, "/site.css", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			rec := httptest.NewRecorder()
+			app.ServeHTTP(rec, req)
+			tags[i] = rec.Header().Get("ETag")
+			codes[i] = fmt.Sprintf("%d/%s", rec.Code, rec.Header().Get("Content-Encoding"))
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	for i := range tags {
+		if codes[i] != "200/gzip" || tags[i] != tags[0] || tags[0] == "" {
+			t.Fatalf("request %d: %s etag=%q (first %q)", i, codes[i], tags[i], tags[0])
+		}
+	}
+	// The gzip responses are served from memory, so the only open is the shared build.
+	if got := cfs.opens.Load(); got != 1 {
+		t.Fatalf("file opened %d times for %d concurrent first requests, want 1", got, n)
+	}
+	if got := cfs.read.Load(); got != int64(len(css)) {
+		t.Fatalf("read %d bytes, want %d (one build)", got, len(css))
+	}
+}
+
+func TestStaticMiddlewareETagAndContentTypeKept(t *testing.T) {
+	css := []byte(strings.Repeat(".card { color: #333; padding: 4px 8px; }\n", 64))
+	newApp := func(set map[string]string) *App {
+		app := New("Test", func(ctx *goxrt.Context) goxrt.Component {
+			return &counterTestComp{ctx: ctx}
+		})
+		app.StaticFS = fstest.MapFS{"site.css": &fstest.MapFile{Data: css}}
+		app.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for k, v := range set {
+					w.Header().Set(k, v)
+				}
+				next.ServeHTTP(w, r)
+			})
+		})
+		return app
+	}
+	get := func(app *App, hdr map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/site.css", nil)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// A middleware ETag is kept, describes the identity body and still revalidates.
+	t.Run("ETag", func(t *testing.T) {
+		app := newApp(map[string]string{"ETag": `"mw-1"`})
+		rec := get(app, map[string]string{"Accept-Encoding": "gzip"})
+		if rec.Code != http.StatusOK || rec.Header().Get("ETag") != `"mw-1"` || rec.Header().Get("Content-Encoding") != "" || !bytes.Equal(rec.Body.Bytes(), css) {
+			t.Fatalf("middleware ETag: status=%d etag=%q ce=%q", rec.Code, rec.Header().Get("ETag"), rec.Header().Get("Content-Encoding"))
+		}
+		if rec := get(app, map[string]string{"If-None-Match": `"mw-1"`}); rec.Code != http.StatusNotModified {
+			t.Fatalf("middleware ETag If-None-Match: status=%d, want 304", rec.Code)
+		}
+	})
+
+	// A middleware Content-Type is kept on the gzip path.
+	t.Run("ContentType", func(t *testing.T) {
+		app := newApp(map[string]string{"Content-Type": "text/css"})
+		rec := get(app, map[string]string{"Accept-Encoding": "gzip"})
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" || rec.Header().Get("Content-Type") != "text/css" {
+			t.Fatalf("middleware Content-Type: status=%d ce=%q ctype=%q", rec.Code, rec.Header().Get("Content-Encoding"), rec.Header().Get("Content-Type"))
+		}
+		if !bytes.Equal(gunzipTestBody(t, rec.Body.Bytes()), css) {
+			t.Fatalf("middleware Content-Type: gzip body mismatch")
+		}
+	})
 }
