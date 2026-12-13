@@ -6,40 +6,46 @@ import (
 )
 
 export component Dashboard(nav *router.Nav) {
-    nav.SetTitle("Admin Dashboard")
+    nav.SetTitle("Admin")
 
     return (
-        <div style={theme.Card}>
-            <h1 style={theme.Title}>Admin Dashboard</h1>
-            <p>Served from modular sub-router <code>core/admin/router.gox</code> (<code>mod __route__</code>), wrapped in <code>AdminShell</code> and protected by <code>auth.RequireAdmin</code>.</p>
-            <router.Link to="/admin/users" style={theme.Btn}>Manage users</router.Link>
-        </div>
+        <section style={theme.Page}>
+            <h1 style={theme.Title}>Admin</h1>
+            <p style={theme.Lead}>
+                This area has its own routes in <code>core/admin/router.gox</code>, its own layout, and a guard that runs before any page in it. Lock it to see the guard work.
+            </p>
+            <div style={theme.Actions}>
+                <router.Link to="/admin/users" style={theme.Btn}>See the users</router.Link>
+            </div>
+        </section>
     )
 }
 
 export component UserList(nav *router.Nav) {
-    nav.SetTitle("Admin Users")
+    nav.SetTitle("Users")
 
     return (
-        <div style={theme.Card}>
+        <section style={theme.Page}>
             <h1 style={theme.Title}>Users</h1>
-            <div style={theme.ListCol}>
-                <router.Link to="/admin/users/1" style={theme.RowItem}>User #1 (int param)</router.Link>
-                <router.Link to="/admin/users/42" style={theme.RowItem}>User #42 (int param)</router.Link>
-                <router.Link to="/admin/users/not-a-number" style={theme.RowItem}>Invalid ID (triggers 404)</router.Link>
-            </div>
-        </div>
+            <nav style={theme.List} aria-label="Users">
+                <router.Link to="/admin/users/1" style={theme.Row}>User 1</router.Link>
+                <router.Link to="/admin/users/42" style={theme.Row}>User 42</router.Link>
+                <router.Link to="/admin/users/not-a-number" style={theme.Row}>A user ID that is not a number</router.Link>
+            </nav>
+        </section>
     )
 }
 
 export component UserDetail(nav *router.Nav, id int) {
-    nav.SetTitle("Admin User")
+    nav.SetTitle("User")
 
     return (
-        <div style={theme.Card}>
-            <h1 style={theme.Title}>User #{id}</h1>
-            <p>Typed <code>id int</code> parameter parsed automatically by Vex.</p>
-            <router.Link to="/admin/users" style={theme.GhostBtn}>Back to users</router.Link>
-        </div>
+        <section style={theme.Page}>
+            <h1 style={theme.Title}>User {id}</h1>
+            <p style={theme.Lead}>This page asks for <code>id int</code>. An address with anything else is a 404 before the page runs.</p>
+            <div style={theme.Actions}>
+                <router.Link to="/admin/users" style={theme.QuietBtn}>All users</router.Link>
+            </div>
+        </section>
     )
 }

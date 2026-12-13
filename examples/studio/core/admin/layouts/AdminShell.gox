@@ -15,14 +15,11 @@ export component AdminShell(nav *router.Nav) {
     return (
         <div style={theme.AdminWrap}>
             <aside style={theme.AdminAside}>
-                <strong>Admin Panel</strong>
-                <router.Link to="/admin" style={theme.NavLink} activeStyle={theme.ActiveNavLink}>Dashboard</router.Link>
-                <router.Link to="/admin/users" style={theme.NavLink} activeStyle={theme.ActiveNavLink}>Users</router.Link>
-                <button type="button" style={theme.WarnBtn} onClick={lockAdmin}>Simulate Guard Block</button>
+                <router.Link to="/admin" exact style={theme.AsideLink} activeStyle={theme.ActiveAsideLink}>Overview</router.Link>
+                <router.Link to="/admin/users" style={theme.AsideLink} activeStyle={theme.ActiveAsideLink}>Users</router.Link>
+                <button type="button" style={theme.LockBtn} onClick={lockAdmin}>Lock this area</button>
             </aside>
-            <section>
-                <router.Outlet />
-            </section>
+            <router.Outlet />
         </div>
     )
 }

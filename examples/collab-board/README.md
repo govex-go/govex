@@ -1,7 +1,7 @@
 # GoVex Collaborative Board Example
 
 A real-time multi-session task board built with only the Go standard library and
-GoVex itself. Open the app in two browser tabs: adding, moving, deleting, undoing,
+GoVex itself. Open the app in two browser tabs: adding, editing, moving, deleting, undoing,
 and redoing cards fans out to every tab through the same shared flow.
 
 ## What it demonstrates
@@ -10,7 +10,7 @@ and redoing cards fans out to every tab through the same shared flow.
   (`Data / Ctrl / Actions`) with `flow` actions isolated from built-in controls.
 - **Bounded history**: `.WithHistory(40)` enables `Ctrl.Undo()`, `Ctrl.Redo()`,
   `Ctrl.CanUndo()`, and `Ctrl.CanRedo()` for the shared board.
-- **Live Undo / Redo buttons** in `core/App.gox`: availability is driven by
+- **Live Undo / Redo buttons** in `core/pages/Board.gox`: availability is driven by
   `Ctrl.CanUndo()` / `Ctrl.CanRedo()`, and a successful step refreshes every
   subscribed session just like any other write.
 - **`core/theme/styles.go`**: reusable `styles.Style` definitions, responsive

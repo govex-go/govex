@@ -1,0 +1,22 @@
+mod __app__
+
+from "pages" use { Board }
+
+app {
+    lang   = "en"
+    title  = "Huddle Board"
+    src    = "./core"
+    static = "./public"
+
+    head (
+        <link rel="icon" href="/favicon.svg" />
+        <link rel="stylesheet" href="/fonts.css" />
+        <meta name="description" content="A task board that several people edit at once, with undo." />
+        <meta name="theme-color" content="#ffd23f" />
+    )
+}
+
+routes {
+    "/" -> Board
+    _   -> Board
+}

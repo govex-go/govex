@@ -9,10 +9,12 @@ export component NotFound(nav *router.Nav) {
     nav.SetTitle("Page not found")
 
     return (
-        <section style={theme.CenterCard}>
-            <h1>404 - Page Not Found</h1>
-            <p>No route matched <code>{nav.Path()}</code>.</p>
-            <router.Link to="/" style={theme.GhostBtn}>Back home</router.Link>
+        <section style={theme.Page}>
+            <h1 style={theme.Title}>Nothing at this address</h1>
+            <p style={theme.Lead}>No route matches <code>{nav.Path()}</code>, so the page came back with status 404.</p>
+            <div style={theme.Actions}>
+                <router.Link to="/projects" style={theme.Btn}>See the projects</router.Link>
+            </div>
         </section>
     )
 }

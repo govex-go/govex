@@ -1,0 +1,73 @@
+mod pages
+
+from "ui" use { Column }
+
+import (
+    "strings"
+    "collabboard/core/store"
+    "collabboard/core/theme"
+)
+
+export component Board() {
+    state member = "Guest"
+    state draft = ""
+
+    flow board = store.Board
+
+    add := func() {
+        title := strings.TrimSpace(draft)
+        if title == "" {
+            return
+        }
+        author := strings.TrimSpace(member)
+        if author == "" {
+            author = "Guest"
+        }
+        board.Actions.Add(title, author)
+        draft = ""
+    }
+
+    return (
+        <div style={theme.Shell}>
+            <header style={theme.Header}>
+                <div style={theme.Top}>
+                    <div>
+                        <h1 style={theme.Title}>Huddle Board</h1>
+                        <p style={theme.Lead}>Open a second tab. Both show the same board.</p>
+                    </div>
+                    <div style={theme.Actions}>
+                        @go(if board.Ctrl.CanUndo() {
+                            <button type="button" style={theme.InkBtn} onClick={() => board.Ctrl.Undo()}>Undo</button>
+                        } else {
+                            <button type="button" style={theme.OffBtn} disabled>Undo</button>
+                        })
+                        @go(if board.Ctrl.CanRedo() {
+                            <button type="button" style={theme.InkBtn} onClick={() => board.Ctrl.Redo()}>Redo</button>
+                        } else {
+                            <button type="button" style={theme.OffBtn} disabled>Redo</button>
+                        })
+                    </div>
+                </div>
+            </header>
+            <main style={theme.Body}>
+                <form style={theme.Form} onSubmit={add}>
+                    <input style={theme.Input} bind={draft} placeholder="What needs doing?" aria-label="New card" autocomplete="off" />
+                    <input style={theme.NameInput} bind={member} placeholder="Your name" aria-label="Your name" />
+                    <button type="submit" style={theme.Btn}>Add card</button>
+                </form>
+                <div style={theme.Board}>
+                    <Column title="Backlog" status={store.StatusTodo} tasks={board.Data.Tasks} />
+                    <Column title="In progress" status={store.StatusDoing} tasks={board.Data.Tasks} />
+                    <Column title="Done" status={store.StatusDone} tasks={board.Data.Tasks} />
+                </div>
+                <footer style={theme.Foot}>
+                    <span style={theme.Event} role="status">{board.Data.LastEvent}</span>
+                    <span style={theme.Actions}>
+                        <button type="button" style={theme.TextBtn} onClick={() => board.Actions.ClearDone()}>Clear finished cards</button>
+                        <button type="button" style={theme.DangerBtn} onClick={() => board.Actions.Reset()}>Start over</button>
+                    </span>
+                </footer>
+            </main>
+        </div>
+    )
+}

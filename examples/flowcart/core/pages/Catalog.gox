@@ -1,13 +1,14 @@
 mod pages
 
 import (
+    "fmt"
     "govex/router"
     "flowcart/core/store"
     "flowcart/core/theme"
 )
 
 export component Catalog(nav *router.Nav) {
-    nav.SetTitle("Catalog")
+    nav.SetTitle("Shop")
 
     state query = ""
     state category = "All"
@@ -18,79 +19,67 @@ export component Catalog(nav *router.Nav) {
 
     derived items = store.FilterProducts(query, category, inStockOnly)
 
-    addStarterBundle := func() {
+    chip := func(on bool) any {
+        if on {
+            return theme.ActiveChip
+        }
+        return theme.Chip
+    }
+
+    addStarterSet := func() {
         cart.Ctrl.Batch(func() {
             cart.Actions.Add(store.Products[0])
             cart.Actions.Add(store.Products[1])
             cart.Actions.Add(store.Products[2])
         })
-        store.RecordActivity(activity.Ctrl, "Starter Bundle (3 items)")
+        store.RecordActivity(activity.Ctrl, "starter set")
     }
 
     return (
-        <section style={theme.Card}>
-            <div style={theme.Row}>
-                <div>
-                    <h1>Modular Catalog</h1>
-                    <p style={theme.Muted}>
-                        Type to filter live (<code>bind:live</code>) or add items across routes via <code>flow cart = store.Cart</code>.
-                    </p>
+        <section style={theme.Page}>
+            <div style={theme.TitleRow}>
+                <h1 style={theme.Title}>Desk things</h1>
+                <button type="button" style={theme.QuietBtn} onClick={addStarterSet}>Add the starter set</button>
+            </div>
+
+            <div style={theme.Tools}>
+                <input style={theme.Input} bind:live={query} placeholder="Search" aria-label="Search products" />
+                @go(for _, name := range store.Categories {
+                    <button type="button" style={chip(name == category)} aria-pressed={fmt.Sprint(name == category)} onClick={() => category = name}>{name}</button>
+                })
+                <button type="button" style={chip(inStockOnly)} aria-pressed={fmt.Sprint(inStockOnly)} onClick={() => inStockOnly = !inStockOnly}>In stock</button>
+            </div>
+
+            @go(if len(items) == 0 {
+                <div style={theme.Empty}>
+                    <span>Nothing matches. Try another word or category.</span>
                 </div>
-                <button type="button" style={theme.GhostBtn} onClick={addStarterBundle}>
-                    Batch Add Starter Bundle
-                </button>
-            </div>
-
-            <div style={theme.Toolbar}>
-                <input
-                    style={theme.Input}
-                    bind:live={query}
-                    placeholder="Search products..."
-                    aria-label="Search products"
-                />
-                <select style={theme.Input} value={category} onChange={(v) => category = v} aria-label="Filter by category">
-                    @go(
-                        for _, cat := range store.Categories {
-                            if category == cat {
-                                <option value={cat} selected>{cat}</option>
-                            } else {
-                                <option value={cat}>{cat}</option>
-                            }
-                        }
-                    )
-                </select>
-                <label>
-                    <input type="checkbox" bind:live={inStockOnly} /> In stock only
-                </label>
-                <span style={theme.Muted}>{len(items)} item(s)</span>
-            </div>
-
+            })
             <div style={theme.ProductGrid}>
-                @go(
-                    for _, prod := range items {
-                        p := prod
-                        <article style={theme.ItemCard}>
-                            <div style={theme.Row}>
-                                <strong>{p.Name}</strong>
-                                <span style={theme.Pill}>${p.Price}</span>
-                            </div>
-                            <p style={theme.Muted}>
-                                {p.Category} - {p.InStock ? "In stock" : "Backorder"}
-                            </p>
-                            <div style={theme.ActionsRow}>
-                                <button
-                                    type="button"
-                                    style={theme.Btn}
-                                    onClick={() => {
-                                        cart.Actions.Add(p)
-                                        store.RecordActivity(activity.Ctrl, p.Name)
-                                    }}>
-                                    Add to cart
-                                </button>
-                            </div>
-                        </article>
-                    }
-                )
+                @go(for _, p := range items {
+                    <article style={theme.Product}>
+                        <div style={theme.Tile(theme.Art, p.Ground)}>
+                            <img src={"/products/" + p.ID + ".svg"} alt="" style={theme.ArtImg} />
+                        </div>
+                        <div style={theme.Row}>
+                            <strong style={theme.Name}>{p.Name}</strong>
+                            <strong style={theme.Name}>${p.Price}</strong>
+                        </div>
+                        <div style={theme.Row}>
+                            <span style={theme.Muted}>{p.Category}{p.InStock ? "" : ", on backorder"}</span>
+                            <button
+                                type="button"
+                                style={theme.TextBtn}
+                                aria-label={"Add the " + p.Name + " to the cart"}
+                                onClick={() => {
+                                    cart.Actions.Add(p)
+                                    store.RecordActivity(activity.Ctrl, p.Name)
+                                }}>
+                                Add to cart
+                            </button>
+                        </div>
+                    </article>
+                })
             </div>
         </section>
     )

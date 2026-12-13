@@ -1,225 +1,113 @@
 package theme
 
-import goxstyles "github.com/newoxanamerym/GoVex/pkg/styles"
+import "github.com/newoxanamerym/GoVex/pkg/styles"
 
-// Official GoVex brand palette (cyan #00d4ff -> royal blue #0057ff + midnight navy #0b1120)
-// separated from .gox components so markup remains concise and readable.
+const (
+	sun    = "#ffd23f"
+	cobalt = "#0057ff"
+	navy   = "#0b1120"
+	white  = "#ffffff"
+
+	display = "'Red Hat Display', 'Segoe UI', system-ui, sans-serif"
+	text    = "'Red Hat Text', 'Segoe UI', system-ui, sans-serif"
+)
+
+// Colours that change with the theme are custom properties, set once on Shell.
+var light = map[string]string{"--bg": "#ffffff", "--ink": navy, "--body": "#2b3446", "--mute": "#51596b",
+	"--line": "#dde2ea", "--control": "#8a94a6", "--soft": "#f4f6fa", "--link": "#0047d1", "--bad": "#c42b0e"}
+
+var dark = map[string]string{"--bg": navy, "--ink": "#f1f5fb", "--body": "#cdd6e4", "--mute": "#a9b4c8",
+	"--line": "#253047", "--control": "#5d6c88", "--soft": "#131c30", "--link": "#8fb8ff", "--bad": "#ff8b72"}
+
+// plain removes the underline from links that look like buttons.
+var plain = map[string]string{"text-decoration": "none"}
+
+// Page frame.
 var (
-	Shell = goxstyles.Style{
-		MinHeight:  "100vh",
-		Margin:     "0",
-		Padding:    "16px 0 48px",
-		Bg:         "#f3f7fc",
-		Color:      "#0f172a",
-		FontFamily: "system-ui, -apple-system, sans-serif",
-		Extra: map[string]string{
-			"box-sizing":       "border-box",
-			"background-image": "radial-gradient(circle 260px at 10% 14%, rgba(0,212,255,.32) 0%, rgba(0,212,255,.16) 50%, transparent 74%), radial-gradient(circle 300px at 88% 78%, rgba(0,87,255,.22) 0%, rgba(0,87,255,.10) 50%, transparent 74%), radial-gradient(circle 180px at 84% 16%, rgba(56,189,248,.22) 0%, rgba(56,189,248,.09) 48%, transparent 72%)",
-		},
-		Dark: &goxstyles.Style{
-			Bg:    "#0b1120",
-			Color: "#ecf4ff",
-			Extra: map[string]string{
-				"box-sizing":       "border-box",
-				"background-image": "radial-gradient(circle 260px at 10% 14%, rgba(0,212,255,.26) 0%, rgba(0,212,255,.11) 50%, transparent 74%), radial-gradient(circle 300px at 88% 78%, rgba(0,87,255,.32) 0%, rgba(0,87,255,.14) 50%, transparent 74%), radial-gradient(circle 180px at 84% 16%, rgba(56,189,248,.18) 0%, rgba(56,189,248,.07) 48%, transparent 72%)",
-			},
-		},
-	}
+	Shell = styles.Style{Display: "flex", FlexDirection: "column", MinHeight: "100vh", Bg: "var(--bg)", Color: "var(--body)",
+		FontFamily: text, FontSize: "17px", LineHeight: "26px", Extra: light, Dark: &styles.Style{Extra: dark}}
+	Header = styles.Style{Bg: sun, Color: navy}
+	Bar    = styles.Style{Display: "flex", FlexWrap: "wrap", AlignItems: "center", JustifyContent: "space-between", Gap: "8px 24px",
+		BoxSizing: "border-box", Width: "100%", MaxWidth: "1200px", Margin: "0 auto", Padding: "16px 20px", Md: &styles.Style{Padding: "16px 48px"}}
+	Brand = styles.Style{Color: navy, FontFamily: display, FontSize: "24px", FontWeight: "900", LineHeight: "32px",
+		LetterSpacing: "-.02em", Extra: plain}
+	Nav     = styles.Style{Display: "flex", FlexWrap: "wrap", AlignItems: "center", Gap: "4px 24px"}
+	NavLink = styles.Style{Padding: "6px 0", Color: navy, FontWeight: "500",
+		Extra: map[string]string{"text-decoration": "none", "border-bottom": "3px solid transparent"},
+		Hover: &styles.Style{Extra: map[string]string{"border-bottom-color": navy}}}
+	ActiveNavLink = NavLink.Merge(styles.Style{FontWeight: "700", Extra: map[string]string{"border-bottom": "3px solid " + navy}})
+	ThemeBtn      = styles.Style{Display: "grid", Width: "36px", Height: "36px", Padding: "8px", Border: "0", Radius: "8px", Bg: "transparent",
+		Color: navy, Cursor: "pointer", Hover: &styles.Style{Bg: "rgba(11,17,32,.1)"}}
+	Main = styles.Style{BoxSizing: "border-box", Width: "100%", MaxWidth: "1200px", FlexGrow: "1", Margin: "0 auto", Padding: "32px 20px 48px",
+		Md: &styles.Style{Padding: "44px 48px 56px"}}
+	CartBadge = styles.Style{Padding: "6px 14px", Radius: "8px", Bg: navy, Color: white, FontSize: "16px", FontWeight: "700", LineHeight: "24px", Extra: plain}
+	Footer    = styles.Style{Bg: navy, Color: "#b7c2d6", FontSize: "15px"}
+)
 
-	Header = goxstyles.Style{
-		Display:        "flex",
-		FlexWrap:       "wrap",
-		AlignItems:     "center",
-		JustifyContent: "space-between",
-		Gap:            "12px",
-		Width:          "calc(100% - 32px)",
-		MaxWidth:       "1020px",
-		Margin:         "0 auto",
-		Padding:        "12px 18px",
-		Border:         "1px solid rgba(0,87,255,.12)",
-		Radius:         "14px",
-		Bg:             "rgba(255,255,255,.9)",
-		Shadow:         "0 8px 24px rgba(11,17,32,.07)",
-		Extra:          map[string]string{"backdrop-filter": "blur(16px)", "box-sizing": "border-box"},
-		Dark:           &goxstyles.Style{Border: "1px solid rgba(56,189,248,.16)", Bg: "rgba(17,27,46,.9)"},
-	}
+// Text.
+var (
+	Title = styles.Style{Margin: "0", Color: "var(--ink)", FontFamily: display, FontSize: "clamp(38px, 5vw, 56px)", FontWeight: "900",
+		LineHeight: "1.05", LetterSpacing: "-.04em"}
+	Name  = styles.Style{Color: "var(--ink)", FontFamily: display, FontSize: "20px", FontWeight: "800", LineHeight: "28px", LetterSpacing: "-.01em"}
+	Muted = styles.Style{Margin: "0", Color: "var(--mute)", FontSize: "16px", LineHeight: "24px"}
+)
 
-	Brand = goxstyles.Style{
-		Display:    "inline-flex",
-		AlignItems: "center",
-		Gap:        "10px",
-		FontSize:   "20px",
-		FontWeight: "700",
-		Color:      "#0b1120",
-		Extra:      map[string]string{"text-decoration": "none"},
-		Dark:       &goxstyles.Style{Color: "#ecf4ff"},
-	}
+// Layout.
+var (
+	Page     = styles.Style{Display: "flex", FlexDirection: "column", Gap: "28px"}
+	Row      = styles.Style{Display: "flex", AlignItems: "center", JustifyContent: "space-between", Gap: "12px"}
+	TitleRow = Row.Merge(styles.Style{FlexWrap: "wrap"})
+	Actions  = styles.Style{Display: "flex", FlexWrap: "wrap", AlignItems: "center", Gap: "12px"}
+	Tools    = styles.Style{Display: "flex", FlexWrap: "wrap", AlignItems: "center", Gap: "8px"}
+	// ProductGrid fits as many columns as there is room for, with no breakpoints to write.
+	ProductGrid = styles.AutoGrid("260px", "28px 24px")
+)
 
-	LogoImg = goxstyles.Style{
-		Width:  "28px",
-		Height: "28px",
-		Extra:  map[string]string{"display": "block", "object-fit": "contain"},
-	}
+// Controls.
+var (
+	Input = styles.Style{BoxSizing: "border-box", Width: "100%", MaxWidth: "260px", Height: "40px", Padding: "7px 14px", Border: "1px solid var(--control)",
+		Radius: "8px", Bg: "var(--bg)", Color: "var(--ink)", FontFamily: text, FontSize: "16px"}
+	Chip = styles.Style{Padding: "7px 14px", Border: "1px solid var(--control)", Radius: "8px", Bg: "var(--bg)", Color: "var(--ink)",
+		FontFamily: text, FontSize: "16px", FontWeight: "600", LineHeight: "24px", Cursor: "pointer",
+		Hover: &styles.Style{Extra: map[string]string{"border-color": "var(--ink)"}}}
+	ActiveChip = Chip.Merge(styles.Style{Bg: "var(--ink)", Color: "var(--bg)", Border: "1px solid var(--ink)"})
+	StepBtn    = styles.Style{Width: "36px", Height: "36px", Padding: "0", Border: "1px solid var(--control)", Radius: "8px", Bg: "var(--bg)",
+		Color: "var(--ink)", FontSize: "18px", FontWeight: "700", Cursor: "pointer", Hover: &styles.Style{Bg: "var(--soft)"}}
+	Qty = styles.Style{MinWidth: "24px", TextAlign: "center", Color: "var(--ink)", FontWeight: "700"}
+)
 
-	Nav = goxstyles.Style{
-		Display:    "flex",
-		FlexWrap:   "wrap",
-		AlignItems: "center",
-		Gap:        "8px",
-	}
+// Products.
+var (
+	Product = styles.Style{Display: "flex", FlexDirection: "column", Gap: "6px"}
+	Art     = styles.Style{Display: "grid", Height: "176px", Margin: "0 0 4px", Radius: "12px", Extra: map[string]string{"place-items": "center"}}
+	ArtImg  = styles.Style{Display: "block", Width: "120px", Height: "120px", Extra: map[string]string{"image-rendering": "pixelated"}}
 
-	NavLink = goxstyles.Style{
-		Padding:    "7px 13px",
-		Radius:     "8px",
-		Color:      "#0369a1",
-		FontSize:   "14px",
-		FontWeight: "600",
-		Extra:      map[string]string{"text-decoration": "none"},
-		Hover:      &goxstyles.Style{Bg: "rgba(0,180,240,.1)"},
-		Dark:       &goxstyles.Style{Color: "#7dd3fc", Hover: &goxstyles.Style{Bg: "rgba(56,189,248,.12)"}},
-	}
+	CartCols = styles.Style{Display: "grid", AlignItems: "start", Gap: "32px", GridCols: "minmax(0, 1fr)",
+		Lg: &styles.Style{GridCols: "minmax(0, 1fr) 320px", Gap: "48px"}}
+	Line = styles.Style{Display: "flex", FlexWrap: "wrap", AlignItems: "center", Gap: "12px 20px", Padding: "14px 0",
+		Extra: map[string]string{"border-top": "1px solid var(--line)"}}
+	LineArt  = Art.Merge(styles.Style{Width: "84px", Height: "72px", Margin: "0", Radius: "10px"})
+	LineImg  = ArtImg.Merge(styles.Style{Width: "48px", Height: "48px"})
+	LineName = styles.Style{Flex: "1 1 160px"}
+	LineCost = Name.Merge(styles.Style{MinWidth: "64px", TextAlign: "right"})
+	Total    = styles.Style{Display: "flex", FlexDirection: "column", Gap: "16px", Padding: "24px", Radius: "14px", Bg: "var(--soft)"}
+	Sum      = Title.Merge(styles.Style{FontSize: "48px"})
+	Empty    = styles.Style{Display: "flex", FlexDirection: "column", AlignItems: "flex-start", Gap: "16px", Padding: "28px", Border: "1px solid var(--line)", Radius: "14px"}
+)
 
-	ActiveNavLink = NavLink.Merge(goxstyles.Style{
-		Bg:    "#0057ff",
-		Color: "#ffffff",
-		Hover: &goxstyles.Style{Bg: "#0044cc", Color: "#ffffff"},
-		Dark:  &goxstyles.Style{Bg: "#0284c7", Color: "#ffffff", Hover: &goxstyles.Style{Bg: "#0ea5e9", Color: "#ffffff"}},
-	})
+// Tile gives a product's picture its background colour.
+func Tile(base styles.Style, ground string) styles.Style {
+	return base.Merge(styles.Style{Bg: ground})
+}
 
-	Pill = goxstyles.Style{
-		Padding:    "5px 11px",
-		Radius:     "999px",
-		Bg:         "rgba(0,180,240,.12)",
-		Color:      "#0369a1",
-		FontSize:   "12px",
-		FontWeight: "700",
-		Dark:       &goxstyles.Style{Bg: "rgba(0,212,255,.16)", Color: "#7dd3fc"},
-	}
-
-	ThemeBtn = goxstyles.Style{
-		Padding: "6px 11px",
-		Border:  "1px solid rgba(0,87,255,.24)",
-		Radius:  "8px",
-		Bg:      "transparent",
-		Color:   "#0057ff",
-		Cursor:  "pointer",
-		Dark:    &goxstyles.Style{Border: "1px solid rgba(125,211,252,.26)", Color: "#7dd3fc"},
-	}
-
-	Main = goxstyles.Style{
-		Width:    "calc(100% - 32px)",
-		MaxWidth: "1020px",
-		Margin:   "24px auto 0",
-		Extra:    map[string]string{"box-sizing": "border-box"},
-	}
-
-	Card = goxstyles.Style{
-		Padding: "24px",
-		Radius:  "14px",
-		Border:  "1px solid rgba(0,87,255,.1)",
-		Bg:      "rgba(255,255,255,.92)",
-		Shadow:  "0 10px 28px rgba(11,17,32,.06)",
-		Dark:    &goxstyles.Style{Border: "1px solid rgba(56,189,248,.16)", Bg: "rgba(17,27,46,.92)"},
-	}
-
-	CenterCard = Card.Merge(goxstyles.Style{
-		Padding:   "36px",
-		TextAlign: "center",
-	})
-
-	ItemCard = goxstyles.Style{
-		Padding: "18px",
-		Radius:  "12px",
-		Border:  "1px solid rgba(0,180,240,.16)",
-		Bg:      "rgba(243,247,252,.85)",
-		Dark:    &goxstyles.Style{Border: "1px solid rgba(56,189,248,.14)", Bg: "rgba(15,23,42,.82)"},
-	}
-
-	Toolbar = goxstyles.Style{
-		Display:    "flex",
-		FlexWrap:   "wrap",
-		AlignItems: "center",
-		Gap:        "12px",
-		Margin:     "16px 0 20px",
-	}
-
-	Input = goxstyles.Style{
-		Padding:  "9px 12px",
-		Radius:   "8px",
-		Border:   "1px solid rgba(0,87,255,.24)",
-		Bg:       "#ffffff",
-		Color:    "#0f172a",
-		FontSize: "14px",
-		MinWidth: "210px",
-		Dark:     &goxstyles.Style{Bg: "#0b1120", Color: "#ecf4ff", Border: "1px solid rgba(125,211,252,.26)"},
-	}
-
-	ProductGrid = goxstyles.AutoGrid("240px", "16px")
-
-	Row = goxstyles.Style{
-		Display:        "flex",
-		FlexWrap:       "wrap",
-		AlignItems:     "center",
-		JustifyContent: "space-between",
-		Gap:            "10px",
-	}
-
-	ActionsRow = goxstyles.Style{
-		Display:    "flex",
-		FlexWrap:   "wrap",
-		AlignItems: "center",
-		Gap:        "8px",
-		Margin:     "14px 0 0",
-	}
-
-	Btn = goxstyles.Style{
-		Padding:    "8px 14px",
-		Radius:     "8px",
-		Border:     "0",
-		Bg:         "#0057ff",
-		Color:      "#ffffff",
-		FontWeight: "600",
-		Cursor:     "pointer",
-		Extra:      map[string]string{"text-decoration": "none"},
-		Hover:      &goxstyles.Style{Bg: "#0044cc"},
-		Dark:       &goxstyles.Style{Bg: "#0284c7", Hover: &goxstyles.Style{Bg: "#0ea5e9"}},
-	}
-
-	GhostBtn = goxstyles.Style{
-		Padding:    "8px 14px",
-		Radius:     "8px",
-		Border:     "1px solid rgba(0,87,255,.26)",
-		Bg:         "transparent",
-		Color:      "#0057ff",
-		FontWeight: "600",
-		Cursor:     "pointer",
-		Extra:      map[string]string{"text-decoration": "none"},
-		Hover:      &goxstyles.Style{Bg: "rgba(0,180,240,.08)"},
-		Dark:       &goxstyles.Style{Border: "1px solid rgba(125,211,252,.28)", Color: "#7dd3fc"},
-	}
-
-	Muted = goxstyles.Style{
-		Color:    "#475569",
-		FontSize: "14px",
-		Dark:     &goxstyles.Style{Color: "#94a3b8"},
-	}
-
-	Footer = goxstyles.Style{
-		Display:        "flex",
-		FlexWrap:       "wrap",
-		AlignItems:     "center",
-		JustifyContent: "space-between",
-		Gap:            "12px",
-		Width:          "calc(100% - 32px)",
-		MaxWidth:       "1020px",
-		Margin:         "24px auto 0",
-		Padding:        "14px 18px",
-		Border:         "1px solid rgba(0,87,255,.1)",
-		Radius:         "12px",
-		Bg:             "rgba(255,255,255,.8)",
-		FontSize:       "13px",
-		Color:          "#475569",
-		Extra:          map[string]string{"box-sizing": "border-box"},
-		Dark:           &goxstyles.Style{Border: "1px solid rgba(56,189,248,.16)", Bg: "rgba(17,27,46,.82)", Color: "#94a3b8"},
-	}
+// Buttons and links.
+var (
+	Btn = styles.Style{Display: "inline-flex", AlignItems: "center", JustifyContent: "center", BoxSizing: "border-box", MinHeight: "48px",
+		Padding: "10px 20px", Border: "0", Radius: "8px", Bg: cobalt, Color: white, FontFamily: text, FontSize: "17px",
+		FontWeight: "700", LineHeight: "24px", Cursor: "pointer", Extra: plain, Hover: &styles.Style{Bg: "#0047d1"}}
+	QuietBtn = Btn.Merge(styles.Style{Bg: "transparent", Color: "var(--ink)", Border: "1.5px solid var(--control)",
+		Hover: &styles.Style{Bg: "var(--soft)"}})
+	TextBtn = styles.Style{Padding: "0", Border: "0", Bg: "transparent", Color: "var(--link)", FontFamily: text,
+		FontSize: "16px", FontWeight: "700", LineHeight: "24px", Cursor: "pointer", Extra: plain,
+		Hover: &styles.Style{Extra: map[string]string{"text-decoration": "underline", "text-underline-offset": "4px"}}}
 )

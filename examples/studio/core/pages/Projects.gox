@@ -4,44 +4,42 @@ import (
     "strings"
     "govex/router"
     "studio/core/theme"
+    "studio/core/work"
 )
 
 export component ProjectList(nav *router.Nav) {
     nav.SetTitle("Projects")
 
     return (
-        <section style={theme.Card}>
-            <div style={theme.HeaderRow}>
+        <section style={theme.Page}>
+            <div style={theme.TitleRow}>
                 <h1 style={theme.Title}>Projects</h1>
-                <router.Link to="/projects/new" style={theme.Btn}>+ New project</router.Link>
+                <router.Link to="/projects/new" style={theme.Btn}>New project</router.Link>
             </div>
-            <div style={theme.ListCol}>
-                <div style={theme.RowItem}>
-                    <span><strong>Field Notes</strong> (slug: <code>field-notes</code>)</span>
-                    <router.Link to="/projects/field-notes" style={theme.GhostBtn}>Open</router.Link>
-                </div>
-                <div style={theme.RowItem}>
-                    <span><strong>Common Ground</strong> (slug: <code>common-ground</code>)</span>
-                    <router.Link to="/projects/common-ground" style={theme.GhostBtn}>Open</router.Link>
-                </div>
-                <div style={theme.RowItem}>
-                    <span><strong>Northbank</strong> (slug: <code>northbank</code>)</span>
-                    <router.Link to="/projects/northbank" style={theme.GhostBtn}>Open</router.Link>
-                </div>
+            <div style={theme.Cards}>
+                @go(for _, p := range work.Projects {
+                    <router.Link to={"/projects/" + p.ID} style={theme.Card}>
+                        <img src={p.Cover} alt="" style={theme.Cover} />
+                        <span>
+                            <strong style={theme.SmallTitle}>{p.Name}</strong><br />
+                            <span style={theme.Muted}>{p.Summary}</span>
+                        </span>
+                    </router.Link>
+                })
             </div>
         </section>
     )
 }
 
 export component ProjectNew(nav *router.Nav) {
-    nav.SetTitle("New Project")
+    nav.SetTitle("New project")
     state slug = nav.Query("slug")
     if slug != "" {
         nav.Replace("/projects/" + slug)
     }
 
     create := func() {
-        clean := strings.TrimSpace(slug)
+        clean := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(slug)), " ", "-")
         if clean == "" {
             clean = "untitled"
         }
@@ -49,44 +47,53 @@ export component ProjectNew(nav *router.Nav) {
     }
 
     return (
-        <section style={theme.Card}>
-            <h1 style={theme.Title}>Create Project</h1>
-            <div style={theme.ActionsRow}>
-                <input type="text" placeholder="e.g. aurora" aria-label="Project slug" bind={slug} style={theme.Input} />
-                <button type="button" style={theme.Btn} onClick={create}>Create &amp; Navigate</button>
-                <router.Link to="/projects" style={theme.GhostBtn}>Cancel</router.Link>
+        <section style={theme.Page}>
+            <h1 style={theme.Title}>New project</h1>
+            <label style={theme.Field}>
+                <span>Name</span>
+                <input type="text" placeholder="Aurora" bind={slug} style={theme.Input} />
+            </label>
+            <div style={theme.Actions}>
+                <button type="button" style={theme.Btn} onClick={create}>Create</button>
+                <router.Link to="/projects" style={theme.QuietBtn}>Cancel</router.Link>
             </div>
         </section>
     )
 }
 
 export component ProjectDetail(nav *router.Nav, id string) {
-    nav.SetTitle("Project " + id)
+    p := work.Find(id)
+    nav.SetTitle(p.Name)
     state starred = false
 
     return (
-        <section style={theme.Card}>
-            <h1 style={theme.Title}>Project: {id}</h1>
-            <p>Route parameter <code>id</code> matched by radix tree and passed with compile-time type checking.</p>
-            <div style={theme.ActionsRow}>
-                <button type="button" style={theme.Btn} onClick={() => starred = !starred}>
-                    {starred ? "Starred ★" : "Star ☆"}
-                </button>
-                <router.Link to={"/projects/" + id + "/edit"} style={theme.GhostBtn}>Edit route</router.Link>
-                <button type="button" style={theme.GhostBtn} onClick={() => nav.Go("/projects")}>Back to list (nav.Go)</button>
+        <section style={theme.Split}>
+            <img src={p.Cover} alt="" style={theme.Cover} />
+            <div style={theme.Page}>
+                <h1 style={theme.Title}>{p.Name}</h1>
+                <p style={theme.Lead}>{p.About}</p>
+                <p style={theme.Muted}>The address gave this page <code>id = "{id}"</code>.</p>
+                <div style={theme.Actions}>
+                    <button type="button" style={theme.Btn} onClick={() => starred = !starred}>{starred ? "Starred" : "Add a star"}</button>
+                    <router.Link to={"/projects/" + id + "/edit"} style={theme.QuietBtn}>Edit</router.Link>
+                    <button type="button" style={theme.TextBtn} onClick={() => nav.Go("/projects")}>All projects</button>
+                </div>
             </div>
         </section>
     )
 }
 
 export component ProjectEdit(nav *router.Nav, id string) {
-    nav.SetTitle("Edit " + id)
+    p := work.Find(id)
+    nav.SetTitle("Edit " + p.Name)
 
     return (
-        <section style={theme.Card}>
-            <h1 style={theme.Title}>Editing {id}</h1>
-            <p>Matched <code>/projects/&#123;id&#125;/edit</code>.</p>
-            <router.Link to={"/projects/" + id} style={theme.GhostBtn}>Back to detail</router.Link>
+        <section style={theme.Page}>
+            <h1 style={theme.Title}>Edit {p.Name}</h1>
+            <p style={theme.Lead}>The same <code>id</code>, one level deeper. A form would go here.</p>
+            <div style={theme.Actions}>
+                <router.Link to={"/projects/" + id} style={theme.QuietBtn}>Back to {p.Name}</router.Link>
+            </div>
         </section>
     )
 }

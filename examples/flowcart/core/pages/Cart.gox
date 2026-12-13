@@ -10,62 +10,45 @@ export component Cart(nav *router.Nav) {
     nav.SetTitle("Cart")
 
     flow cart = store.Cart
-    derived flow count = store.CartCount
     derived flow total = store.CartTotal
 
     return (
-        <section style={theme.Card}>
-            <div style={theme.Row}>
-                <div>
-                    <h1>Your Cart ({count})</h1>
-                    <p style={theme.Muted}>
-                        Reads from the same session Vault using <code>flow</code> and <code>derived flow</code> without prop drilling.
-                    </p>
+        <section style={theme.Page}>
+            <h1 style={theme.Title}>Your cart</h1>
+            @go(if len(cart.Data.Items) == 0 {
+                <div style={theme.Empty}>
+                    <span>Your cart is empty.</span>
+                    <router.Link to="/" style={theme.Btn}>Go to the shop</router.Link>
                 </div>
-                <div style={theme.ActionsRow}>
-                    <router.Link to="/" style={theme.GhostBtn}>Continue shopping</router.Link>
-                    @go(
-                        if len(cart.Data.Items) > 0 {
-                            <button type="button" style={theme.GhostBtn} onClick={() => cart.Actions.Reset()}>
-                                Clear cart
-                            </button>
-                        }
-                    )
+            } else {
+                <div style={theme.CartCols}>
+                    <div>
+                        @go(for _, it := range cart.Data.Items {
+                            <article style={theme.Line}>
+                                <div style={theme.Tile(theme.LineArt, it.Ground)}>
+                                    <img src={"/products/" + it.ID + ".svg"} alt="" style={theme.LineImg} />
+                                </div>
+                                <div style={theme.LineName}>
+                                    <strong style={theme.Name}>{it.Name}</strong><br />
+                                    <button type="button" style={theme.TextBtn} aria-label={"Remove the " + it.Name} onClick={() => cart.Actions.Remove(it.ID)}>Remove</button>
+                                </div>
+                                <div style={theme.Tools}>
+                                    <button type="button" style={theme.StepBtn} aria-label={"One less " + it.Name} onClick={() => cart.Actions.UpdateQty(it.ID, -1)}>-</button>
+                                    <span style={theme.Qty}>{it.Qty}</span>
+                                    <button type="button" style={theme.StepBtn} aria-label={"One more " + it.Name} onClick={() => cart.Actions.UpdateQty(it.ID, 1)}>+</button>
+                                </div>
+                                <strong style={theme.LineCost}>${it.Price * it.Qty}</strong>
+                            </article>
+                        })
+                    </div>
+                    <aside style={theme.Total}>
+                        <span>Total</span>
+                        <strong style={theme.Sum}>${total}</strong>
+                        <router.Link to="/" style={theme.Btn}>Keep shopping</router.Link>
+                        <button type="button" style={theme.TextBtn} onClick={() => cart.Actions.Reset()}>Empty the cart</button>
+                    </aside>
                 </div>
-            </div>
-
-            @go(
-                if len(cart.Data.Items) == 0 {
-                    <div style={theme.CenterCard}>
-                        <p style={theme.Muted}>Your cart is empty.</p>
-                        <router.Link to="/" style={theme.Btn}>Browse catalog</router.Link>
-                    </div>
-                } else {
-                    <div style={theme.ProductGrid}>
-                        @go(
-                            for _, item := range cart.Data.Items {
-                                it := item
-                                lineTotal := it.Price * it.Qty
-                                <article style={theme.ItemCard}>
-                                    <div style={theme.Row}>
-                                        <strong>{it.Name}</strong>
-                                        <span style={theme.Pill}>${lineTotal}</span>
-                                    </div>
-                                    <p style={theme.Muted}>Unit price: ${it.Price} - Qty: {it.Qty}</p>
-                                    <div style={theme.ActionsRow}>
-                                        <button type="button" style={theme.GhostBtn} onClick={() => cart.Actions.UpdateQty(it.ID, -1)}>-</button>
-                                        <button type="button" style={theme.Btn} onClick={() => cart.Actions.UpdateQty(it.ID, 1)}>+</button>
-                                        <button type="button" style={theme.GhostBtn} onClick={() => cart.Actions.Remove(it.ID)}>Remove</button>
-                                    </div>
-                                </article>
-                            }
-                        )
-                    </div>
-                    <p style={theme.ActionsRow}>
-                        <strong>Grand total: ${total}</strong>
-                    </p>
-                }
-            )
+            })
         </section>
     )
 }

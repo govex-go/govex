@@ -32,6 +32,7 @@ type BoardState struct {
 // BoardActions keeps domain actions isolated from the built-in Ctrl namespace.
 type BoardActions struct {
 	Add       func(title, author string)
+	Rename    func(id, title string)
 	Advance   func(id string)
 	Remove    func(id string)
 	ClearDone func()
@@ -41,16 +42,16 @@ type BoardActions struct {
 var initialBoard = BoardState{
 	Tasks: []Task{
 		{ID: "task-1", Title: "Draft the launch checklist", Status: StatusTodo, Author: "Nova"},
-		{ID: "task-2", Title: "Review realtime sync in two tabs", Status: StatusDoing, Author: "Nova"},
-		{ID: "task-3", Title: "Ship the GoVex example", Status: StatusDone, Author: "Nova"},
+		{ID: "task-2", Title: "Try it in two tabs", Status: StatusDoing, Author: "Nova"},
+		{ID: "task-3", Title: "Write the first version", Status: StatusDone, Author: "Nova"},
 	},
 	NextID:    3,
 	Revision:  1,
-	LastEvent: "Board ready - open another tab to collaborate",
+	LastEvent: "Nothing has changed yet",
 }
 
 // Board is a shared multi-session flow with a bounded undo/redo stack.
-// Every successful Add / Advance / Remove / ClearDone / Reset records one step,
+// Every successful Add / Rename / Advance / Remove / ClearDone / Reset records one step,
 // so Undo and Redo fan out to every connected tab just like normal writes.
 var Board = flow.DefineSharedWithActions("collab-board", initialBoard, func(ctrl flow.Controller[BoardState]) BoardActions {
 	return BoardActions{
@@ -64,6 +65,17 @@ var Board = flow.DefineSharedWithActions("collab-board", initialBoard, func(ctrl
 					Author: author,
 				})
 				touch(s, fmt.Sprintf("%s added %q", author, title))
+			})
+		},
+		Rename: func(id, title string) {
+			ctrl.Mutate(func(s *BoardState) {
+				for i := range s.Tasks {
+					if s.Tasks[i].ID == id && s.Tasks[i].Title != title {
+						s.Tasks[i].Title = title
+						touch(s, fmt.Sprintf("Renamed to %q", title))
+						return
+					}
+				}
 			})
 		},
 		Advance: func(id string) {
@@ -111,7 +123,7 @@ var Board = flow.DefineSharedWithActions("collab-board", initialBoard, func(ctrl
 				}
 				s.Tasks = kept
 				if removed > 0 {
-					touch(s, fmt.Sprintf("Cleared %d completed task(s)", removed))
+					touch(s, fmt.Sprintf("Finished cards cleared: %d", removed))
 				}
 			})
 		},
