@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	goxrt "github.com/newoxanamerym/GoVex/pkg/runtime"
 )
@@ -22,6 +23,7 @@ type clientMessage struct {
 	Type  string            `json:"type"`
 	ID    string            `json:"id"`
 	Seq   uint64            `json:"seq,omitempty"`
+	Gen   int64             `json:"gen,omitempty"` // Gen of the page the event was sent from, -1 if from an earlier session
 	Path  string            `json:"path"`
 	Binds map[string]string `json:"binds"`
 	Value any               `json:"value"`
@@ -34,6 +36,8 @@ type serverMessage struct {
 	Ack     uint64         `json:"ack,omitempty"`
 	Target  string         `json:"target,omitempty"`
 	HTML    string         `json:"html,omitempty"`
+	Keep    *[2]int        `json:"keep,omitempty"` // See splitPatch
+	Gen     int64          `json:"gen,omitempty"`  // Numbers each version of the page HTML
 	CSS     *string        `json:"css,omitempty"`
 	Title   string         `json:"title,omitempty"`
 	Head    *string        `json:"head,omitempty"`
@@ -62,6 +66,8 @@ type wsSession struct {
 	updNotify        chan struct{} // Wakes the session worker when ctx.Update callbacks are queued
 	renderMu         sync.Mutex
 	lastHTML         string
+	partial          bool  // The browser can rebuild the page from a partial patch
+	gen              int64 // Version of lastHTML; only the session worker changes it
 	lastCSS          string
 	lastTitle        string
 	lastHead         string
@@ -153,6 +159,8 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		pending:    make(map[string]chan jsEvalResult),
 		done:       make(chan struct{}),
 	}
+	// Asked for by client.js, because a tab opened before an upgrade still runs the old one.
+	sess.partial = r.URL.Query().Get("partial") == "1"
 	sess.rtCtx.ReqCtx = ctx
 	sess.rtCtx.Bridge = sess
 	sess.rtCtx.OnUpdate = sess.queueUpdate
@@ -430,7 +438,11 @@ func (s *wsSession) handleEvent(msg clientMessage) {
 	}
 	var dispatched bool
 	s.rtCtx.Batch(func() {
-		dispatched = s.rtCtx.Dispatch(msg.ID, args)
+		// Event IDs restart on every render, so an event sent from an older version of
+		// the page could name a different handler by now. Ignore it.
+		if msg.Gen == 0 || msg.Gen == s.gen {
+			dispatched = s.rtCtx.Dispatch(msg.ID, args)
+		}
 		s.recordAck(msg.Seq)
 	})
 	if !dispatched {
@@ -531,7 +543,7 @@ func (s *wsSession) pushPatch() {
 		return
 	}
 
-	nextHTML := buf.String()
+	nextHTML := strings.ToValidUTF8(buf.String(), "\uFFFD") // JSON cannot carry anything else
 	nextCSS := s.rtCtx.CollectedCSS()
 	nextTitle := s.app.formatTitle(s.rtCtx.CurrentTitle())
 	nextHead := mergeHeadHTML(s.app.HeadHTML, s.rtCtx.CurrentHeadTags())
@@ -544,12 +556,21 @@ func (s *wsSession) pushPatch() {
 		s.flushAckLocked()
 		return
 	}
+	if nextHTML != s.lastHTML || s.gen == 0 {
+		s.gen++
+	}
+	changed, keep := nextHTML, (*[2]int)(nil)
+	if s.partial {
+		changed, keep = splitPatch(s.lastHTML, nextHTML)
+	}
 	s.lastHTML = nextHTML
 
 	msg := serverMessage{
 		Type: "patch",
 		Ack:  s.lastAckSeq.Load(),
-		HTML: nextHTML,
+		HTML: changed,
+		Keep: keep,
+		Gen:  s.gen,
 		Nav:  isNav,
 	}
 	if msg.Ack > s.lastSentAck {
@@ -575,6 +596,44 @@ func (s *wsSession) pushPatch() {
 	}
 
 	s.sendJSON(msg)
+}
+
+// splitPatch returns the part of next that differs from prev, and how much of prev
+// the browser keeps before and after it. The lengths are in UTF-16 code units, which
+// is what JavaScript strings count. keep is nil when next has to be sent whole.
+func splitPatch(prev, next string) (changed string, keep *[2]int) {
+	if prev == "" {
+		return next, nil
+	}
+	limit := min(len(prev), len(next))
+	start := 0
+	for start < limit && prev[start] == next[start] {
+		start++
+	}
+	for start > 0 && !(runeStartAt(prev, start) && runeStartAt(next, start)) {
+		start--
+	}
+	end := 0
+	for end < limit-start && prev[len(prev)-1-end] == next[len(next)-1-end] {
+		end++
+	}
+	for end > 0 && !utf8.RuneStart(next[len(next)-end]) {
+		end--
+	}
+	return next[start : len(next)-end], &[2]int{utf16Len(next[:start]), utf16Len(next[len(next)-end:])}
+}
+
+func runeStartAt(s string, i int) bool { return i == len(s) || utf8.RuneStart(s[i]) }
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r > 0xFFFF {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *wsSession) sendJSON(msg serverMessage) {
