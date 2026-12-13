@@ -537,6 +537,39 @@ func splitTopLevel(s string, sep byte) []string {
 	depth := 0
 	start := 0
 	for i := 0; i < len(s); i++ {
+		if s[i] == '"' || s[i] == '\'' || s[i] == '`' {
+			// Skip string and rune literals so "http://x" or "/*" are not comments.
+			quote := s[i]
+			j := i + 1
+			for j < len(s) && s[j] != quote {
+				if quote != '`' && s[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			i = j
+			continue
+		}
+		if s[i] == '/' && i+1 < len(s) {
+			if s[i+1] == '/' {
+				nl := strings.IndexByte(s[i:], '\n')
+				if nl < 0 {
+					i = len(s)
+					continue
+				}
+				i += nl
+				continue
+			}
+			if s[i+1] == '*' {
+				end := strings.Index(s[i+2:], "*/")
+				if end < 0 {
+					i = len(s)
+					continue
+				}
+				i += end + 3
+				continue
+			}
+		}
 		switch s[i] {
 		case '(', '[', '{':
 			depth++

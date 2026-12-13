@@ -148,6 +148,7 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 		c.childCounter++
 		c.usesFmt = true
 		var propArgs []string
+		var propNames []string
 		attrByName := make(map[string]string)
 		keyExpr := ""
 		for _, attr := range el.Attrs {
@@ -169,6 +170,7 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 				expr = "true"
 			}
 			propArgs = append(propArgs, expr)
+			propNames = append(propNames, attr.Name)
 			attrByName[attr.Name] = expr
 		}
 		if keyExpr == "" {
@@ -177,12 +179,23 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 		}
 		allArgs := []string{"ctx"}
 		if len(targetParams) > 0 {
+			// Attributes that name a parameter are consumed by that parameter;
+			// only the remaining values may fill params by position.
+			paramNames := make(map[string]bool, len(targetParams))
+			for _, p := range targetParams {
+				paramNames[p.Name] = true
+			}
+			consumed := make([]bool, len(propArgs))
+			for i, name := range propNames {
+				if paramNames[name] {
+					consumed[i] = true
+				}
+			}
 			propIdx := 0
 			for _, p := range targetParams {
-				if isNavParamType(p.Type) {
+				if c.isNavParamType(p.Type) {
 					if explicit, ok := attrByName[p.Name]; ok {
 						allArgs = append(allArgs, explicit)
-						propIdx++
 					} else {
 						c.usesRouter = true
 						allArgs = append(allArgs, c.routerPkg()+".Use(ctx)")
@@ -191,11 +204,24 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 				}
 				if explicit, ok := attrByName[p.Name]; ok {
 					allArgs = append(allArgs, explicit)
-					propIdx++
-				} else if propIdx < len(propArgs) {
-					allArgs = append(allArgs, propArgs[propIdx])
+					continue
+				}
+				for propIdx < len(propArgs) && consumed[propIdx] {
 					propIdx++
 				}
+				if propIdx >= len(propArgs) {
+					return diag.Diagnostic{
+						File:     c.diagFile(),
+						Line:     el.Line,
+						Code:     "E033",
+						Severity: diag.Error,
+						Message:  fmt.Sprintf("missing value for parameter %q of component %q", p.Name, el.Tag),
+						Hints:    []string{fmt.Sprintf("pass %s=\"...\" on <%s>", p.Name, el.Tag)},
+					}
+				}
+				allArgs = append(allArgs, propArgs[propIdx])
+				consumed[propIdx] = true
+				propIdx++
 			}
 		} else {
 			allArgs = append(allArgs, propArgs...)

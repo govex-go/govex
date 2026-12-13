@@ -171,7 +171,17 @@ func (p *parser) readQuotedString() (string, error) {
 		}
 		if ch == '\\' && !p.eof() {
 			next := p.advance()
-			b.WriteByte(next)
+			switch next {
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteByte('\t')
+			case 'r':
+				b.WriteByte('\r')
+			default:
+				// \\, \", and unknown escapes keep the escaped byte.
+				b.WriteByte(next)
+			}
 			continue
 		}
 		if ch == '\n' {
@@ -225,11 +235,44 @@ func (p *parser) readLineExpr() string {
 	return b.String()
 }
 
+// readComment consumes a `//` or `/* */` comment at the current position and
+// returns its text. ok is false when no comment starts here.
+func (p *parser) readComment() (text string, ok bool) {
+	rest := p.src[p.pos:]
+	var n int
+	switch {
+	case strings.HasPrefix(rest, "//"):
+		n = strings.IndexByte(rest, '\n')
+		if n < 0 {
+			n = len(rest)
+		}
+	case strings.HasPrefix(rest, "/*"):
+		end := strings.Index(rest[2:], "*/")
+		if end < 0 {
+			n = len(rest)
+		} else {
+			n = end + 4
+		}
+	default:
+		return "", false
+	}
+	for i := 0; i < n; i++ {
+		p.advance()
+	}
+	return rest[:n], true
+}
+
 func (p *parser) readUntilMatching(open, closeCh byte) string {
 	var b strings.Builder
 	depth := 1
 	for !p.eof() {
 		ch := p.peek()
+		if ch == '/' {
+			if text, ok := p.readComment(); ok {
+				b.WriteString(text)
+				continue
+			}
+		}
 		if ch == '"' || ch == '\'' || ch == '`' {
 			lit, _ := p.readRawGoLiteral()
 			b.WriteString(lit)
