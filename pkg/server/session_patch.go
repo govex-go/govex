@@ -98,7 +98,7 @@ func (s *wsSession) pushPatch() {
 	nextHTML := strings.ToValidUTF8(buf.String(), "\uFFFD") // JSON cannot carry anything else
 	nextCSS := s.rtCtx.CollectedCSS()
 	nextTitle := s.app.formatTitle(s.rtCtx.CurrentTitle())
-	nextHead := mergeHeadHTML(s.app.HeadHTML, s.rtCtx.CurrentHeadTags())
+	nextHead := renderHead(s.app.mergedHeadTags(s.rtCtx.CurrentHeadTags()), "")
 	navURL, navReplace := s.popPendingNavigate()
 	curPath := s.rtCtx.CurrentPath()
 	isNav := s.lastPath != "" && (curPath != s.lastPath || navURL != "")

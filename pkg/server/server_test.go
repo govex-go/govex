@@ -892,6 +892,37 @@ func TestRouterSSRStaticAndWSNavigation(t *testing.T) {
 	}
 }
 
+func TestSharedHeadTagsStayIndependentOfPageOverrides(t *testing.T) {
+	const icon = `<link rel="icon" href="/favicon.svg">`
+	const shared = `<meta name="description" content="shared">`
+	app := &App{HeadHTML: shared + "\n" + icon}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			page := fmt.Sprintf(`<meta name="description" content="page %d">`, i)
+			tags := app.mergedHeadTags(goxrt.ParseHeadTags(page))
+			if got := renderHead(tags, ""); got != icon+"\n"+page {
+				t.Errorf("patch head = %q", got)
+			}
+			if got := renderHead(tags, goxHeadMarker); got != goxHeadMarker+icon+"\n"+goxHeadMarker+page {
+				t.Errorf("SSR head = %q", got)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	if got := renderHead(app.mergedHeadTags(nil), ""); got != app.HeadHTML {
+		t.Fatalf("shared head changed after page overrides: %q", got)
+	}
+	app.HeadHTML = icon
+	if got := renderHead(app.mergedHeadTags(nil), ""); got != icon {
+		t.Fatalf("stale head after reconfiguration: %q", got)
+	}
+}
+
 func TestPerRouteHeadMetadataSSRAndSPA(t *testing.T) {
 	tree := goxrouter.NewTree()
 	_ = tree.Add("/", func(_ *goxrt.Context, nav *goxrouter.Nav, _ goxrouter.Params) (goxrt.Component, bool) {

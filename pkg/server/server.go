@@ -54,6 +54,10 @@ type App struct {
 	// size or modification time changes and dropped when building it fails.
 	staticCache sync.Map
 
+	headMu         sync.Mutex
+	cachedHeadHTML string
+	cachedHeadTags []goxrt.HeadTag
+
 	shuttingDown atomic.Bool
 	shutdownMu   sync.Mutex
 	wsMu         sync.Mutex

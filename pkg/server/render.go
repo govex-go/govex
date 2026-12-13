@@ -143,48 +143,59 @@ func ssrDigest(htmlBody, dynCSS, docTitle, pageHead string) string {
 
 const goxHeadMarker = "<!--gox-head-->"
 
-// mergeHeadHTML appends page-level metadata to the shared app head, replacing
-// any base tag with the same identity (meta name/property, link rel, title).
-func mergeHeadHTML(base string, pageTags []goxrt.HeadTag) string {
-	baseTags := goxrt.ParseHeadTags(base)
+// HeadHTML is configured after New. Parse it on first use and share the
+// immutable tags across HTTP requests and WebSocket sessions.
+func (a *App) baseHeadTags() []goxrt.HeadTag {
+	if a.HeadHTML == "" {
+		return nil
+	}
+	a.headMu.Lock()
+	defer a.headMu.Unlock()
+	if a.cachedHeadHTML != a.HeadHTML {
+		a.cachedHeadTags = goxrt.ParseHeadTags(a.HeadHTML)
+		a.cachedHeadHTML = a.HeadHTML
+	}
+	return a.cachedHeadTags
+}
+
+// mergedHeadTags replaces shared tags with matching page metadata.
+func (a *App) mergedHeadTags(pageTags []goxrt.HeadTag) []goxrt.HeadTag {
+	baseTags := a.baseHeadTags()
+	if len(pageTags) == 0 {
+		return baseTags
+	}
+	if len(baseTags) == 0 {
+		return pageTags
+	}
 	overridden := make(map[string]bool, len(pageTags))
 	for _, tag := range pageTags {
 		if tag.Key != "" {
 			overridden[tag.Key] = true
 		}
 	}
-	parts := make([]string, 0, len(baseTags)+len(pageTags))
+	merged := make([]goxrt.HeadTag, 0, len(baseTags)+len(pageTags))
 	for _, tag := range baseTags {
-		if tag.Key != "" && overridden[tag.Key] {
-			continue
-		}
-		parts = append(parts, tag.HTML)
-	}
-	for _, tag := range pageTags {
-		if strings.TrimSpace(tag.HTML) != "" {
-			parts = append(parts, tag.HTML)
+		if tag.Key == "" || !overridden[tag.Key] {
+			merged = append(merged, tag)
 		}
 	}
-	return strings.Join(parts, "\n")
+	return append(merged, pageTags...)
 }
 
-// renderManagedHead emits head tags with markers so client.js can replace only
-// the managed metadata on SPA navigation without disturbing scripts or styles.
-func renderManagedHead(headHTML string) string {
-	tags := goxrt.ParseHeadTags(headHTML)
-	if len(tags) == 0 {
-		return ""
-	}
+// Only SSR needs markers for client.js. The digest and patches use plain HTML.
+func renderHead(tags []goxrt.HeadTag, marker string) string {
 	var b strings.Builder
 	for _, tag := range tags {
 		if strings.TrimSpace(tag.HTML) == "" {
 			continue
 		}
-		b.WriteString(goxHeadMarker)
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(marker)
 		b.WriteString(tag.HTML)
-		b.WriteByte('\n')
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return b.String()
 }
 
 func escapeStyleContent(css string) string {
@@ -293,12 +304,13 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// SSR markup lets CSS such as an offline banner key off it before any JS runs.
 	rootAttr += ` data-gox-state="connecting"`
 
-	pageHead := mergeHeadHTML(a.HeadHTML, ctx.CurrentHeadTags())
+	tags := a.mergedHeadTags(ctx.CurrentHeadTags())
+	pageHead := renderHead(tags, "")
 	digest := ssrDigest(strings.ToValidUTF8(body.String(), "\uFFFD"), dynCSS, docTitle, pageHead)
 
 	extraHead := ""
 	if strings.TrimSpace(pageHead) != "" {
-		extraHead = "\n  " + renderManagedHead(pageHead)
+		extraHead = "\n  " + renderHead(tags, goxHeadMarker)
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
