@@ -83,6 +83,29 @@ func TestLandingSingleAppBackwardCompatibility(t *testing.T) {
 	}
 }
 
+func TestTaskboardExampleEmbeddedBuild(t *testing.T) {
+	repoRoot := detectGoXRepoRoot()
+	tmpDir := t.TempDir()
+	copyExampleDir(t, filepath.Join(repoRoot, "examples", "taskboard"), tmpDir)
+
+	b, err := NewBuilder(tmpDir)
+	if err != nil {
+		t.Fatalf("NewBuilder: %v", err)
+	}
+	if _, err := b.Check(); err != nil {
+		t.Fatalf("Check(examples/taskboard) failed: %v", err)
+	}
+
+	b.ForceEmbeddedSDK = true
+	outBin := filepath.Join(tmpDir, "dist", "taskboard")
+	if _, err := b.Build(outBin, false); err != nil {
+		t.Fatalf("Build(examples/taskboard, ForceEmbeddedSDK=true) failed: %v", err)
+	}
+	if _, err := os.Stat(outBin); err != nil {
+		t.Fatalf("expected output binary at %s: %v", outBin, err)
+	}
+}
+
 func TestCollabBoardExampleEmbeddedBuild(t *testing.T) {
 	repoRoot := detectGoXRepoRoot()
 	collabSrc := filepath.Join(repoRoot, "examples", "collab-board")
