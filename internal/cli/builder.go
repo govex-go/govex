@@ -45,7 +45,7 @@ type Builder struct {
 	HasCustomMain    bool   // True if the user provides their own root `main.go`
 	ForceEmbeddedSDK bool   // Forces extracting the embedded runtime SDK into `.gox/_sdk/`
 	DefaultPort      int    // Default fallback port in generated main.go when PORT is unset (defaults to 3000)
-	hashes           map[string]string
+	sources          map[string]*goxSource
 }
 
 func (b *Builder) defaultPortStr() string {
@@ -78,16 +78,13 @@ func NewBuilder(projectDir string) (*Builder, error) {
 		GenDir:        genDir,
 		HasCustomMain: hasCustomMain,
 		DefaultPort:   3000,
-		hashes:        make(map[string]string),
 	}, nil
 }
 
-// CompileGox scans ProjectDir for `.gox` files and compiles only those whose content changed.
 type goxTask struct {
 	path string
 	opts vex.Options
 	data []byte
-	hash string
 }
 
 func runWorkerPool(n int, fn func(int)) {
@@ -122,26 +119,106 @@ func runWorkerPool(n int, fn func(int)) {
 	wg.Wait()
 }
 
+type goxSource struct {
+	hash   [sha256.Size]byte
+	file   *parser.File
+	api    string
+	output string
+}
+
+// Only the declarations used by Vex's module scan affect callers. A body-only
+// edit should not cause the rest of the package to be regenerated.
+func moduleAPI(file *parser.File) string {
+	var api strings.Builder
+	fmt.Fprintf(&api, "%q", file.Module)
+	for _, c := range file.Components {
+		fmt.Fprintf(&api, " component %q %t %q", c.Name, c.Exported, c.Params)
+	}
+	for _, r := range file.Routes {
+		fmt.Fprintf(&api, " routes %q %t", r.Name, r.Exported)
+	}
+	return api.String()
+}
+
+func (t goxTask) needsRebuild(changed map[string]bool) bool {
+	// Vex also resolves components declared by siblings without an import.
+	if changed[filepath.Dir(t.path)] {
+		return true
+	}
+	for _, imp := range t.opts.ParsedFiles[t.path].GoxImports {
+		if imp.IsCSS {
+			continue
+		}
+		if t.opts.ModFile == nil {
+			return true
+		}
+		target, err := t.opts.ModFile.Resolve(imp.From)
+		if err != nil || changed[target] {
+			return true
+		}
+	}
+	return false
+}
+
+// CompileGox builds changed sources and callers of changed modules.
 func (b *Builder) CompileGox() (compiled int, skipped int, elapsed time.Duration, err error) {
 	start := time.Now()
 	var tasks []goxTask
+	current := make(map[string]*goxSource)
+	files := make(map[string]*parser.File)
+	changed := make(map[string]bool)
+	markChanged := func(path string) {
+		changed[path], changed[filepath.Dir(path)] = true, true
+	}
 	err = b.walkGox(func(path string, opts vex.Options) error {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
 		sum := sha256.Sum256(data)
-		hash := hex.EncodeToString(sum[:])
-		if b.hashes[path] == hash {
-			skipped++
-			return nil
+		old := b.sources[path]
+		src := old
+		if old == nil || old.hash != sum {
+			file, err := parser.Parse(string(data))
+			if err != nil {
+				return fmt.Errorf("vex parse %s: %w", path, err)
+			}
+			src = &goxSource{hash: sum, file: file, api: moduleAPI(file)}
 		}
-		tasks = append(tasks, goxTask{path: path, opts: opts, data: data, hash: hash})
+		if old == nil || old.api != src.api {
+			markChanged(path)
+		}
+		current[path], files[path] = src, src.file
+		opts.ParsedFiles = files
+		tasks = append(tasks, goxTask{path: path, opts: opts})
 		return nil
 	})
 	if err != nil {
 		return compiled, skipped, time.Since(start), err
 	}
+	for path := range b.sources {
+		if current[path] == nil {
+			markChanged(path)
+		}
+	}
+	outputs := make(map[string]bool)
+	pending := tasks[:0]
+	for _, t := range tasks {
+		src := current[t.path]
+		if src.output != "" && !t.needsRebuild(changed) {
+			if _, err := os.Stat(src.output); err == nil {
+				outputs[src.output] = true
+				skipped++
+				continue
+			}
+		}
+		pending = append(pending, t)
+	}
+	tasks = pending
+	// A failed parallel build can leave some outputs updated. A retry must
+	// not skip those files on the strength of the last successful build.
+	prune := b.sources == nil || len(changed) > 0
+	b.sources = nil
 
 	type compileResult struct {
 		warnings []string
@@ -150,16 +227,16 @@ func (b *Builder) CompileGox() (compiled int, skipped int, elapsed time.Duration
 	results := make([]compileResult, len(tasks))
 	runWorkerPool(len(tasks), func(i int) {
 		t := tasks[i]
-		if _, err := vex.CompileFile(t.path, b.GenDir, t.opts); err != nil {
+		output, err := vex.CompileFile(t.path, b.GenDir, t.opts)
+		if err != nil {
 			results[i].err = err
 			return
 		}
-		if astFile, parseErr := parser.Parse(string(t.data)); parseErr == nil {
-			lintOpts := t.opts
-			lintOpts.SourceFile = t.path
-			for _, w := range vex.Lint(astFile, lintOpts) {
-				results[i].warnings = append(results[i].warnings, w.Format())
-			}
+		src := current[t.path]
+		src.output = output
+		t.opts.SourceFile = t.path
+		for _, w := range vex.Lint(src.file, t.opts) {
+			results[i].warnings = append(results[i].warnings, w.Format())
 		}
 	})
 
@@ -170,11 +247,44 @@ func (b *Builder) CompileGox() (compiled int, skipped int, elapsed time.Duration
 		if res.err != nil {
 			return compiled, skipped, time.Since(start), res.err
 		}
-		b.hashes[tasks[i].path] = tasks[i].hash
+		outputs[current[tasks[i].path].output] = true
 		compiled++
 	}
-	elapsed = time.Since(start)
-	return compiled, skipped, elapsed, nil
+	if prune {
+		if err := b.pruneGenerated(outputs); err != nil {
+			return compiled, skipped, time.Since(start), err
+		}
+	}
+	b.sources = current
+	return compiled, skipped, time.Since(start), nil
+}
+
+// A fresh builder can inherit generated files from a previous invocation.
+// The gen directory may also contain handwritten files in custom-main projects.
+func (b *Builder) pruneGenerated(outputs map[string]bool) error {
+	return filepath.WalkDir(b.GenDir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if path == b.GenDir && os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		// CompileFile writes to gen/<package>/ only.
+		if entry.IsDir() && path != b.GenDir && filepath.Dir(path) != b.GenDir {
+			return filepath.SkipDir
+		}
+		if !entry.Type().IsRegular() || filepath.Dir(path) == b.GenDir || !strings.HasSuffix(path, "_gox.go") || outputs[path] {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(string(data), vex.GeneratedHeader) {
+			return os.Remove(path)
+		}
+		return nil
+	})
 }
 
 // Check validates project sources with Vex without writing generated files or running Go.

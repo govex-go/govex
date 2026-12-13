@@ -85,7 +85,8 @@ func sanitizeGoIdent(s string) string {
 }
 
 // detectImportCycle performs a DFS over GoX module imports starting from rootFile.
-func detectImportCycle(rootFile *parser.File, mf *modfile.ModFile) []string {
+func (opts Options) detectImportCycle(rootFile *parser.File) []string {
+	mf := opts.ModFile
 	if mf == nil || len(rootFile.GoxImports) == 0 {
 		return nil
 	}
@@ -103,11 +104,7 @@ func detectImportCycle(rootFile *parser.File, mf *modfile.ModFile) []string {
 		var deps []string
 		seen := make(map[string]bool)
 		addFromFile := func(fp string) {
-			data, err := os.ReadFile(fp)
-			if err != nil {
-				return
-			}
-			f, err := parser.Parse(string(data))
+			f, err := opts.parseFile(fp)
 			if err != nil {
 				return
 			}
@@ -197,22 +194,14 @@ func detectImportCycle(rootFile *parser.File, mf *modfile.ModFile) []string {
 }
 
 // scanGoxModules scans a directory (or single .gox file) and returns map[modName]*scannedGoxModule.
-func scanGoxModules(targetPath string, mf ...*modfile.ModFile) map[string]*scannedGoxModule {
-	var modFile *modfile.ModFile
-	if len(mf) > 0 {
-		modFile = mf[0]
-	}
+func (opts Options) scanGoxModules(targetPath string) map[string]*scannedGoxModule {
 	result := make(map[string]*scannedGoxModule)
 	addFile := func(filePath string) {
-		data, err := os.ReadFile(filePath)
-		if err != nil {
-			return
-		}
-		f, err := parser.Parse(string(data))
+		f, err := opts.parseFile(filePath)
 		if err != nil || f.Module == "" {
 			return
 		}
-		effName := EffectiveModuleName(filePath, f.Module, modFile)
+		effName := EffectiveModuleName(filePath, f.Module, opts.ModFile)
 		mod := result[effName]
 		if mod == nil {
 			mod = &scannedGoxModule{

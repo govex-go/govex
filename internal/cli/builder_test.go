@@ -62,6 +62,92 @@ export component App() {
 	}
 }
 
+func TestCompileGoxRebuildsImporters(t *testing.T) {
+	const header = `mod ui
+export component Header(first string, last string) {
+    return <h1>{first}{last}</h1>
+}`
+	dir := writeExportFiles(t, t.TempDir(), map[string]string{
+		"_mod.gox":          `map { ui -> "./ui/" }`,
+		"ui/Header.gox":     header,
+		"static/Banner.gox": "mod banner\nexport component Banner() { return <div>Banner</div> }",
+		"pages/Page.gox": `mod pages
+from "ui" use { Header }
+export component Page() {
+    return <div><Header first="A" last="B" /></div>
+}`,
+	})
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	writeExportFiles(t, dir, map[string]string{"ui/Header.gox": strings.ReplaceAll(header, "h1", "h2")})
+	if compiled, skipped, _, err := b.CompileGox(); err != nil || compiled != 1 || skipped != 2 {
+		t.Fatalf("body edit: compiled %d, skipped %d, err %v", compiled, skipped, err)
+	}
+	writeExportFiles(t, dir, map[string]string{"ui/Header.gox": strings.Replace(header, "first string, last string", "last string, first string", 1)})
+	if compiled, skipped, _, err := b.CompileGox(); err != nil || compiled != 2 || skipped != 1 {
+		t.Fatalf("signature edit: compiled %d, skipped %d, err %v", compiled, skipped, err)
+	}
+	if got := readExported(t, b.GenDir, "pages/page_gox.go"); !strings.Contains(got, `ui.NewHeader(ctx, "B", "A")`) {
+		t.Fatalf("caller did not use the updated parameter order:\n%s", got)
+	}
+	writeExportFiles(t, dir, map[string]string{"ui/Header.gox": strings.Replace(header, "export ", "", 1)})
+	if _, _, _, err := b.CompileGox(); err == nil || !strings.Contains(err.Error(), "E031") {
+		t.Fatalf("expected unexported component diagnostic, got %v", err)
+	}
+	writeExportFiles(t, dir, map[string]string{"ui/Header.gox": header})
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readExported(t, b.GenDir, "pages/page_gox.go"); !strings.Contains(got, `ui.NewHeader(ctx, "A", "B")`) {
+		t.Fatalf("stale caller after retry:\n%s", got)
+	}
+}
+
+func TestCompileGoxRemovesOrphanedOutput(t *testing.T) {
+	dir := writeExportFiles(t, t.TempDir(), map[string]string{
+		"ui/Old.gox": "mod ui\nexport component Header() { return <h1>Hello</h1> }\n",
+	})
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	readExported(t, b.GenDir, "ui/old_gox.go")
+	writeExportFiles(t, b.GenDir, map[string]string{"ui/manual_gox.go": "package ui\n"})
+	if err := os.Rename(filepath.Join(dir, "ui/Old.gox"), filepath.Join(dir, "ui/New.gox")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	readExported(t, b.GenDir, "ui/new_gox.go")
+	readExported(t, b.GenDir, "ui/manual_gox.go")
+	if _, err := os.Stat(filepath.Join(b.GenDir, "ui/old_gox.go")); !os.IsNotExist(err) {
+		t.Fatalf("orphaned output still present: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "ui/New.gox")); err != nil {
+		t.Fatal(err)
+	}
+	b, err = NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(b.GenDir, "ui/new_gox.go")); !os.IsNotExist(err) {
+		t.Fatalf("orphaned output after restart: %v", err)
+	}
+	readExported(t, b.GenDir, "ui/manual_gox.go")
+}
+
 func TestZeroBoilerplateCoreAppBuild(t *testing.T) {
 	dir := t.TempDir()
 	coreDir := filepath.Join(dir, "core")

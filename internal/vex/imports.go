@@ -174,7 +174,7 @@ func (c *compiler) validateAndResolveImports() error {
 			continue
 		}
 
-		modules := scanGoxModules(targetPath, c.opts.ModFile)
+		modules := c.opts.scanGoxModules(targetPath)
 		if len(modules) == 0 {
 			errs = append(errs, diag.Diagnostic{
 				File:     c.diagFile(),
@@ -196,7 +196,7 @@ func (c *compiler) validateAndResolveImports() error {
 	}
 
 	// Rule 4 (E032): Detect import cycles across GoX modules
-	if cycle := detectImportCycle(c.file, c.opts.ModFile); len(cycle) > 0 {
+	if cycle := c.opts.detectImportCycle(c.file); len(cycle) > 0 {
 		errs = append(errs, diag.Diagnostic{
 			File:     c.diagFile(),
 			Line:     1,
@@ -230,7 +230,7 @@ func (c *compiler) registerSameModuleComponents() {
 		}
 	}
 	if c.opts.SourceDir != "" {
-		if mods := scanGoxModules(c.opts.SourceDir, c.opts.ModFile); len(mods) > 0 {
+		if mods := c.opts.scanGoxModules(c.opts.SourceDir); len(mods) > 0 {
 			eff := EffectiveModuleName(c.opts.SourceFile, c.file.Module, c.opts.ModFile)
 			if sameMod, ok := mods[eff]; ok {
 				for compName, info := range sameMod.Components {
