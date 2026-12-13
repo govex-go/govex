@@ -249,6 +249,34 @@ func TestRenderErrorOverlayHTML(t *testing.T) {
 	}
 }
 
+func TestBuildCustomMainWithGovexStyles(t *testing.T) {
+	t.Setenv("GOWORK", "auto")
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"go.mod":  "module demo\n\ngo 1.22\n",
+		"main.go": "package main\n\nfunc main() { _ = badge }\n",
+		"theme.go": `package main
+
+import "govex/styles"
+
+var badge = styles.Style{Color: styles.Colors.Blue600}
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ForceEmbeddedSDK = true
+	if _, err := b.Build(filepath.Join("dist", "app"), false); err != nil {
+		t.Fatalf("custom main build failed: %v", err)
+	}
+}
+
 func TestEmbeddedSDKStandaloneBuild(t *testing.T) {
 	dir := t.TempDir()
 	coreDir := filepath.Join(dir, "core")

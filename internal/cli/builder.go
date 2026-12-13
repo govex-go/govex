@@ -459,6 +459,11 @@ func (b *Builder) Build(outputBin string, devMode bool) (BuildStats, error) {
 			return stats, err
 		}
 		buildDir = b.WorkDir
+	} else if b.projectGoImportsSDK() {
+		// Custom mains skip ensureAutoMain but still need the root SDK workspace.
+		if err := b.EnsureGoMod(); err != nil {
+			return stats, err
+		}
 	}
 
 	if !filepath.IsAbs(outputBin) {

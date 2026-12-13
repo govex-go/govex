@@ -290,10 +290,12 @@ export component App() {
 
 ### 4. How GoVex resolves the SDK (no manual `replace` or `go mod tidy`)
 
-When `govex build` or `govex dev` runs on a project whose `.go` packages import `github.com/newoxanamerym/GoVex/pkg/...`:
+If your project has a root `go.mod` and a Go file imports `govex/styles` or `github.com/newoxanamerym/GoVex/pkg/...`, both `govex build` and `govex dev` set up the SDK even when you provide your own `main.go`.
 
-1. GoVex extracts its embedded SDK into `.gox/_sdk/` (with `go 1.22` in `.gox/_sdk/go.mod`) and generates `.gox/go.mod` pointing both to `./_sdk` and to your root project module.
-2. GoVex writes a managed root `go.work` linking `.` and `./.gox/_sdk` (unless you already maintain a custom `go.work`). That lets `go vet`, `go test`, and `gopls` in your editor resolve `github.com/newoxanamerym/GoVex/pkg/styles` offline with zero manual `replace` directives and without running `go mod tidy` inside `.gox/`.
+1. GoVex extracts the SDK into `.gox/_sdk/` and generates the `govex` alias module in `.gox/_govex/`.
+2. GoVex writes a managed root `go.work` linking `.`, `./.gox/_sdk`, and `./.gox/_govex`. This lets `go build`, `go vet`, `go test`, and `gopls` resolve the imports offline.
+
+If your `go.mod` already declares the GoVex dependency or you maintain your own `go.work`, GoVex leaves workspace configuration to you.
 
 ### 5. Verify the project
 
