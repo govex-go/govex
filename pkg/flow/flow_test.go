@@ -636,3 +636,211 @@ func BenchmarkMutateNoOpWithEqual(b *testing.B) {
 		h.Ctrl.Mutate(func(s *cartState) { s.Total = 3 })
 	}
 }
+
+type pointState struct {
+	X, Y  int
+	Label string
+	Grid  [3]float64
+}
+
+type labelSet struct {
+	Tags []string
+}
+
+type nestedRefState struct {
+	Inner labelSet
+	Rows  [2][]int
+	Ptr   *int
+	Count int
+}
+
+func TestValueOnlyFlowSkipsReflectAllocations(t *testing.T) {
+	if testing.Short() {
+		t.Skip("allocation counts are measured in full runs only")
+	}
+	value := pointState{X: 1, Y: 2, Label: "origin", Grid: [3]float64{1, 2, 3}}
+	if got := testing.AllocsPerRun(100, func() { _ = cloneValue(value) }); got != 0 {
+		t.Fatalf("cloneValue of a value-only struct allocated %.1f times per call, want 0", got)
+	}
+
+	h := Define("point", value).Use(goxrt.NewContext())
+	next := pointState{X: 3, Y: 4, Label: "moved"}
+	if got := testing.AllocsPerRun(100, func() {
+		h.Ctrl.Set(next)
+		h.Sync()
+		_ = h.Ctrl.Get()
+	}); got != 0 {
+		t.Fatalf("Set+Sync+Get on a value-only flow allocated %.1f times per run, want 0", got)
+	}
+	if h.Data != next {
+		t.Fatalf("expected %+v after Set, got %+v", next, h.Data)
+	}
+}
+
+func TestReferenceFlowSetWithoutSubscribersSkipsSnapshotClones(t *testing.T) {
+	if testing.Short() {
+		t.Skip("allocation counts are measured in full runs only")
+	}
+	value := cartState{Items: []string{"a", "b"}, Meta: map[string]int{"rev": 1}, Total: 3}
+	h := Define("cart-write", value).Use(goxrt.NewContext())
+	one := testing.AllocsPerRun(100, func() { _ = cloneValue(value) })
+	// Ctrl.Set clones once to store the value and once more when it re-syncs
+	// the handle's Data; nothing else should be copied without subscribers.
+	set := testing.AllocsPerRun(100, func() { h.Ctrl.Set(value) })
+	if set > 2*one {
+		t.Fatalf("Set with no subscribers allocated %.1f times, want at most two clones (%.1f)", set, 2*one)
+	}
+}
+
+func TestSubscribersReceiveIsolatedReferenceSnapshots(t *testing.T) {
+	cart := Define("cart-subscribe", cartState{Items: []string{"seed"}, Meta: map[string]int{"rev": 1}})
+	ctx := goxrt.NewContext()
+	h := cart.Use(ctx)
+
+	var firstPrev, firstNext, secondNext cartState
+	cart.Subscribe(ctx, func(prev, next cartState) {
+		firstPrev, firstNext = prev, next
+		next.Items[0] = "first-callback"
+		next.Meta["rev"] = 100
+		prev.Items[0] = "first-prev"
+	})
+	cart.Subscribe(ctx, func(_, next cartState) {
+		secondNext = next
+	})
+
+	h.Ctrl.Mutate(func(s *cartState) {
+		s.Items = append(s.Items, "pen")
+		s.Meta["rev"] = 2
+	})
+
+	got := h.Ctrl.Get()
+	if got.Items[0] != "seed" || got.Meta["rev"] != 2 || len(got.Items) != 2 {
+		t.Fatalf("subscriber mutation leaked into stored state: %+v", got)
+	}
+	if firstPrev.Items[0] != "first-prev" || len(firstPrev.Items) != 1 {
+		t.Fatalf("expected first subscriber to own its prev copy, got %+v", firstPrev)
+	}
+	if firstNext.Items[0] != "first-callback" {
+		t.Fatalf("expected first subscriber to own its next copy, got %+v", firstNext)
+	}
+	if secondNext.Items[0] != "seed" || secondNext.Meta["rev"] != 2 {
+		t.Fatalf("one subscriber's mutation leaked into another's copy: %+v", secondNext)
+	}
+
+	// Mutating a received value later must not change the store or later snapshots.
+	secondNext.Items[1] = "later"
+	secondNext.Meta["rev"] = 7
+	h.Ctrl.Mutate(func(s *cartState) { s.Total = 9 })
+	got = h.Ctrl.Get()
+	if got.Items[1] != "pen" || got.Meta["rev"] != 2 || got.Total != 9 {
+		t.Fatalf("later mutation of a received value leaked into the store: %+v", got)
+	}
+	if secondNext.Items[1] != "pen" || secondNext.Meta["rev"] != 2 {
+		t.Fatalf("expected a fresh snapshot for the second write, got %+v", secondNext)
+	}
+}
+
+func TestNestedReferenceFieldsStayIsolated(t *testing.T) {
+	n := 1
+	initial := nestedRefState{
+		Inner: labelSet{Tags: []string{"a"}},
+		Rows:  [2][]int{{1}, {2}},
+		Ptr:   &n,
+	}
+	store := Define("nested", initial).WithHistory(4)
+	ctx := goxrt.NewContext()
+	h := store.Use(ctx)
+
+	var received nestedRefState
+	store.Subscribe(ctx, func(_, next nestedRefState) { received = next })
+
+	initial.Inner.Tags[0] = "tampered"
+	initial.Rows[0][0] = -1
+	*initial.Ptr = -1
+
+	next := h.Ctrl.Get()
+	next.Count = 1
+	h.Ctrl.Set(next)
+	next.Inner.Tags[0] = "caller"
+	next.Rows[1][0] = -2
+	*next.Ptr = -2
+	received.Inner.Tags[0] = "subscriber"
+	received.Rows[0][0] = -3
+	*received.Ptr = -3
+
+	got := h.Ctrl.Get()
+	if got.Inner.Tags[0] != "a" || got.Rows[0][0] != 1 || got.Rows[1][0] != 2 || *got.Ptr != 1 || got.Count != 1 {
+		t.Fatalf("nested references were shared with the store: %+v (ptr=%d)", got, *got.Ptr)
+	}
+	if !h.Ctrl.Undo() {
+		t.Fatal("expected undo to succeed")
+	}
+	got = h.Ctrl.Get()
+	if got.Inner.Tags[0] != "a" || got.Rows[0][0] != 1 || *got.Ptr != 1 || got.Count != 0 {
+		t.Fatalf("undo restored a shared snapshot: %+v (ptr=%d)", got, *got.Ptr)
+	}
+}
+
+func TestValueOnlyFlowSubscribersAndHistory(t *testing.T) {
+	store := DefineShared("point-shared", pointState{Label: "start"}).WithHistory(2)
+	ctx := goxrt.NewContext()
+	h := store.Use(ctx)
+
+	var prevs, nexts []pointState
+	store.Subscribe(ctx, func(prev, next pointState) {
+		prevs = append(prevs, prev)
+		nexts = append(nexts, next)
+		next.Grid[0] = 99
+	})
+
+	h.Ctrl.Mutate(func(s *pointState) { s.X = 1; s.Grid[0] = 1 })
+	h.Ctrl.Set(pointState{X: 2, Label: "two"})
+
+	want := []pointState{{X: 1, Label: "start", Grid: [3]float64{1}}, {X: 2, Label: "two"}}
+	if !reflect.DeepEqual(nexts, want) {
+		t.Fatalf("unexpected next snapshots: %+v", nexts)
+	}
+	if prevs[0] != (pointState{Label: "start"}) || prevs[1] != want[0] {
+		t.Fatalf("unexpected prev snapshots: %+v", prevs)
+	}
+	if got := h.Ctrl.Get(); got != want[1] {
+		t.Fatalf("expected %+v, got %+v", want[1], got)
+	}
+	if !h.Ctrl.Undo() || h.Ctrl.Get() != want[0] {
+		t.Fatalf("expected undo to restore %+v, got %+v", want[0], h.Ctrl.Get())
+	}
+}
+
+func BenchmarkValueFlowSetSync(b *testing.B) {
+	h := Define("bench-point", pointState{Label: "a"}).Use(goxrt.NewContext())
+	next := pointState{X: 1, Y: 2, Label: "b"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		h.Ctrl.Set(next)
+		h.Sync()
+	}
+}
+
+func BenchmarkReferenceFlowSetNoSubscribers(b *testing.B) {
+	value := cartState{Items: []string{"a", "b"}, Meta: map[string]int{"rev": 1}, Total: 3}
+	h := Define("bench-cart", value).Use(goxrt.NewContext())
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		h.Ctrl.Set(value)
+	}
+}
+
+func BenchmarkReferenceFlowSetOneSubscriber(b *testing.B) {
+	value := cartState{Items: []string{"a", "b"}, Meta: map[string]int{"rev": 1}, Total: 3}
+	store := Define("bench-cart-sub", value)
+	ctx := goxrt.NewContext()
+	h := store.Use(ctx)
+	store.Subscribe(ctx, func(_, _ cartState) {})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		h.Ctrl.Set(value)
+	}
+}

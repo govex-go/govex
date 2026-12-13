@@ -349,10 +349,11 @@ func (c *cell[S]) write(
 	if c.history != nil {
 		c.history.record(c.val)
 	}
-	prev = cloneValue(c.val)
-	current = cloneValue(value)
+	// Stored values are replaced, never modified in place, so prev and current
+	// can be returned as they are: Flow.write clones them for each subscriber.
+	prev = c.val
 	c.val = value
-	return prev, current, true
+	return prev, value, true
 }
 
 func (f *Flow[S]) stepFor(ctx *goxrt.Context, redo bool) bool {
@@ -594,13 +595,52 @@ func Batch(ctx *goxrt.Context, fn func()) {
 	ctx.Batch(fn)
 }
 
+// cloneNeeded caches, per reflect.Type, whether cloneValue must deep-copy a
+// value of that type.
+var cloneNeeded sync.Map
+
 func cloneValue[S any](v S) S {
+	if !needsClone(reflect.TypeFor[S]()) {
+		return v
+	}
 	rv := reflect.ValueOf(v)
 	if !rv.IsValid() {
 		return v
 	}
 	cloned := cloneReflect(rv)
 	return cloned.Interface().(S)
+}
+
+// needsClone reports whether cloneReflect can return anything other than a
+// plain copy for values of static type t. An interface type always needs it,
+// because its dynamic value may hold references.
+func needsClone(t reflect.Type) bool {
+	if cached, ok := cloneNeeded.Load(t); ok {
+		return cached.(bool)
+	}
+	need := t.Kind() == reflect.Interface || holdsClonedRefs(t)
+	cloneNeeded.Store(t, need)
+	return need
+}
+
+// holdsClonedRefs mirrors cloneReflect: it reports whether t contains a slice,
+// map, or pointer that cloneReflect would copy. Nested interface, chan, and
+// func values and unexported struct fields are shared by cloneReflect, so they
+// do not count.
+func holdsClonedRefs(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Slice, reflect.Map, reflect.Ptr:
+		return true
+	case reflect.Array:
+		return holdsClonedRefs(t.Elem())
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			if f := t.Field(i); f.IsExported() && holdsClonedRefs(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func cloneReflect(rv reflect.Value) reflect.Value {
