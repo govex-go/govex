@@ -304,7 +304,7 @@ func joinExportPattern(prefix, pattern string) string {
 	return p + c
 }
 
-var exportAnchorRE = regexp.MustCompile(`<a [^>]*href="(/[^"/#?][^"#?]*|/)[#?"]`)
+var exportAnchorRE = regexp.MustCompile(`<a\s+[^>]*href="(/[^"/#?][^"#?]*|/)[#?"]`)
 
 // exportInternalLinks returns the decoded, cleaned root-relative paths that
 // the anchors of a page point to, and separately the raw hrefs that cannot be
@@ -369,8 +369,23 @@ func validateExportBase(base string) error {
 	return nil
 }
 
+// exportSrcsetRE matches a whole srcset attribute, with its leading whitespace,
+// and not an attribute that merely ends in "srcset" such as data-srcset.
+var exportSrcsetRE = regexp.MustCompile(`\ssrcset="[^"]*"`)
+
+// exportPosterActionRE matches a root-relative poster or action attribute,
+// anchored to an attribute boundary so formaction, data-action and data-poster
+// are left alone. Group 1 is the attribute prefix, group 2 the first character
+// after the slash.
+var exportPosterActionRE = regexp.MustCompile(`(\s(?:poster|action)=")/([^/])`)
+
+// exportSrcsetCandidateRE matches a root-relative image candidate at the start
+// of a srcset value or after a comma, but not a protocol-relative "//" URL.
+var exportSrcsetCandidateRE = regexp.MustCompile(`(?:^|,\s*)/(?:[^/]|$)`)
+
 // rewriteExportHTML swaps client.js for the static shim and, when base is
-// set, prefixes root-relative href, src and content attributes with it.
+// set, prefixes root-relative href, src, content, poster, action and every
+// srcset candidate with it.
 func rewriteExportHTML(page, base string) string {
 	page = strings.ReplaceAll(page, `<script src="/_gox/client.js"></script>`, exportStaticShim)
 	if base == "" {
@@ -383,7 +398,23 @@ func rewriteExportHTML(page, base string) string {
 		page = strings.ReplaceAll(page, attr, strings.TrimSuffix(attr, `/`)+base+`/`)
 		page = strings.ReplaceAll(page, protoPlaceholder, attr+`/`)
 	}
-	return page
+	page = exportPosterActionRE.ReplaceAllStringFunc(page, func(m string) string {
+		sm := exportPosterActionRE.FindStringSubmatch(m)
+		return sm[1] + base + "/" + sm[2]
+	})
+	return exportSrcsetRE.ReplaceAllStringFunc(page, func(attr string) string {
+		lead := attr[:1]
+		attr = attr[1:]
+		const open = `srcset="`
+		value := attr[len(open) : len(attr)-1]
+		value = exportSrcsetCandidateRE.ReplaceAllStringFunc(value, func(c string) string {
+			// The candidate ends with "/" plus at most one character; insert
+			// the base before that final slash.
+			i := strings.LastIndex(c, "/")
+			return c[:i] + base + c[i:]
+		})
+		return lead + open + value + `"`
+	})
 }
 
 // checkExportOutDir refuses output directories whose replacement would delete

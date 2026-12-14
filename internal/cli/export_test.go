@@ -253,6 +253,35 @@ func TestExportInternalLinks(t *testing.T) {
 	}
 }
 
+func TestExportMultilineAnchorsAndBaseRewrite(t *testing.T) {
+	page := "<a\n  href=\"/docs\">a</a><a\thref=\"/guide\">b</a>"
+	want := []string{"/docs", "/guide"}
+	got, unsafe := exportInternalLinks(page)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("links: got %q, want %q", got, want)
+	}
+	if len(unsafe) != 0 {
+		t.Errorf("links: unexpected unsafe %q", unsafe)
+	}
+
+	in := `<img srcset="/a.png 1x, /b.png 2x, //cdn.example/c.png 3x" src="/d.png">` +
+		`<video poster="/p.jpg"></video><form action="/submit"></form>`
+	wantHTML := `<img srcset="/base/a.png 1x, /base/b.png 2x, //cdn.example/c.png 3x" src="/base/d.png">` +
+		`<video poster="/base/p.jpg"></video><form action="/base/submit"></form>`
+	if out := rewriteExportHTML(in, "/base"); out != wantHTML {
+		t.Errorf("rewrite: got %q, want %q", out, wantHTML)
+	}
+
+	// Attributes that only end in a rewritten name must keep their values.
+	inOther := `<button formaction="/x">b</button><div data-action="/y"></div>` +
+		`<video data-poster="/z"></video><img data-srcset="/s.png 1x" src="/d.png">`
+	wantOther := `<button formaction="/x">b</button><div data-action="/y"></div>` +
+		`<video data-poster="/z"></video><img data-srcset="/s.png 1x" src="/base/d.png">`
+	if out := rewriteExportHTML(inOther, "/base"); out != wantOther {
+		t.Errorf("rewrite non-url attrs: got %q, want %q", out, wantOther)
+	}
+}
+
 func TestCheckExportOutDirReplaceable(t *testing.T) {
 	root := t.TempDir()
 	projectDir := filepath.Join(root, "project")
