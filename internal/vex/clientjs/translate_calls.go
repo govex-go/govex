@@ -76,7 +76,11 @@ func (t *translator) call(x *ast.CallExpr) string {
 					args = append(args, t.value(a))
 				}
 			}
-			return t.name(id) + "(" + strings.Join(args, ", ") + ")"
+			call := t.name(id) + "(" + strings.Join(args, ", ") + ")"
+			if lit := t.assigns[t.object(id)]; lit != nil && t.asyncHandlers[lit] {
+				return t.emitAsyncClosureCall(id.Name, call)
+			}
+			return call
 		}
 		return t.refuse("calls %s", id.Name)
 	}
@@ -284,6 +288,16 @@ func (t *translator) emitServerFuncCall(sf serverFuncInfo, args []ast.Expr) stri
 	}
 	t.asyncHandlers[t.inHandler] = true
 	return fmt.Sprintf("(await ctx.CallServer(%q, [%s], %t))", sf.rpcName, t.args(args), sf.returnsGo)
+}
+
+// emitAsyncClosureCall awaits a call of a local closure that calls a server func, and
+// makes the enclosing handler async. It refuses the call during render.
+func (t *translator) emitAsyncClosureCall(name, call string) string {
+	if t.inHandler == nil {
+		return t.refuse("calls the async closure %s during render", name)
+	}
+	t.asyncHandlers[t.inHandler] = true
+	return "(await " + call + ")"
 }
 
 func (t *translator) jsVars(arg ast.Expr) string {
