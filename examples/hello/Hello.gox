@@ -96,17 +96,17 @@ export component HelloApp() {
             <section class="card">
                 <h2>Compteur réactif (Go)</h2>
                 <div class="row">
-                    <button onClick={onDec}>-1</button>
+                    <button type="button" onClick={onDec}>-1</button>
                     <span style={badgeStyle}>{count}</span>
-                    <button onClick={onInc}>+1</button>
+                    <button type="button" onClick={onInc}>+1</button>
                 </div>
             </section>
 
             <section class="card">
                 <h2>Pont Go ↔ Navigateur (@js)</h2>
                 <div class="row">
-                    <button onClick={onRename}>Changer mon nom (@js prompt)</button>
-                    <button onClick={@js(document.body.classList.toggle("dark"))}>
+                    <button type="button" onClick={onRename}>Changer mon nom (@js prompt)</button>
+                    <button type="button" onClick={@js(document.body.classList.toggle("dark"))}>
                         Toggle Dark Mode (100% client)
                     </button>
                 </div>
@@ -115,7 +115,7 @@ export component HelloApp() {
             <section class="card">
                 <h2>Messages (bind buffered + boucle for Go)</h2>
                 <form onSubmit={onAddMessage} class="row">
-                    <input bind={input} placeholder="Écris un message..." />
+                    <input aria-label="Message" bind={input} placeholder="Écris un message..." />
                     <button type="submit">Envoyer</button>
                 </form>
                 <ul>

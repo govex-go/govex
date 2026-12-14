@@ -72,15 +72,15 @@ export component App() {
 
             <section class="card">
                 <form class="add-form" onSubmit={onCreate}>
-                    <input bind={input} placeholder="Ajouter une tâche et appuyer sur Entrée..." />
+                    <input aria-label="Nouvelle tâche" bind={input} placeholder="Ajouter une tâche et appuyer sur Entrée..." />
                     <button class="btn" type="submit">Ajouter</button>
                 </form>
 
                 <div class="filters">
                     <div class="filter-group">
-                        <button class={filter == "all" ? "filter-btn active" : "filter-btn"} onClick={() => setFilter("all")}>Toutes</button>
-                        <button class={filter == "active" ? "filter-btn active" : "filter-btn"} onClick={() => setFilter("active")}>En cours</button>
-                        <button class={filter == "done" ? "filter-btn active" : "filter-btn"} onClick={() => setFilter("done")}>Terminées</button>
+                        <button type="button" class={filter == "all" ? "filter-btn active" : "filter-btn"} onClick={() => setFilter("all")}>Toutes</button>
+                        <button type="button" class={filter == "active" ? "filter-btn active" : "filter-btn"} onClick={() => setFilter("active")}>En cours</button>
+                        <button type="button" class={filter == "done" ? "filter-btn active" : "filter-btn"} onClick={() => setFilter("done")}>Terminées</button>
                     </div>
                     @go(
                         doneCount := 0
@@ -103,16 +103,16 @@ export component App() {
                             shown++
                             <li class={item.Done ? "task-item done" : "task-item"}>
                                 <div class="task-main">
-                                    <button class="btn btn-ghost btn-sm" onClick={() => onToggle(item.ID)}>
+                                    <button type="button" class="btn btn-ghost btn-sm" aria-label={item.Done ? "Marquer comme non terminée" : "Marquer comme terminée"} onClick={() => onToggle(item.ID)}>
                                         {item.Done ? "✓" : "○"}
                                     </button>
                                     <span class="task-title">{item.Title}</span>
                                     <Badge label={item.Status()} done={item.Done} />
                                 </div>
                                 <div class="task-actions">
-                                    <button class="btn btn-ghost btn-sm" onClick={() => onRename(item.ID, item.Title)}>Renommer</button>
-                                    <button class="btn btn-ghost btn-sm" onClick={() => onCopy(item.Title)}>Copier</button>
-                                    <button class="btn btn-danger btn-sm" onClick={() => onDelete(item.ID)}>✕</button>
+                                    <button type="button" class="btn btn-ghost btn-sm" onClick={() => onRename(item.ID, item.Title)}>Renommer</button>
+                                    <button type="button" class="btn btn-ghost btn-sm" onClick={() => onCopy(item.Title)}>Copier</button>
+                                    <button type="button" class="btn btn-danger btn-sm" aria-label="Supprimer la tâche" onClick={() => onDelete(item.ID)}>✕</button>
                                 </div>
                             </li>
                         }
@@ -124,7 +124,7 @@ export component App() {
 
                 <div class="footer-bar">
                     <span>Persistance disque : tasks.json (Go pur)</span>
-                    <button class="btn btn-ghost btn-sm" onClick={@js(window.scrollTo({top: 0, behavior: "smooth"}))}>
+                    <button type="button" class="btn btn-ghost btn-sm" onClick={@js(window.scrollTo({top: 0, behavior: "smooth"}))}>
                         ↑ Haut de page
                     </button>
                 </div>

@@ -7,7 +7,7 @@ export component Header(title string, subtitle string) {
                 <h1>{title}</h1>
                 <p>{subtitle}</p>
             </div>
-            <button class="btn btn-ghost" onClick={@js(document.body.classList.toggle("dark"))}>
+            <button type="button" class="btn btn-ghost" onClick={@js(document.body.classList.toggle("dark"))}>
                 🌓 Thème
             </button>
         </header>

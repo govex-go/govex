@@ -99,6 +99,33 @@ export component App() {
 	}
 }
 
+func TestRunCheckExamplesHaveNoAccessibilityWarnings(t *testing.T) {
+	for _, example := range []string{"hello", "taskboard"} {
+		t.Run(example, func(t *testing.T) {
+			outputPath := filepath.Join(t.TempDir(), "check-output.txt")
+			output, err := os.Create(outputPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer output.Close()
+
+			stdout := os.Stdout
+			defer func() { os.Stdout = stdout }()
+			os.Stdout = output
+			if err := runCheck([]string{filepath.Join("..", "..", "examples", example)}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(outputPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text := string(data); strings.Contains(text, "W035") || strings.Contains(text, "W037") {
+				t.Fatalf("unexpected accessibility warnings:\n%s", text)
+			}
+		})
+	}
+}
+
 func TestRunCheckProject(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, data string) {

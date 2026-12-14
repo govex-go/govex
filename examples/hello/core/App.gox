@@ -54,17 +54,17 @@ export component App() {
             <section class="card">
                 <h2>Reactive Counter (Go)</h2>
                 <div class="row">
-                    <button onClick={onDec}>-1</button>
+                    <button type="button" onClick={onDec}>-1</button>
                     <span style={badgeStyle}>{count}</span>
-                    <button onClick={onInc}>+1</button>
+                    <button type="button" onClick={onInc}>+1</button>
                 </div>
             </section>
 
             <section class="card">
                 <h2>Go ↔ Browser Bridge (@js)</h2>
                 <div class="row">
-                    <button onClick={onRename}>Change my name (@js prompt)</button>
-                    <button onClick={@js(document.body.classList.toggle("dark"))}>
+                    <button type="button" onClick={onRename}>Change my name (@js prompt)</button>
+                    <button type="button" onClick={@js(document.body.classList.toggle("dark"))}>
                         Toggle Dark Mode (100% client-side)
                     </button>
                 </div>
@@ -73,7 +73,7 @@ export component App() {
             <section class="card">
                 <h2>Messages (buffered bind + Go for loop)</h2>
                 <form onSubmit={onAddMessage} class="row">
-                    <input bind={input} placeholder="Write a message..." />
+                    <input aria-label="Message" bind={input} placeholder="Write a message..." />
                     <button type="submit">Send</button>
                 </form>
                 <ul>
