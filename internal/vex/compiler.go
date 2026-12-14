@@ -2,6 +2,7 @@ package vex
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
 	goparser "go/parser"
@@ -226,9 +227,22 @@ func (c *compiler) compile() ([]byte, error) {
 
 	formatted, err := format.Source(raw)
 	if err != nil {
-		return raw, fmt.Errorf("vex format generated Go: %w\n--- generated ---\n%s", err, string(raw))
+		return raw, fmt.Errorf("vex format generated Go: %w%s", err, sourceLine(raw, err))
 	}
 	return formatted, nil
+}
+
+// sourceLine quotes the line of generated code a syntax error points at.
+func sourceLine(src []byte, err error) string {
+	var list scanner.ErrorList
+	if !errors.As(err, &list) || len(list) == 0 {
+		return ""
+	}
+	lines := strings.Split(string(src), "\n")
+	if n := list[0].Pos.Line; n >= 1 && n <= len(lines) {
+		return "\n  in: " + strings.TrimSpace(lines[n-1])
+	}
+	return ""
 }
 
 func (c *compiler) validateTopLevelGoDecls() error {

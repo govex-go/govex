@@ -47,7 +47,7 @@ func translateExpr(expr string) string {
 		cond := strings.TrimSpace(expr[:qIdx])
 		ifTrue := strings.TrimSpace(expr[qIdx+1 : cIdx])
 		ifFalse := strings.TrimSpace(expr[cIdx+1:])
-		return fmt.Sprintf("goxrt.Ternary(%s, %s, %s)", cond, ifTrue, ifFalse)
+		return fmt.Sprintf("goxrt.Ternary(%s, %s, %s)", cond, translateExpr(ifTrue), translateExpr(ifFalse))
 	}
 	return expr
 }
@@ -55,7 +55,7 @@ func translateExpr(expr string) string {
 func findTopLevelTernary(s string) (int, int) {
 	depth := 0
 	inStr := byte(0)
-	qIdx := -1
+	qIdx, nested := -1, 0
 	for i := 0; i < len(s); i++ {
 		ch := s[i]
 		if inStr != 0 {
@@ -82,9 +82,13 @@ func findTopLevelTernary(s string) (int, int) {
 		case '?':
 			if depth == 0 && qIdx == -1 {
 				qIdx = i
+			} else if depth == 0 {
+				nested++ // a ? b ? c : d : e
 			}
 		case ':':
-			if depth == 0 && qIdx != -1 {
+			if depth == 0 && nested > 0 {
+				nested--
+			} else if depth == 0 && qIdx != -1 {
 				return qIdx, i
 			}
 		}
