@@ -15,6 +15,8 @@
   let activeTransition = null;
   let clientSeq = 0;
   let lastAck = 0;
+  let lastEventSeq = 0;
+  let restoredSeq = 0; // The last event whose ack put the fields back
   let pageHTML = ""; // The page as the server last described it; partial patches build on it
   let shownHTML = null; // The page on screen, which is behind pageHTML while a view transition starts
   let pageGen = 0; // Version of the page on screen, sent with every event
@@ -295,6 +297,12 @@
         clearPendingThroughAck();
       }
       if (msg.type === "ack") {
+        // Nothing changed in the HTML, but a handler may have put back a bound value. A
+        // sent value alone is not enough: "-" in a number field must stay while typing.
+        if (lastEventSeq > restoredSeq && lastAck >= lastEventSeq) {
+          restoredSeq = lastEventSeq;
+          syncFields("[data-gox-bind]");
+        }
         return;
       }
       if (msg.type === "mount") {
@@ -440,7 +448,10 @@
 
   function send(payload) {
     if (ws && ws.readyState === WebSocket.OPEN) {
-      if (payload.type === "event") payload.gen = pageGen;
+      if (payload.type === "event") {
+        payload.gen = pageGen;
+        lastEventSeq = payload.seq;
+      }
       ws.send(JSON.stringify(payload));
     }
   }
@@ -761,9 +772,14 @@
     }
     for (const [cur, next] of jobs) morphNode(cur, next);
 
-    // A field can need its value back although its HTML stayed the same, for example
-    // when a handler clears the text that was just typed.
-    for (const el of root.querySelectorAll("input, textarea, select")) {
+    syncFields("input, textarea, select");
+    return true;
+  }
+
+  // A field can need its value back although its HTML stayed the same, for example
+  // when a handler clears the text that was just typed.
+  function syncFields(selector) {
+    for (const el of root.querySelectorAll(selector)) {
       const next = el.cloneNode(true);
       if (el.__goxServerVal !== undefined) {
         if (el.tagName === "TEXTAREA" && !el.hasAttribute("value")) next.textContent = el.__goxServerVal;
@@ -771,7 +787,6 @@
       }
       morphNode(el, next);
     }
-    return true;
   }
 
   const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;

@@ -299,3 +299,14 @@ func TestSharedFlowWriteDoesNotWaitForOtherTabs(t *testing.T) {
 	}
 	close(comp.release)
 }
+
+// An event that changes no HTML is answered with an ack alone, so the client has to put
+// back a field that the handler cleared.
+func TestClientRestoresFieldsAfterAck(t *testing.T) {
+	js := string(clientJS)
+	start := strings.Index(js, `msg.type === "ack"`)
+	end := strings.Index(js, `msg.type === "mount"`)
+	if start < 0 || end < start || !strings.Contains(js[start:end], `syncFields("[data-gox-bind]")`) {
+		t.Error("client.js does not restore bound fields when an event is acknowledged")
+	}
+}
