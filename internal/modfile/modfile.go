@@ -1,6 +1,7 @@
 package modfile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,11 +49,14 @@ func Load(dir string) (*ModFile, error) {
 	path := filepath.Join(absDir, FileName)
 	data, err := os.ReadFile(path)
 	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("modfile: read %s: %w", path, err)
+		}
 		fileName = AltFileName
 		altPath := filepath.Join(absDir, AltFileName)
 		data, err = os.ReadFile(altPath)
 		if err != nil {
-			return nil, fmt.Errorf("modfile: read %s: %w", path, err)
+			return nil, fmt.Errorf("modfile: read %s: %w", altPath, err)
 		}
 	}
 	mf, err := ParseWithName(fileName, string(data))

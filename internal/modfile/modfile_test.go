@@ -117,6 +117,25 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestLoadDoesNotFallBackOnNonNotExistError(t *testing.T) {
+	dir := t.TempDir()
+	// A directory named _mod.gox fails to read with a non-ENOENT error (EISDIR).
+	if err := os.Mkdir(filepath.Join(dir, FileName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Load(dir)
+	if err == nil {
+		t.Fatal("Load error = nil, want read error for _mod.gox")
+	}
+	if strings.Contains(err.Error(), AltFileName) {
+		t.Fatalf("Load error = %v, want the _mod.gox read error, not a fallback to %s", err, AltFileName)
+	}
+	if !strings.Contains(err.Error(), filepath.Join(dir, FileName)) {
+		t.Fatalf("Load error = %v, want it to name %s", err, filepath.Join(dir, FileName))
+	}
+}
+
 func TestParseRejectsUnterminatedBlockComment(t *testing.T) {
 	for _, src := range []string{
 		"/* only a comment",
