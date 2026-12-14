@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ import (
 type Package struct {
 	Name       string // Such as ui
 	ImportPath string
+	Dir        string
 	Components []Component
 }
 
@@ -73,7 +75,7 @@ func TranslateDir(dir, genDir string, env []string) ([]Package, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		if comps := Translate(files, pkg, info); len(comps) > 0 {
-			pkgs = append(pkgs, Package{Name: p.Name, ImportPath: path, Components: comps})
+			pkgs = append(pkgs, Package{Name: p.Name, ImportPath: path, Dir: p.Dir, Components: comps})
 		}
 	}
 	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].ImportPath < pkgs[j].ImportPath })
@@ -144,6 +146,26 @@ func (im *importer) check(l *listed, info *types.Info) (*types.Package, []*ast.F
 		firstErr = nil
 	}
 	return pkg, files, firstErr
+}
+
+// RunsInBrowser reports whether client.js can run the component. It cannot pass on
+// parameters yet.
+func (c Component) RunsInBrowser() bool { return c.JS != "" && c.Props == 0 }
+
+// Register returns a Go file that belongs to p's package and registers c, so that the
+// browser runs it. Every component gets its own file, because the same import name can
+// mean different packages in two .gox files. header is the first line.
+func Register(p Package, c Component, header string) string {
+	imports := []string{"\tgoxrt \"github.com/newoxanamerym/GoVex/pkg/runtime\"\n"}
+	for name, path := range c.Imports {
+		if name != "goxrt" {
+			imports = append(imports, fmt.Sprintf("\t%s %q\n", name, path))
+		}
+	}
+	sort.Strings(imports)
+	args := []string{"(*" + c.Type + ")(nil)", strconv.Quote(p.Name + "." + strings.TrimSuffix(c.Type, "Component")), strconv.Quote(c.JS), strconv.Quote(Runtime)}
+	return fmt.Sprintf("%s\npackage %s\n\nimport (\n%s)\n\nfunc init() {\n\tgoxrt.RegisterClient(%s)\n}\n",
+		header, p.Name, strings.Join(imports, ""), strings.Join(append(args, c.Styles...), ",\n\t\t"))
 }
 
 // JS returns one script with the runtime and every translated component of pkgs. It

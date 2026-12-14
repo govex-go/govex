@@ -25,6 +25,7 @@ type clientMessage struct {
 	Binds map[string]string `json:"binds"`
 	Value any               `json:"value"`
 	Error string            `json:"error"`
+	Steps []replayStep      `json:"steps,omitempty"` // For "replay"
 }
 
 type serverMessage struct {
@@ -267,6 +268,14 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 			case sess.events <- msg:
 			default:
 				// Backpressure: drop excess events when the per-session queue is full
+			}
+
+		case "replay":
+			// Never dropped: it holds what the visitor did in a component so far.
+			select {
+			case sess.events <- msg:
+			case <-ctx.Done():
+				return
 			}
 
 		case "js_result":

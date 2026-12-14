@@ -8,30 +8,38 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/newoxanamerym/GoVex/internal/vex"
 	"github.com/newoxanamerym/GoVex/internal/vex/clientjs"
 )
 
-// ClientJS translates the components of a project that has been built to JavaScript. It
-// writes the script to .gox/client.js and returns its path with what became of every
-// component. Nothing loads the script yet.
-func (b *Builder) ClientJS() (string, []clientjs.Package, error) {
+// translateClientJS translates the components to JavaScript and adds a file for each
+// one that the browser can run, so the binary serves it.
+func (b *Builder) translateClientJS() ([]clientjs.Package, error) {
 	dir, env := b.ProjectDir, []string(nil)
 	if !b.HasCustomMain {
 		dir, env = b.WorkDir, append(os.Environ(), "GOWORK=off")
 	}
 	pkgs, err := clientjs.TranslateDir(dir, b.GenDir, env)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	if err := os.MkdirAll(b.WorkDir, 0o755); err != nil {
-		return "", nil, err
+	for _, p := range pkgs {
+		for i, c := range p.Components {
+			if !c.RunsInBrowser() {
+				continue
+			}
+			// The name ends in _gox.go so that a later build without --client-js removes the file.
+			path := filepath.Join(p.Dir, fmt.Sprintf("zz_client_%d_gox.go", i))
+			if err := os.WriteFile(path, []byte(clientjs.Register(p, c, vex.GeneratedHeader)), 0o644); err != nil {
+				return nil, err
+			}
+		}
 	}
-	path := filepath.Join(b.WorkDir, "client.js")
-	return path, pkgs, os.WriteFile(path, []byte(clientjs.JS(pkgs)), 0o644)
+	return pkgs, nil
 }
 
-// PrintClientJS lists which components can run in the browser and why the others cannot.
-func PrintClientJS(w io.Writer, path string, pkgs []clientjs.Package) {
+// PrintClientJS lists which components run in the browser and why the others cannot.
+func PrintClientJS(w io.Writer, pkgs []clientjs.Package) {
 	total, ready, width := 0, 0, 0
 	name := func(p clientjs.Package, c clientjs.Component) string {
 		return p.Name + "." + c.Name[len("New"):]
@@ -39,26 +47,29 @@ func PrintClientJS(w io.Writer, path string, pkgs []clientjs.Package) {
 	for _, p := range pkgs {
 		for _, c := range p.Components {
 			total++
-			if len(c.Reasons) == 0 {
+			if c.RunsInBrowser() {
 				ready++
 			}
 			width = max(width, utf8.RuneCountInString(name(p, c)))
 		}
 	}
-	fmt.Fprintf(w, "\n  %s\n", Bold(fmt.Sprintf("%d of %d components can run in the browser", ready, total)))
+	fmt.Fprintf(w, "\n  %s\n", Bold(fmt.Sprintf("%d of %d components run in the browser", ready, total)))
 	for _, p := range pkgs {
 		for _, c := range p.Components {
-			if len(c.Reasons) == 0 {
+			if c.RunsInBrowser() {
 				fmt.Fprintf(w, "  %s %s\n", Green("✓"), name(p, c))
 				continue
 			}
+			reasons := c.Reasons
+			if len(reasons) == 0 {
+				reasons = []string{"has parameters, which are not passed on yet"}
+			}
 			label := name(p, c) + strings.Repeat(" ", width-utf8.RuneCountInString(name(p, c)))
 			more := ""
-			if n := len(c.Reasons) - 1; n > 0 {
+			if n := len(reasons) - 1; n > 0 {
 				more = Dim(fmt.Sprintf(" (and %d more)", n))
 			}
-			fmt.Fprintf(w, "  %s %s  %s%s\n", Dim("·"), label, c.Reasons[0], more)
+			fmt.Fprintf(w, "  %s %s  %s%s\n", Dim("·"), label, reasons[0], more)
 		}
 	}
-	fmt.Fprintf(w, "  %s\n", Dim(path))
 }

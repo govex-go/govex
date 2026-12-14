@@ -329,6 +329,10 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		out = zw
 	}
 	w.WriteHeader(status)
+	components := ""
+	if goxrt.ClientScript() != "" {
+		components = `<script src="/_gox/components.js"></script>` + "\n  "
+	}
 	fmt.Fprintf(out, `<!DOCTYPE html>
 <html lang="%s">
 <head>
@@ -342,7 +346,7 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 <body>
   <div id="gox-root"%s>%s</div>
   <div id="gox-route-live-region" class="gox-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script src="/_gox/client.js"></script>
+  %s<script src="/_gox/client.js"></script>
 </body>
-</html>`, html.EscapeString(a.docLang()), html.EscapeString(docTitle), extraHead, escapeStyleContent(css), escapeStyleContent(dynCSS), digest, rootAttr, body.Bytes())
+</html>`, html.EscapeString(a.docLang()), html.EscapeString(docTitle), extraHead, escapeStyleContent(css), escapeStyleContent(dynCSS), digest, rootAttr, body.Bytes(), components)
 }

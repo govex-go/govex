@@ -25,6 +25,7 @@ import (
 	"github.com/newoxanamerym/GoVex/internal/modfile"
 	"github.com/newoxanamerym/GoVex/internal/parser"
 	"github.com/newoxanamerym/GoVex/internal/vex"
+	"github.com/newoxanamerym/GoVex/internal/vex/clientjs"
 	goxpkg "github.com/newoxanamerym/GoVex/pkg"
 )
 
@@ -35,6 +36,7 @@ type BuildStats struct {
 	VexTime     time.Duration
 	GoBuildTime time.Duration
 	OutputPath  string
+	Client      []clientjs.Package // With ClientJS, what became of every component
 }
 
 // Builder performs incremental Vex transpilation and Go compilation for a GoX project.
@@ -45,6 +47,7 @@ type Builder struct {
 	HasCustomMain    bool   // True if the user provides their own root `main.go`
 	ForceEmbeddedSDK bool   // Forces extracting the embedded runtime SDK into `.gox/_sdk/`
 	DefaultPort      int    // Default fallback port in generated main.go when PORT is unset (defaults to 3000)
+	ClientJS         bool   // Runs components in the browser where possible
 	sources          map[string]*goxSource
 }
 
@@ -463,6 +466,12 @@ func (b *Builder) Build(outputBin string, devMode bool) (BuildStats, error) {
 		// Custom mains skip ensureAutoMain but still need the root SDK workspace.
 		if err := b.EnsureGoMod(); err != nil {
 			return stats, err
+		}
+	}
+
+	if b.ClientJS {
+		if stats.Client, err = b.translateClientJS(); err != nil {
+			return stats, fmt.Errorf("client JavaScript: %w", err)
 		}
 	}
 

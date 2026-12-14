@@ -149,7 +149,7 @@ Usage:
   govex check [dir]                                Check project sources without building a binary
   govex doctor [dir]                               Diagnose local environment and project setup
   govex build [dir] [-o <binary>] [--port 3000] [--client-js] Compile .gox files with Vex and build a single native binary
-  govex export [dir] [--out dist] [--base /subpath] [--force] Export the app's pages as a static site (GitHub Pages, Netlify, ...)
+  govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force] Export the app's pages as a static site (GitHub Pages, Netlify, ...)
   govex lsp                                        Start the GoVex Language Server (LSP over stdio)
   govex parse <file.gox> [--json]                  Parse a .gox file and inspect its AST & resolved imports
   govex compile <file.gox> [--out <dir>] [--stdout] Compile a .gox file to Go using Vex
@@ -254,7 +254,7 @@ func runDoctor(args []string) error {
 	return nil
 }
 
-const exportUsage = "usage: govex export [dir] [--out dist] [--base /subpath] [--force]"
+const exportUsage = "usage: govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force]"
 
 func runExport(args []string) error {
 	opts, err := parseExportArgs(args)
@@ -287,6 +287,8 @@ func parseExportArgs(args []string) (cli.ExportOptions, error) {
 			opts.OutDir = strings.TrimPrefix(arg, "-o=")
 		case strings.HasPrefix(arg, "--base="):
 			opts.BasePath = strings.TrimPrefix(arg, "--base=")
+		case arg == "--client-js":
+			opts.ClientJS = true
 		case arg == "--force":
 			opts.Force = true
 		case strings.HasPrefix(arg, "-"):
@@ -359,6 +361,7 @@ func runBuild(dir, outBin string, port int, clientJS bool) error {
 	if err != nil {
 		return err
 	}
+	b.ClientJS = clientJS
 	if port > 0 {
 		b.DefaultPort = port
 	}
@@ -384,11 +387,7 @@ func runBuild(dir, outBin string, port int, clientJS bool) error {
 		cli.Dim(fmt.Sprintf("(%.2f MB) — Vex: %d file(s) in %dms, Go: %dms",
 			sizeMB, stats.GoxCompiled, stats.VexTime.Milliseconds(), stats.GoBuildTime.Milliseconds())))
 	if clientJS {
-		path, pkgs, err := b.ClientJS()
-		if err != nil {
-			return fmt.Errorf("client JavaScript: %w", err)
-		}
-		cli.PrintClientJS(os.Stdout, path, pkgs)
+		cli.PrintClientJS(os.Stdout, stats.Client)
 	}
 	return nil
 }

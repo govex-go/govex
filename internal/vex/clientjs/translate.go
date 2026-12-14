@@ -31,6 +31,11 @@ type Component struct {
 	// Styles are Go expressions, such as theme.Card, that the JavaScript reads from
 	// its styles argument by index. Their value does not depend on component state.
 	Styles []string
+	// Imports are the packages Styles need, by the name the expressions use.
+	Imports map[string]string
+
+	Type  string // Name of the Go type, such as CounterComponent
+	Props int    // Number of parameters besides ctx
 
 	// Reasons say why the component has to stay on the server, in source order.
 	Reasons []string
@@ -50,6 +55,7 @@ type translator struct {
 	temps   int
 
 	styles  []string
+	imports map[string]string
 	local   map[types.Object]string // Go text of local styles that never change
 	del     ast.Expr                // The slices.Delete call whose result replaces its argument
 	reasons []string
@@ -74,7 +80,7 @@ func Translate(files []*ast.File, pkg *types.Package, info *types.Info) []Compon
 			if !ok || !isConstructor(fn) {
 				continue
 			}
-			t := &translator{info: info, pkg: pkg, names: map[types.Object]string{}, taken: map[string]bool{}, local: map[types.Object]string{}}
+			t := &translator{info: info, pkg: pkg, names: map[types.Object]string{}, taken: map[string]bool{}, imports: map[string]string{}, local: map[types.Object]string{}}
 			out = append(out, t.component(fn))
 		}
 	}
@@ -113,7 +119,7 @@ func (t *translator) component(fn *ast.FuncDecl) Component {
 	}
 	t.flush()
 
-	c := Component{Name: fn.Name.Name, Styles: t.styles, Reasons: t.reasons}
+	c := Component{Name: fn.Name.Name, Type: fn.Type.Results.List[0].Type.(*ast.StarExpr).X.(*ast.Ident).Name, Props: len(params) - 3, Styles: t.styles, Imports: t.imports, Reasons: t.reasons}
 	if len(c.Reasons) == 0 {
 		c.JS = fmt.Sprintf("function %s(%s) {\nconst $comp = {};\n%s}\n", c.Name, strings.Join(params, ", "), t.out.String())
 	}
@@ -1425,6 +1431,9 @@ func (t *translator) source(e ast.Expr) string {
 		if id, ok := n.(*ast.Ident); ok {
 			if src, ok := t.local[t.object(id)]; ok {
 				names[id], id.Name = id.Name, "("+src+")"
+			}
+			if p, ok := t.info.Uses[id].(*types.PkgName); ok {
+				t.imports[p.Name()] = p.Imported().Path()
 			}
 		}
 		return true

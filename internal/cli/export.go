@@ -30,6 +30,9 @@ type ExportOptions struct {
 	// Force replaces OutDir even when it is not empty and holds no .nojekyll
 	// marker from an earlier export.
 	Force bool
+	// ClientJS runs components in the browser where possible, so that they also work on
+	// the exported pages.
+	ClientJS bool
 }
 
 // ExportResult describes a finished static export.
@@ -74,6 +77,7 @@ func Export(opts ExportOptions) (*ExportResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.ClientJS = opts.ClientJS
 	outDir, err := filepath.Abs(opts.OutDir)
 	if err != nil {
 		return nil, err
@@ -146,6 +150,11 @@ func Export(opts ExportOptions) (*ExportResult, error) {
 		return nil, err
 	}
 
+	if opts.ClientJS {
+		if err := exportScripts("http://"+addr, outDir); err != nil {
+			return nil, err
+		}
+	}
 	if staticDir != "" {
 		if err := copyExportDir(staticDir, outDir); err != nil {
 			return nil, fmt.Errorf("copy static assets: %w", err)
@@ -153,6 +162,31 @@ func Export(opts ExportOptions) (*ExportResult, error) {
 	}
 	fmt.Fprintf(logw, "Exported %d page(s) to %s\n", len(pages), outDir)
 	return &ExportResult{OutDir: outDir, Pages: pages}, nil
+}
+
+// exportScripts saves the scripts that run components in the browser.
+func exportScripts(baseURL, outDir string) error {
+	for _, name := range []string{"components.js", "client.js"} {
+		resp, err := http.Get(baseURL + "/_gox/" + name)
+		if err != nil {
+			return err
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return err
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			return nil // No component can run in the browser
+		}
+		if err := os.MkdirAll(filepath.Join(outDir, "_gox"), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outDir, "_gox", name), body, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func crawlExport(baseURL, outDir, base, staticDir string, seeds []string, logw io.Writer) ([]string, error) {
@@ -387,7 +421,12 @@ var exportSrcsetCandidateRE = regexp.MustCompile(`(?:^|,\s*)/(?:[^/]|$)`)
 // set, prefixes root-relative href, src, content, poster, action and every
 // srcset candidate with it.
 func rewriteExportHTML(page, base string) string {
-	page = strings.ReplaceAll(page, `<script src="/_gox/client.js"></script>`, exportStaticShim)
+	if strings.Contains(page, `<script src="/_gox/components.js"></script>`) {
+		// client.js runs the components, and does not look for a server.
+		page = strings.Replace(page, `<div id="gox-root"`, `<div id="gox-root" data-gox-static=""`, 1)
+	} else {
+		page = strings.ReplaceAll(page, `<script src="/_gox/client.js"></script>`, exportStaticShim)
+	}
 	if base == "" {
 		return page
 	}

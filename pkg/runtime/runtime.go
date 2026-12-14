@@ -58,6 +58,7 @@ type Context struct {
 	mu          sync.Mutex
 	pageHead    []HeadTag
 	evtSeq      int
+	evtPrefix   string // Set while a component the browser can run is rendered
 	children    map[string]*childEntry
 	styleRules  map[string]string
 	styleOrder  []string

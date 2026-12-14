@@ -102,20 +102,29 @@ During each render pass in `wsSession.pushPatch` and `handleIndex`:
 
 ## Components in the Browser
 
-`govex build --client-js` translates components to JavaScript that returns the same HTML, writes it to `.gox/client.js`, and lists every component with the first reason it has to stay on the server. Nothing loads the script yet: that is the next step of [RFC #87](https://github.com/newoxanamerym/GoVex/discussions/87).
+With `govex build --client-js`, components that can be translated to JavaScript run in the browser. Their clicks and inputs are handled at once, without a message to the server. `govex export --client-js` does the same, so these components also work on static pages. The build lists every component with the first reason it stays on the server:
 
 ```text
-3 of 24 components can run in the browser
+2 of 24 components run in the browser
 ✓ demos.SplitBill
 · demos.PackageSearch  calls play.SearchPackages (and 1 more)
 · demos.Stage          has a child component
 ```
 
+Nothing changes without the option, and the `.gox` files are the same either way.
+
+1. The server renders the first HTML as usual and marks the component's element with `data-gox-client`. The page also loads `/_gox/components.js`.
+2. `client.js` starts the component there, handles its events, and updates the element with the same code that applies patches.
+3. Patches for the rest of the page leave the element alone. Inside a list, give the component a `key`, as always.
+4. If JavaScript cannot give the same result as Go, such as a number past `2^53`, the browser sends what the visitor did so far. The server repeats it and runs the component from then on. After more than 500 steps the component starts again instead. On a static page there is no server, so the page keeps what it shows and logs an error.
+
+Keep in mind that the server does not see what happens in such a component. Its code is also public, because the browser downloads it.
+
 The translator (`internal/vex/clientjs`) reads the Go that Vex generated, with types from `go/types`. A component is translated as a whole or not at all:
 
 - **Translated:** `string`, `int`, `int64`, `float64`, `bool`, slices and structs of those, local functions, `if`, `switch`, `for`, and the parts of `strings`, `strconv`, `math`, `slices` and `fmt` listed in `translate.go`.
-- **Stays on the server:** child components, `@js`, goroutines, maps, pointers, calls to your own packages, package variables, and styles that depend on state.
-- **Checked while it runs:** a number past `2^53`, a bad index or a division by zero throws a `RangeError`, so the caller can hand the component back to the server.
+- **Stays on the server:** components with parameters, pages and layouts, child components, `@js`, goroutines, maps, pointers, calls to your own packages, package variables, and styles that depend on state.
+- **Checked while it runs:** a number past `2^53`, a bad index or a division by zero throws a `RangeError`, and the component goes back to the server.
 
 Slices need extra care, because two Go slices can share memory and JavaScript arrays cannot. Code where that would show, such as changing a list while another variable holds it, is refused (`slices.go`).
 
