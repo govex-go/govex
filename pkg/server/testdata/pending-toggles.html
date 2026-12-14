@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- Open this fixture in a browser. PASS means both toggles survive the stale patch and accept the acknowledged patch. -->
+<meta charset="utf-8">
+<title>GoVex pending toggle regression</title>
+<div id="gox-root"><input id="checkbox" type="checkbox" data-gox-on-change="toggle"><input id="radio" type="radio" data-gox-on-change="toggle"></div>
+<button id="other">Focus target</button>
+<output id="result">running</output>
+<script>
+  // Use the real client and DOM, but drive the server's response order locally.
+  const sent = [];
+  let socket;
+  window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(payload) { sent.push(JSON.parse(payload)); }
+  };
+</script>
+<script src="../client.js"></script>
+<script>
+  (async () => {
+    const result = document.getElementById("result");
+    const root = document.getElementById("gox-root");
+    const unchecked = root.innerHTML;
+    const controls = [...root.querySelectorAll("input")];
+    const patch = (html, ack) => socket.onmessage({data: JSON.stringify({type: "patch", html, ack})});
+    try {
+      for (const control of controls) {
+        control.click();
+        if (!control.checked) throw new Error(`click did not check ${control.id}`);
+      }
+      if (sent.length !== controls.length) throw new Error("missing change events");
+      document.getElementById("other").focus();
+      await patch(unchecked, 0);
+      for (const control of controls) {
+        if (!control.checked) throw new Error(`stale patch reset ${control.id} before ack`);
+      }
+      await patch(unchecked, sent.at(-1).seq);
+      for (const control of controls) {
+        if (control.checked) throw new Error(`acknowledged patch did not reset ${control.id}`);
+      }
+      result.textContent = "PASS";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+    }
+  })();
+</script>
