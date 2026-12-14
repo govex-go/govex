@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/newoxanamerym/GoVex/internal/modfile"
 	"github.com/newoxanamerym/GoVex/internal/parser"
 )
 
@@ -168,12 +169,13 @@ func checkGoMod() checkResult {
 		return checkResult{status: statusFail, label: fmt.Sprintf("go.mod: FAIL - %s exists but appears malformed (needs `module` and `go` lines)", modPath)}
 	}
 
-	modGoxPath := filepath.Join(projectDir, "_mod.gox")
-	if _, err := readFile(modGoxPath); err == nil {
-		return checkResult{status: statusOK, label: "_mod.gox: exists (go.mod not required for simple projects)"}
+	for _, name := range []string{modfile.FileName, modfile.AltFileName} {
+		if info, err := os.Stat(filepath.Join(projectDir, name)); err == nil && !info.IsDir() {
+			return checkResult{status: statusOK, label: name + ": exists (go.mod not required for simple projects)"}
+		}
 	}
 
-	return checkResult{status: statusFail, label: "go.mod: FAIL - no go.mod or _mod.gox found in project root (run `go mod init` or add _mod.gox)"}
+	return checkResult{status: statusFail, label: fmt.Sprintf("go.mod: FAIL - no go.mod, %s or %s found in project root (run `go mod init` or add a GoX manifest)", modfile.FileName, modfile.AltFileName)}
 }
 
 func readFile(path string) ([]byte, error) {

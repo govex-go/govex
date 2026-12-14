@@ -28,13 +28,19 @@ func TestDoctorMissingAppGox(t *testing.T) {
 }
 
 func TestDoctorModGoxNoGoMod(t *testing.T) {
-	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "_mod.gox"), []byte("map {\n\troot -> \"./App.gox\"\n}"), 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "App.gox"), []byte("mod app\n\nexport component App() { return <h1>Hello</h1>\n}"), 0o644)
-
-	code := Doctor(dir)
-	if code != 0 {
-		t.Fatalf("expected exit code 0 for project with _mod.gox and App.gox, got %d", code)
+	for _, name := range []string{"_mod.gox", "_mods.gox"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("map {\n\troot -> \"./App.gox\"\n}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "App.gox"), []byte("mod app\n\nexport component App() { return <h1>Hello</h1>\n}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if code := Doctor(dir); code != 0 {
+				t.Fatalf("Doctor returned %d for %s without go.mod; want 0", code, name)
+			}
+		})
 	}
 }
 
