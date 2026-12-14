@@ -44,6 +44,16 @@ func (s *wsSession) popPendingNavigate() (string, bool) {
 	return u, rep
 }
 
+// leavesApp reports whether target names a scheme or a host instead of a page of this app.
+func leavesApp(target string) bool {
+	target = strings.TrimSpace(strings.ReplaceAll(target, "\\", "/")) // As browsers read it
+	if strings.HasPrefix(target, "//") {
+		return true
+	}
+	i := strings.IndexAny(target, ":/?#")
+	return i > 0 && target[i] == ':'
+}
+
 func splitWSPath(raw string) (string, string) {
 	if raw == "" {
 		return "/", ""

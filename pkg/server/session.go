@@ -212,8 +212,13 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess.rtCtx.OnNavigate = func(target string, replace bool) {
-		p, q := splitWSPath(target)
-		sess.rtCtx.SetLocation(p, q)
+		if leavesApp(target) {
+			// The page stays as it is: a download link, for example, never replaces it.
+			sess.requestRender()
+		} else {
+			p, q := splitWSPath(target)
+			sess.rtCtx.SetLocation(p, q)
+		}
 		sess.setPendingNavigate(target, replace)
 	}
 

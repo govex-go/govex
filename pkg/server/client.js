@@ -194,6 +194,16 @@
   let scrollTimer = null;
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
+  // The URL of a page of this app, or null when href is invalid or leads elsewhere.
+  function routeURL(href) {
+    try {
+      const url = new URL(href, location.origin);
+      return url.origin === location.origin ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
   function saveScroll() {
     if (scrollTimer) {
       clearTimeout(scrollTimer);
@@ -310,6 +320,13 @@
           ? pageHTML.slice(0, msg.keep[0]) + changed + pageHTML.slice(pageHTML.length - msg.keep[1])
           : changed;
         pageHTML = html;
+        if (msg.url && !routeURL(msg.url)) {
+          // Not a page of this app. Only full web addresses are followed: a target such as
+          // "javascript:..." or "//host" may come from a visitor.
+          if (/^https?:\/\//i.test(msg.url)) location[msg.replace ? "replace" : "assign"](msg.url);
+          else console.error("GoVex: cannot navigate to " + msg.url);
+          return;
+        }
         const applyPatch = () => {
           pageGen = msg.gen || 0;
           if (typeof msg.title === "string" && msg.title !== "" && document.title !== msg.title) {
@@ -495,9 +512,11 @@
 
     const link = e.target.closest("a[data-gox-link]");
     if (link && root.contains(link)) {
-      if (!e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      // The browser handles links to other sites, new tabs and downloads.
+      const native = link.hasAttribute("download") || !/^(_self)?$/i.test(link.target);
+      const url = native ? null : routeURL(link.getAttribute("href") || "/");
+      if (url && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        const url = new URL(link.getAttribute("href") || "/", location.origin);
         const href = url.pathname + url.search;
         const replace = link.getAttribute("data-gox-replace") === "1";
         const cur = location.pathname + location.search;
