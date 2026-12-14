@@ -337,44 +337,36 @@ func (r *routerRootComponent) Render(w io.Writer) error {
 	const maxRedirects = 8
 	var redirectedTo string
 	var res MatchResult
+	settled := false
 
 	for hop := 0; hop < maxRedirects; hop++ {
 		res = r.tree.Match(r.ctx.CurrentPath())
 
-		if res.RedirectTo != "" {
-			nextPath, nextQuery := splitPathQuery(res.RedirectTo)
-			r.ctx.SetLocation(nextPath, nextQuery)
-			redirectedTo = res.RedirectTo
-			continue
+		target, redirecting := r.pendingRedirect(res)
+		if !redirecting {
+			settled = true
+			break
 		}
+		redirectedTo = target
+		if isExternalURL(target) {
+			// Leave the router: the browser navigates to the full URL.
+			settled = true
+			break
+		}
+		nextPath, nextQuery := splitPathQuery(target)
+		r.ctx.SetLocation(nextPath, nextQuery)
+	}
 
-		if res.Matched && len(res.Guards) > 0 {
-			reqCtx := r.ctx.ReqCtx
-			if reqCtx == nil {
-				reqCtx = context.Background()
-			}
-			blocked := false
-			for _, g := range res.Guards {
-				if redir, ok := g(reqCtx); !ok {
-					if redir == "" {
-						redir = "/"
-					}
-					nextPath, nextQuery := splitPathQuery(redir)
-					r.ctx.SetLocation(nextPath, nextQuery)
-					redirectedTo = redir
-					blocked = true
-					break
-				}
-			}
-			if blocked {
-				continue
-			}
-		}
-		break
+	if !settled {
+		r.ctx.SetStatus(500)
+		return fmt.Errorf("router: redirect loop at %q: still redirecting after %d hops (last target %q)", r.ctx.CurrentPath(), maxRedirects, redirectedTo)
 	}
 
 	if redirectedTo != "" && r.ctx.OnNavigate != nil {
 		r.ctx.OnNavigate(redirectedTo, true)
+	}
+	if isExternalURL(redirectedTo) {
+		return nil
 	}
 
 	activeLayouts := res.Layouts
@@ -415,6 +407,36 @@ func (r *routerRootComponent) Render(w io.Writer) error {
 
 	_, err := io.WriteString(w, "<div><h1>404 Not Found</h1></div>")
 	return err
+}
+
+// pendingRedirect returns the redirect target for res, from a Redirect entry
+// or a failing guard, and whether a redirect is pending.
+func (r *routerRootComponent) pendingRedirect(res MatchResult) (string, bool) {
+	if res.RedirectTo != "" {
+		return res.RedirectTo, true
+	}
+	if !res.Matched || len(res.Guards) == 0 {
+		return "", false
+	}
+	reqCtx := r.ctx.ReqCtx
+	if reqCtx == nil {
+		reqCtx = context.Background()
+	}
+	for _, g := range res.Guards {
+		if redir, ok := g(reqCtx); !ok {
+			if redir == "" {
+				redir = "/"
+			}
+			return redir, true
+		}
+	}
+	return "", false
+}
+
+// isExternalURL reports whether target is an absolute http(s) URL.
+func isExternalURL(target string) bool {
+	lower := strings.ToLower(target)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 func (r *routerRootComponent) mountLayouts(layouts []LayoutEntry) []goxrt.Component {
