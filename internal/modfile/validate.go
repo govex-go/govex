@@ -28,7 +28,11 @@ var reservedGoStdlib = map[string]bool{
 	"text": true, "time": true, "unicode": true,
 }
 
-func validateAliasKey(fileName, alias string, line, col int, definedLine map[string]int) *diag.Diagnostic {
+func validateAliasKey(
+	fileName, alias string,
+	line, col int,
+	definedLine map[string]int,
+) *diag.Diagnostic {
 	if prevLine, dup := definedLine[alias]; dup {
 		return &diag.Diagnostic{
 			File:     fileName,
@@ -36,7 +40,11 @@ func validateAliasKey(fileName, alias string, line, col int, definedLine map[str
 			Col:      col,
 			Code:     "E013",
 			Severity: diag.Error,
-			Message:  fmt.Sprintf("duplicate alias %q (already defined at line %d)", alias, prevLine),
+			Message: fmt.Sprintf(
+				"duplicate alias %q (already defined at line %d)",
+				alias,
+				prevLine,
+			),
 		}
 	}
 	if pkg, reserved := reservedGoXKeys[alias]; reserved {
@@ -68,7 +76,11 @@ func validateAliasKey(fileName, alias string, line, col int, definedLine map[str
 			Col:      col,
 			Code:     "E012",
 			Severity: diag.Error,
-			Message:  fmt.Sprintf("invalid alias %q: lowercase expected (%q)", alias, strings.ToLower(alias)),
+			Message: fmt.Sprintf(
+				"invalid alias %q: lowercase expected (%q)",
+				alias,
+				strings.ToLower(alias),
+			),
 		}
 	}
 	return nil
@@ -138,7 +150,12 @@ func (m *ModFile) ValidatePaths() diag.List {
 				Col:      e.TargetCol,
 				Code:     "W022",
 				Severity: diag.Warning,
-				Message:  fmt.Sprintf("%q and %q point to the same path (%s)", e.Alias, prevAlias, e.Target),
+				Message: fmt.Sprintf(
+					"%q and %q point to the same path (%s)",
+					e.Alias,
+					prevAlias,
+					e.Target,
+				),
 			})
 		} else {
 			seenTargets[joined] = e.Alias

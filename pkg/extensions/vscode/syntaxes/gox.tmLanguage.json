@@ -222,7 +222,7 @@
         "1": { "name": "keyword.control.go" },
         "2": { "name": "punctuation.section.parens.begin.gox" }
       },
-      "end": "^\\s*\\)",
+      "end": "^\\s*\\)|(?<=>)\\s*\\)",
       "endCaptures": {
         "0": { "name": "punctuation.section.parens.end.gox" }
       },

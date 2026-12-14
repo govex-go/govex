@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,6 +34,16 @@ func run(args []string) int {
 	case "init":
 		if err := runInit(args[1:]); err != nil {
 			cli.PrintBuildError("Init Error", err)
+			return 1
+		}
+	case "fmt":
+		if err := runFmt(args[1:]); err != nil {
+			var needsFormatting *cli.NeedsFormattingError
+			if errors.As(err, &needsFormatting) {
+				fmt.Fprintln(os.Stderr, needsFormatting)
+			} else {
+				cli.PrintBuildError("Fmt Error", err)
+			}
 			return 1
 		}
 
@@ -70,22 +81,12 @@ func run(args []string) int {
 			return 1
 		}
 	case "build":
-		dir := "."
-		outBin := ""
-		for i := 1; i < len(args); i++ {
-			switch args[i] {
-			case "-o", "--out":
-				if i+1 < len(args) {
-					outBin = args[i+1]
-					i++
-				}
-			default:
-				if dir == "." {
-					dir = args[i]
-				}
-			}
+		dir, outBin, port, clientJS, err := parseBuildArgs(args[1:])
+		if err != nil {
+			cli.PrintBuildError("Build Error", err)
+			return 1
 		}
-		if err := runBuild(dir, outBin); err != nil {
+		if err := runBuild(dir, outBin, port, clientJS); err != nil {
 			cli.PrintBuildError("Build Error", err)
 			return 1
 		}
@@ -158,12 +159,50 @@ Usage:
   govex dev [dir] [--port 3000]                    Start dev server with live reload & zero-downtime proxy
   govex check [dir]                                Check project sources without building a binary
   govex doctor [dir]                               Diagnose local environment and project setup
-  govex build [dir] [-o <binary>]                  Compile .gox files with Vex and build a single native binary
-  govex export [dir] [--out dist] [--base /subpath] [--force] Export the app's pages as a static site (GitHub Pages, Netlify, ...)
+  govex build [dir] [-o <binary>] [--port 3000] [--client-js] Compile .gox files with Vex and build a single native binary
+  govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force] Export the app's pages as a static site (GitHub Pages, Netlify, ...)
   govex lsp                                        Start the GoVex Language Server (LSP over stdio)
   govex parse <file.gox> [--json]                  Parse a .gox file and inspect its AST & resolved imports
   govex compile <file.gox> [--out <dir>] [--stdout] Compile a .gox file to Go using Vex
-  govex version                                    Print the GoVex CLI version`)
+  govex version                                    Print the GoVex CLI version
+  govex fmt [dir] [--check]                          Format a .gox file or directory`)
+}
+func runFmt(args []string) error {
+	dir := "."
+	hasDir := false
+	check := false
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--check":
+			check = true
+		case strings.HasPrefix(arg, "-"):
+			return fmt.Errorf("unknown fmt option %q", arg)
+		case hasDir:
+			return fmt.Errorf("usage: govex fmt [path] [--check]")
+		default:
+			dir = arg
+			hasDir = true
+		}
+
+	}
+
+	err := cli.Fmt(cli.FmtOptions{
+		Dir:   dir,
+		Check: check,
+	})
+
+	if err != nil {
+		return err
+	}
+
+	if !check {
+		fmt.Println("    govex formatted")
+	}
+
+	return nil
+
 }
 
 func runInit(args []string) error {
@@ -264,7 +303,7 @@ func runDoctor(args []string) error {
 	return nil
 }
 
-const exportUsage = "usage: govex export [dir] [--out dist] [--base /subpath] [--force]"
+const exportUsage = "usage: govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force]"
 
 func runExport(args []string) error {
 	opts, err := parseExportArgs(args)
@@ -297,6 +336,8 @@ func parseExportArgs(args []string) (cli.ExportOptions, error) {
 			opts.OutDir = strings.TrimPrefix(arg, "-o=")
 		case strings.HasPrefix(arg, "--base="):
 			opts.BasePath = strings.TrimPrefix(arg, "--base=")
+		case arg == "--client-js":
+			opts.ClientJS = true
 		case arg == "--force":
 			opts.Force = true
 		case strings.HasPrefix(arg, "-"):
@@ -315,10 +356,63 @@ func parseExportArgs(args []string) (cli.ExportOptions, error) {
 	return opts, nil
 }
 
-func runBuild(dir, outBin string) error {
+func parseBuildArgs(args []string) (dir, outBin string, port int, clientJS bool, err error) {
+	dir = "."
+	port = 3000
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "-o" || arg == "--out":
+			if i+1 >= len(args) {
+				return "", "", 0, false, fmt.Errorf("%s requires an output binary path", arg)
+			}
+			i++
+			outBin = args[i]
+		case arg == "-p" || arg == "--port":
+			if i+1 >= len(args) {
+				return "", "", 0, false, fmt.Errorf("%s requires a port number (1-65535)", arg)
+			}
+			i++
+			p, convErr := strconv.Atoi(args[i])
+			if convErr != nil || p < 1 || p > 65535 {
+				return "", "", 0, false, fmt.Errorf("invalid port %q: must be between 1 and 65535", args[i])
+			}
+			port = p
+		case strings.HasPrefix(arg, "--port="):
+			raw := strings.TrimPrefix(arg, "--port=")
+			p, convErr := strconv.Atoi(raw)
+			if convErr != nil || p < 1 || p > 65535 {
+				return "", "", 0, false, fmt.Errorf("invalid port %q: must be between 1 and 65535", raw)
+			}
+			port = p
+		case strings.HasPrefix(arg, "-p="):
+			raw := strings.TrimPrefix(arg, "-p=")
+			p, convErr := strconv.Atoi(raw)
+			if convErr != nil || p < 1 || p > 65535 {
+				return "", "", 0, false, fmt.Errorf("invalid port %q: must be between 1 and 65535", raw)
+			}
+			port = p
+		case arg == "--client-js":
+			clientJS = true
+		case strings.HasPrefix(arg, "-"):
+			return "", "", 0, false, fmt.Errorf("unknown build flag %q", arg)
+		default:
+			if dir == "." {
+				dir = arg
+			}
+		}
+	}
+	return dir, outBin, port, clientJS, nil
+}
+
+func runBuild(dir, outBin string, port int, clientJS bool) error {
 	b, err := cli.NewBuilder(dir)
 	if err != nil {
 		return err
+	}
+	b.ClientJS = clientJS
+	if port > 0 {
+		b.DefaultPort = port
 	}
 	if outBin == "" {
 		name := filepath.Base(b.ProjectDir)
@@ -341,6 +435,9 @@ func runBuild(dir, outBin string) error {
 		cli.Bold(stats.OutputPath),
 		cli.Dim(fmt.Sprintf("(%.2f MB) — Vex: %d file(s) in %dms, Go: %dms",
 			sizeMB, stats.GoxCompiled, stats.VexTime.Milliseconds(), stats.GoBuildTime.Milliseconds())))
+	if clientJS {
+		cli.PrintClientJS(os.Stdout, stats.Client)
+	}
 	return nil
 }
 

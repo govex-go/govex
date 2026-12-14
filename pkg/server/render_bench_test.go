@@ -39,8 +39,13 @@ func (c *benchListComp) Render(w io.Writer) error {
 var benchRenderSizes = []struct {
 	name string
 	rows int
+	head string
 }{
 	{name: "rows_10", rows: 10},
+	{name: "rows_10_head", rows: 10, head: `<meta name="description" content="Home">
+<meta property="og:title" content="Example">
+<link rel="icon" href="/favicon.svg">
+<link rel="canonical" href="https://example.com/">`},
 	{name: "rows_100", rows: 100},
 	{name: "rows_1000", rows: 1000},
 }
@@ -68,6 +73,7 @@ func BenchmarkSSRRender(b *testing.B) {
 			app := New("Bench", func(*goxrt.Context) goxrt.Component {
 				return &benchListComp{rows: size.rows}
 			})
+			app.HeadHTML = size.head
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			w := &discardResponseWriter{header: make(http.Header)}
 			app.ServeHTTP(w, req)
@@ -127,6 +133,7 @@ func BenchmarkWSPatchRender(b *testing.B) {
 			app := New("Bench", func(*goxrt.Context) goxrt.Component {
 				return &benchListComp{rows: size.rows}
 			})
+			app.HeadHTML = size.head
 			conn := &discardConn{}
 			sess := newBenchWSSession(app, conn)
 			defer sess.cancel()

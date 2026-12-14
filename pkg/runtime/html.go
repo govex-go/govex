@@ -42,7 +42,7 @@ func WriteEscaped(w io.Writer, val any) error {
 
 // WriteAttr writes an escaped HTML attribute ` name="val"`. A boolean attribute
 // such as disabled is written bare when val is true and left out when it is false.
-// URL-bearing attributes (`href`, `src`, `action`, `formaction`) are sanitized to block `javascript:` / `vbscript:` / unsafe `data:` schemes.
+// URL-bearing attributes (`href`, `src`, `xlink:href`, `action`, `formaction`, `poster`, `data`, `cite`, `srcset`) are sanitized to block `javascript:` / `vbscript:` / unsafe `data:` schemes.
 func WriteAttr(w io.Writer, name string, val any) error {
 	if on, ok := val.(bool); ok && isBooleanAttr(name) {
 		if !on {
@@ -50,7 +50,9 @@ func WriteAttr(w io.Writer, name string, val any) error {
 		}
 		val = ""
 	}
-	if isURLAttr(name) {
+	if strings.EqualFold(strings.TrimSpace(name), "srcset") {
+		val = sanitizeSrcset(valueToString(val))
+	} else if isURLAttr(name) {
 		val = sanitizeURL(valueToString(val))
 	}
 	if markup, ok := val.(HTML); ok {
@@ -89,11 +91,41 @@ func isBooleanAttr(name string) bool {
 
 func isURLAttr(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "href", "src", "action", "formaction":
+	case "href", "src", "xlink:href", "action", "formaction", "poster", "data", "cite":
 		return true
 	default:
 		return false
 	}
+}
+
+func sanitizeSrcset(raw string) string {
+	if raw == "" {
+		return raw
+	}
+	parts := strings.Split(raw, ",")
+	kept := make([]string, 0, len(parts))
+	for _, part := range parts {
+		candidate := strings.TrimSpace(part)
+		if candidate == "" {
+			continue
+		}
+		urlPart := candidate
+		desc := ""
+		if idx := strings.IndexAny(candidate, " \t\n\r"); idx != -1 {
+			urlPart = candidate[:idx]
+			desc = strings.TrimSpace(candidate[idx:])
+		}
+		safe := sanitizeURL(urlPart)
+		if safe == "" {
+			continue
+		}
+		if desc != "" {
+			kept = append(kept, safe+" "+desc)
+		} else {
+			kept = append(kept, safe)
+		}
+	}
+	return strings.Join(kept, ", ")
 }
 
 func sanitizeURL(raw string) string {

@@ -22,9 +22,13 @@ func bindKey(scope, name string) string {
 	if scope == "" {
 		return name
 	}
+	return name + "@" + scopeHash(scope)
+}
+
+func scopeHash(scope string) string {
 	h := fnv.New64a()
 	_, _ = io.WriteString(h, scope)
-	return name + "@" + strconv.FormatUint(h.Sum64(), 36)
+	return strconv.FormatUint(h.Sum64(), 36)
 }
 
 // RegisterBinder registers a state setter for an `<input bind={...}>` field rendered in the active pass of the
@@ -190,7 +194,7 @@ func (c *Context) NextEventID() string {
 	}
 	c.mu.Lock()
 	c.evtSeq++
-	id := "evt_" + strconv.Itoa(c.evtSeq)
+	id := "evt_" + c.evtPrefix + strconv.Itoa(c.evtSeq)
 	c.mu.Unlock()
 	return id
 }

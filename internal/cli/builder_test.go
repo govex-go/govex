@@ -62,6 +62,92 @@ export component App() {
 	}
 }
 
+func TestCompileGoxRebuildsImporters(t *testing.T) {
+	const header = `mod ui
+export component Header(first string, last string) {
+    return <h1>{first}{last}</h1>
+}`
+	dir := writeExportFiles(t, t.TempDir(), map[string]string{
+		"_mod.gox":          `map { ui -> "./ui/" }`,
+		"ui/Header.gox":     header,
+		"static/Banner.gox": "mod banner\nexport component Banner() { return <div>Banner</div> }",
+		"pages/Page.gox": `mod pages
+from "ui" use { Header }
+export component Page() {
+    return <div><Header first="A" last="B" /></div>
+}`,
+	})
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	writeExportFiles(t, dir, map[string]string{"ui/Header.gox": strings.ReplaceAll(header, "h1", "h2")})
+	if compiled, skipped, _, err := b.CompileGox(); err != nil || compiled != 1 || skipped != 2 {
+		t.Fatalf("body edit: compiled %d, skipped %d, err %v", compiled, skipped, err)
+	}
+	writeExportFiles(t, dir, map[string]string{"ui/Header.gox": strings.Replace(header, "first string, last string", "last string, first string", 1)})
+	if compiled, skipped, _, err := b.CompileGox(); err != nil || compiled != 2 || skipped != 1 {
+		t.Fatalf("signature edit: compiled %d, skipped %d, err %v", compiled, skipped, err)
+	}
+	if got := readExported(t, b.GenDir, "pages/page_gox.go"); !strings.Contains(got, `ui.NewHeader(ctx, "B", "A")`) {
+		t.Fatalf("caller did not use the updated parameter order:\n%s", got)
+	}
+	writeExportFiles(t, dir, map[string]string{"ui/Header.gox": strings.Replace(header, "export ", "", 1)})
+	if _, _, _, err := b.CompileGox(); err == nil || !strings.Contains(err.Error(), "E031") {
+		t.Fatalf("expected unexported component diagnostic, got %v", err)
+	}
+	writeExportFiles(t, dir, map[string]string{"ui/Header.gox": header})
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readExported(t, b.GenDir, "pages/page_gox.go"); !strings.Contains(got, `ui.NewHeader(ctx, "A", "B")`) {
+		t.Fatalf("stale caller after retry:\n%s", got)
+	}
+}
+
+func TestCompileGoxRemovesOrphanedOutput(t *testing.T) {
+	dir := writeExportFiles(t, t.TempDir(), map[string]string{
+		"ui/Old.gox": "mod ui\nexport component Header() { return <h1>Hello</h1> }\n",
+	})
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	readExported(t, b.GenDir, "ui/old_gox.go")
+	writeExportFiles(t, b.GenDir, map[string]string{"ui/manual_gox.go": "package ui\n"})
+	if err := os.Rename(filepath.Join(dir, "ui/Old.gox"), filepath.Join(dir, "ui/New.gox")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	readExported(t, b.GenDir, "ui/new_gox.go")
+	readExported(t, b.GenDir, "ui/manual_gox.go")
+	if _, err := os.Stat(filepath.Join(b.GenDir, "ui/old_gox.go")); !os.IsNotExist(err) {
+		t.Fatalf("orphaned output still present: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "ui/New.gox")); err != nil {
+		t.Fatal(err)
+	}
+	b, err = NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(b.GenDir, "ui/new_gox.go")); !os.IsNotExist(err) {
+		t.Fatalf("orphaned output after restart: %v", err)
+	}
+	readExported(t, b.GenDir, "ui/manual_gox.go")
+}
+
 func TestZeroBoilerplateCoreAppBuild(t *testing.T) {
 	dir := t.TempDir()
 	coreDir := filepath.Join(dir, "core")
@@ -160,6 +246,34 @@ func TestRenderErrorOverlayHTML(t *testing.T) {
 	}
 	if !strings.Contains(htmlOut, "/_gox/dev-status") {
 		t.Fatalf("overlay missing auto-reload polling script")
+	}
+}
+
+func TestBuildCustomMainWithGovexStyles(t *testing.T) {
+	t.Setenv("GOWORK", "auto")
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"go.mod":  "module demo\n\ngo 1.22\n",
+		"main.go": "package main\n\nfunc main() { _ = badge }\n",
+		"theme.go": `package main
+
+import "govex/styles"
+
+var badge = styles.Style{Color: styles.Colors.Blue600}
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ForceEmbeddedSDK = true
+	if _, err := b.Build(filepath.Join("dist", "app"), false); err != nil {
+		t.Fatalf("custom main build failed: %v", err)
 	}
 }
 
@@ -403,6 +517,13 @@ export component App() { return <div>ok</div> }
 
 func TestNativeGovexStylesInGoAndGoxFiles(t *testing.T) {
 	dir := t.TempDir()
+	// Resolve symlinks (e.g. /var -> /private/var on macOS) so the explicit
+	// GOWORK path and the child `go` process's canonical cwd agree; otherwise
+	// `go vet ./...` fails with "directory prefix . does not contain modules
+	// listed in go.work".
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module demo\n\ngo 1.22\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -458,10 +579,19 @@ export component App() {
 		t.Fatalf("govex build failed: %v", err)
 	}
 
+	// Resolve symlinks (e.g. macOS $TMPDIR /var -> /private/var) before passing
+	// GOWORK/cmd.Dir to the go tool: it compares the physical cwd (getcwd)
+	// against the literal GOWORK path and fails with "directory prefix .
+	// does not contain modules listed in go.work" when they differ only by
+	// a symlink component.
+	resolvedDir := dir
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		resolvedDir = resolved
+	}
 	for _, args := range [][]string{{"vet", "./..."}, {"test", "-count=1", "./..."}} {
 		cmd := exec.Command("go", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK="+filepath.Join(dir, "go.work"))
+		cmd.Dir = resolvedDir
+		cmd.Env = append(os.Environ(), "GOWORK="+filepath.Join(resolvedDir, "go.work"))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go %v failed: %v\n%s", args, err, out)
 		}
@@ -710,4 +840,82 @@ component Home() {
 	if strings.Contains(content, `":3000"`) {
 		t.Error("router-generated main.go still hardcodes :3000")
 	}
+}
+
+func TestBuilderDefaultPortCustom(t *testing.T) {
+	t.Run("standard app", func(t *testing.T) {
+		dir := t.TempDir()
+		appSrc := `mod __app__
+
+export component App() {
+    return <h1>CustomPort</h1>
+}
+`
+		if err := os.WriteFile(filepath.Join(dir, "App.gox"), []byte(appSrc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		b, err := NewBuilder(dir)
+		if err != nil {
+			t.Fatalf("NewBuilder: %v", err)
+		}
+		b.DefaultPort = 8080
+
+		outBin := filepath.Join(t.TempDir(), "app")
+		if _, err := b.Build(outBin, false); err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+
+		mainGo, err := os.ReadFile(filepath.Join(b.WorkDir, "main.go"))
+		if err != nil {
+			t.Fatalf("read generated main.go: %v", err)
+		}
+		content := string(mainGo)
+		if !strings.Contains(content, `port = "8080"`) {
+			t.Errorf("expected default port \"8080\" in generated main.go, got:\n%s", content)
+		}
+		if strings.Contains(content, `port = "3000"`) {
+			t.Errorf("unexpected fallback port \"3000\" in generated main.go")
+		}
+	})
+
+	t.Run("router app", func(t *testing.T) {
+		dir := t.TempDir()
+		appSrc := `mod __app__
+
+routes {
+    "/" -> Home
+}
+
+component Home() {
+    return <h1>Home</h1>
+}
+`
+		if err := os.WriteFile(filepath.Join(dir, "_app.gox"), []byte(appSrc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		b, err := NewBuilder(dir)
+		if err != nil {
+			t.Fatalf("NewBuilder: %v", err)
+		}
+		b.DefaultPort = 9090
+
+		outBin := filepath.Join(t.TempDir(), "app")
+		if _, err := b.Build(outBin, false); err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+
+		mainGo, err := os.ReadFile(filepath.Join(b.WorkDir, "main.go"))
+		if err != nil {
+			t.Fatalf("read generated main.go: %v", err)
+		}
+		content := string(mainGo)
+		if !strings.Contains(content, `port = "9090"`) {
+			t.Errorf("expected default port \"9090\" in router-generated main.go, got:\n%s", content)
+		}
+		if strings.Contains(content, `port = "3000"`) {
+			t.Errorf("unexpected fallback port \"3000\" in router-generated main.go")
+		}
+	})
 }

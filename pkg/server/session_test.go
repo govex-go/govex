@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bufio"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -41,6 +43,24 @@ func (c *panicTestComp) Render(w io.Writer) error {
 	return err
 }
 
+// readTestWSAck reads frames until the one acknowledging seq, returning it and the
+// error frames seen on the way.
+func readTestWSAck(t *testing.T, br *bufio.Reader, seq uint64) (serverMessage, []serverMessage) {
+	t.Helper()
+	var errs []serverMessage
+	for {
+		msg := readTestWSMessage(t, br)
+		if msg.Type == "error" {
+			errs = append(errs, msg)
+			continue
+		}
+		if msg.Ack != seq {
+			t.Fatalf("got ack %d, want %d (message %+v)", msg.Ack, seq, msg)
+		}
+		return msg, errs
+	}
+}
+
 func TestPanicStaysInsideTheSession(t *testing.T) {
 	app := New("Test", func(ctx *goxrt.Context) goxrt.Component { return &panicTestComp{ctx: ctx} })
 	ts := httptest.NewServer(app)
@@ -55,13 +75,17 @@ func TestPanicStaysInsideTheSession(t *testing.T) {
 	readTestWSMessage(t, br)
 	readTestWSMessage(t, otherBr)
 
-	// Every step is acknowledged, whatever fails inside it.
-	steps := []struct{ name, kind, id, html string }{
-		{"handler", "event", "boom", "count:10"},
-		{"next click", "event", "inc", "count:11"},
-		{"binder", "bind", "", ""},
-		{"render", "event", "breakRender", ""},
-		{"click after a failed render", "event", "inc", "count:12"},
+	// Every step is acknowledged, whatever fails inside it, and every panic first
+	// sends an error frame to this tab.
+	steps := []struct {
+		name, kind, id, html string
+		panics               bool
+	}{
+		{"handler", "event", "boom", "count:10", true},
+		{"next click", "event", "inc", "count:11", false},
+		{"binder", "bind", "", "", true},
+		{"render", "event", "breakRender", "", true},
+		{"click after a failed render", "event", "inc", "count:12", false},
 	}
 	for i, step := range steps {
 		seq := uint64(i + 1)
@@ -70,9 +94,12 @@ func TestPanicStaysInsideTheSession(t *testing.T) {
 			msg.Binds = map[string]string{"field": "x"}
 		}
 		sendTestWSMessage(t, conn, msg)
-		got := readTestWSMessage(t, br)
-		if got.Ack != seq {
-			t.Fatalf("%s: got ack %d, want %d", step.name, got.Ack, seq)
+		got, errs := readTestWSAck(t, br, seq)
+		if step.panics && len(errs) == 0 {
+			t.Fatalf("%s: expected an error frame before the ack", step.name)
+		}
+		if !step.panics && len(errs) != 0 {
+			t.Fatalf("%s: unexpected error frames %+v", step.name, errs)
 		}
 		if !strings.Contains(got.HTML, step.html) {
 			t.Fatalf("%s: got %q, want it to contain %q", step.name, got.HTML, step.html)
@@ -88,6 +115,77 @@ func TestPanicStaysInsideTheSession(t *testing.T) {
 	sendTestWSMessage(t, other, clientMessage{Type: "event", ID: "inc", Seq: 1})
 	if got := readTestWSMessage(t, otherBr); !strings.Contains(got.HTML, "count:1<") {
 		t.Fatalf("the other session stopped working: %q", got.HTML)
+	}
+}
+
+// A recovered panic is reported to the tab that caused it while the session keeps
+// its state. Production frames must not leak the panic or the stack.
+func TestPanicEmitsErrorFrameAndKeepsSession(t *testing.T) {
+	app := New("Test", func(ctx *goxrt.Context) goxrt.Component { return &panicTestComp{ctx: ctx} })
+	app.DevMode = false
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	conn, br := dialTestWS(t, ts.URL)
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	readTestWSMessage(t, br) // initial patch
+
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "boom", Seq: 1})
+	errMsg := readTestWSMessage(t, br)
+	if errMsg.Type != "error" || errMsg.Message == "" {
+		t.Fatalf("expected a non-empty error frame, got %+v", errMsg)
+	}
+	if strings.Contains(errMsg.Message, "handler failed") || strings.Contains(errMsg.Message, "panic") {
+		t.Fatalf("production error frame leaked the panic: %q", errMsg.Message)
+	}
+
+	patch, errs := readTestWSAck(t, br, 1)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected extra error frames: %+v", errs)
+	}
+	if !strings.Contains(patch.HTML, "count:10") {
+		t.Fatalf("state changed before the panic was lost: %q", patch.HTML)
+	}
+
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "inc", Seq: 2})
+	next, errs := readTestWSAck(t, br, 2)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected error frames after recovery: %+v", errs)
+	}
+	if !strings.Contains(next.HTML, "count:11") {
+		t.Fatalf("session stopped working after the panic: %q", next.HTML)
+	}
+}
+
+func TestPanicErrorFrameNamesPanicInDevMode(t *testing.T) {
+	app := New("Test", func(ctx *goxrt.Context) goxrt.Component { return &panicTestComp{ctx: ctx} })
+	app.DevMode = true
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	conn, br := dialTestWS(t, ts.URL)
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	readTestWSMessage(t, br)
+
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "boom", Seq: 1})
+	errMsg := readTestWSMessage(t, br)
+	if errMsg.Type != "error" || !strings.Contains(errMsg.Message, "handler failed") {
+		t.Fatalf("dev mode should name the panic, got %+v", errMsg)
+	}
+	readTestWSAck(t, br, 1)
+}
+
+func TestClientDispatchesGoxErrorEvent(t *testing.T) {
+	app := New("Test", func(*goxrt.Context) goxrt.Component { return &panicTestComp{} })
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_gox/client.js", nil))
+	js := rec.Body.String()
+	for _, marker := range []string{`msg.type === "error"`, `"gox:error"`, `data-gox-error`} {
+		if !strings.Contains(js, marker) {
+			t.Fatalf("expected %q in /_gox/client.js", marker)
+		}
 	}
 }
 
@@ -200,4 +298,15 @@ func TestSharedFlowWriteDoesNotWaitForOtherTabs(t *testing.T) {
 		t.Error("the write waited for another tab to render")
 	}
 	close(comp.release)
+}
+
+// An event that changes no HTML is answered with an ack alone, so the client has to put
+// back a field that the handler cleared.
+func TestClientRestoresFieldsAfterAck(t *testing.T) {
+	js := string(clientJS)
+	start := strings.Index(js, `msg.type === "ack"`)
+	end := strings.Index(js, `msg.type === "mount"`)
+	if start < 0 || end < start || !strings.Contains(js[start:end], `syncFields("[data-gox-bind]")`) {
+		t.Error("client.js does not restore bound fields when an event is acknowledged")
+	}
 }

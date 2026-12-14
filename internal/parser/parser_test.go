@@ -414,3 +414,30 @@ export component CartBadge() {
 		t.Errorf("expected plain Go statements with 'flow' preserved in GoLogic:\n%s", comp.GoLogic)
 	}
 }
+
+func TestParseServerFunc(t *testing.T) {
+	src := `mod notes
+
+server func SaveNote(title string, count int) (string, error) {
+	return title, nil
+}
+
+export component App() {
+	return <p>hi</p>
+}
+`
+	f, err := Parse(src)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if len(f.ServerFuncs) != 1 {
+		t.Fatalf("expected 1 ServerFunc, got %d", len(f.ServerFuncs))
+	}
+	if !strings.HasPrefix(f.ServerFuncs[0].Code, "func SaveNote(") {
+		t.Fatalf("unexpected ServerFunc code: %q", f.ServerFuncs[0].Code)
+	}
+
+	if _, err := Parse("mod app\nserver component Bad() { return <p>x</p> }\n"); err == nil {
+		t.Fatal("expected error for 'server component'")
+	}
+}

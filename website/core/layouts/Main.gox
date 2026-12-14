@@ -16,7 +16,7 @@ export component Main(nav *router.Nav) {
             <header class="site-header" data-home={home}>
                 <div style={theme.HeaderBar}>
                     <router.Link to="/" class="brand">
-                        <img src="/art/mascot.svg" alt="" width="44" height="35" />
+                        <img src="/art/mascot.svg" alt="" width="44" height="34" />
                         <span>GoVex</span>
                     </router.Link>
                     <div class="header-end">

@@ -3,11 +3,19 @@
 @font-face { font-family: "Red Hat Display"; src: url(fonts/red-hat-display.woff2) format("woff2"); font-weight: 700 900; font-display: swap; }
 @font-face { font-family: "Red Hat Text"; src: url(fonts/red-hat-text.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 @font-face { font-family: "Red Hat Mono"; src: url(fonts/red-hat-mono.woff2) format("woff2"); font-weight: 400 600; font-display: swap; }
+/* Fallbacks shown while a Red Hat font swaps in. Their overrides come from the
+   Red Hat files (ascent 101.8%, descent 30.5%, no line gap) and size-adjust
+   matches their x-height to Arial/system-ui (0.519em), so the swap does not
+   rewrap text and shift the layout underneath. */
+@font-face { font-family: "Red Hat Display Fallback"; src: local("Segoe UI"), local("Arial"); font-weight: 700 900; ascent-override: 101.8%; descent-override: 30.5%; line-gap-override: 0%; size-adjust: 96.5%; }
+@font-face { font-family: "Red Hat Text Fallback"; src: local("Segoe UI"), local("Arial"); font-weight: 400 700; ascent-override: 101.8%; descent-override: 30.5%; line-gap-override: 0%; size-adjust: 94%; }
+@font-face { font-family: "Red Hat Mono Fallback"; src: local("Consolas"), local("Courier New"); font-weight: 400 600; ascent-override: 101.8%; descent-override: 30.5%; line-gap-override: 0%; }
 
 :root {
-  --display: "Red Hat Display", "Segoe UI", system-ui, sans-serif;
-  --text: "Red Hat Text", "Segoe UI", system-ui, sans-serif;
-  --mono: "Red Hat Mono", ui-monospace, Consolas, monospace;
+  --display: "Red Hat Display", "Red Hat Display Fallback", "Segoe UI", system-ui, sans-serif;
+  --text: "Red Hat Text", "Red Hat Text Fallback", "Segoe UI", system-ui, sans-serif;
+  --mono: "Red Hat Mono", "Red Hat Mono Fallback", ui-monospace, Consolas, monospace;
+  scrollbar-gutter: stable;
   --sun: #ffd23f; --cobalt: #0057ff; --navy: #0b1120; --cyan: #00d4ff; --coral: #ff6b4a;
   scroll-padding-top: 96px;
 }
@@ -40,8 +48,13 @@ main { outline: none; }
 ::selection { background: var(--sun); color: var(--navy); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; }
 
-.skip { position: absolute; left: 20px; top: -80px; z-index: 50; padding: 10px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); font-weight: 700; text-decoration: none; }
-.skip:focus { top: 12px; }
+/* The live region and the skip link stay out of flow at a fixed spot. The skip
+   link is parked above the viewport with a transform and revealed the same way,
+   so neither its first paint nor a focus change on an SPA transition moves the
+   layout (transforms never count as layout shifts). */
+.gox-visually-hidden { position: absolute !important; top: 0 !important; left: 0 !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; contain: strict; }
+.skip { position: fixed; left: 20px; top: 12px; z-index: 50; padding: 10px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); font-weight: 700; text-decoration: none; transform: translateY(calc(-100% - 24px)); }
+.skip:focus, .skip:focus-visible { transform: none; }
 
 /* Pixel icons name things and line icons mark actions. The images are set in icons.css. */
 .px { display: inline-block; flex-shrink: 0; width: var(--s); height: var(--s); background: var(--on-light) center / contain no-repeat; image-rendering: pixelated; }
@@ -54,7 +67,7 @@ body.dark .card-art .px, body.dark .start .px { background-image: var(--on-light
 .site-header { position: sticky; top: 0; z-index: 30; background: var(--bg); border-bottom: 1px solid var(--rule); }
 .site-header[data-home="true"] { position: relative; background: var(--sun); border-color: transparent; color: var(--navy); --ink: #0b1120; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font: 900 20px/24px var(--display); letter-spacing: -.02em; }
-.brand img { display: block; }
+.brand img { display: block; width: 44px; height: auto; aspect-ratio: 92 / 72; }
 .header-end { display: flex; align-items: center; gap: 4px; margin-right: -10px; }
 .icon-btn { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink); }
 .icon-btn:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
@@ -199,10 +212,14 @@ pre:focus-visible { outline-color: var(--sun); outline-offset: -3px; }
 .card-art .px { transition: transform .18s cubic-bezier(.2, .8, .3, 1); }
 .card:hover .card-art .px { transform: translateY(-6px); }
 .card-board { display: none; max-width: 88%; height: 82%; }
+.board-wall { aspect-ratio: 1000 / 600; }
+.board-mine { aspect-ratio: 464 / 212; }
 .cobalt { background: var(--cobalt); } .sun { background: var(--sun); } .cyan { background: var(--cyan); } .ice { background: #dde8ff; } .blush { background: #ffe3dc; }
-.card-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--ink); font: 800 22px/28px var(--display); letter-spacing: -.02em; }
+.card-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; color: var(--ink); font: 800 22px/28px var(--display); letter-spacing: -.02em; }
 .card-title .ic { color: var(--link); }
-.card-text { margin-top: 2px; font-size: 16px; line-height: 25px; }
+/* Two lines are reserved so a font swap rewrapping a summary cannot grow the
+   card and push the row below it. */
+.card-text { margin-top: 2px; min-height: 50px; font-size: 16px; line-height: 25px; }
 @media (min-width: 1024px) {
   .card-art { height: 264px; }
   .gallery[data-all="true"] .card:nth-child(1), .gallery[data-all="true"] .card:nth-child(7) { grid-column: span 2; }
@@ -356,7 +373,10 @@ section > .table thead th { padding: 11px 24px; font-size: 14px; }
 .wire h2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--rule); background: var(--soft); color: var(--ink); font: 800 19px/26px var(--display); letter-spacing: -.02em; }
 .wire h2 span { color: var(--mute); font: 400 15px/24px var(--text); letter-spacing: 0; }
 @media (max-width: 479px) { .wire h2 span { display: none; } }
-wire-log { display: block; }
+/* The log draws 41px rows into its shadow root; reserve them up front. */
+wire-log { display: block; min-height: 41px; }
+wire-log[rows="2"] { min-height: 82px; }
+wire-log[rows="4"] { min-height: 164px; }
 .behind { display: flex; align-items: center; gap: 18px; color: var(--ink); font: 800 22px/28px var(--display); letter-spacing: -.02em; text-decoration: none; }
 .behind:hover span { text-decoration: underline; text-underline-offset: 4px; }
 .behind small { text-decoration: none; }
@@ -459,8 +479,8 @@ section .wall { padding: 0; }
 .cell[data-bad="true"] { color: var(--bad); font-size: 14px; }
 .cell[aria-pressed="true"], .cell:focus-visible { border-radius: 0; outline: 3px solid var(--blue); outline-offset: -3px; }
 
-.fractal { position: relative; overflow: hidden; border-radius: 8px; background: var(--navy); }
-.fractal img { display: block; width: 100%; }
+.fractal { position: relative; overflow: hidden; aspect-ratio: 512 / 320; border-radius: 8px; background: var(--navy); }
+.fractal img { display: block; width: 100%; height: auto; aspect-ratio: 512 / 320; }
 .fractal-areas { position: absolute; inset: 0; display: grid; grid-template: repeat(5, 1fr) / repeat(8, 1fr); }
 .fractal-areas button { padding: 0; border: 0; background: none; cursor: zoom-in; }
 .fractal-areas button:hover, .fractal-areas button:focus-visible { box-shadow: inset 0 0 0 2px #fff; outline: none; }

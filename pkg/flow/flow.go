@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"reflect"
 	"sync"
 
@@ -124,6 +125,15 @@ type cell[S any] struct {
 	history *history[S]
 }
 
+type effectSubscription[S any] struct {
+	ctx *goxrt.Context
+	fn  func(prev, next S)
+}
+
+type sharedSubscription struct {
+	stop func() bool
+}
+
 // Flow represents a decentralized, session-isolated (or opt-in shared) reactive state container.
 type Flow[S any] struct {
 	name       string
@@ -133,7 +143,10 @@ type Flow[S any] struct {
 	shared     *cell[S]
 
 	mu   sync.RWMutex
-	subs map[*goxrt.Context]struct{}
+	subs map[*goxrt.Context]*sharedSubscription
+
+	callbacks      map[uint64]effectSubscription[S]
+	nextCallbackID uint64
 }
 
 // Define declares a session-isolated flow backed by each session's Context vault.
@@ -174,11 +187,17 @@ func (f *Flow[S]) WithEqual(eq func(prev, next S) bool) *Flow[S] {
 	return newFlow(f.name, f.initial, f.IsShared(), f.maxHistory, eq)
 }
 
-func newFlow[S any](name string, initial S, shared bool, maxSteps int, eq func(prev, next S) bool) *Flow[S] {
+func newFlow[S any](
+	name string,
+	initial S,
+	shared bool,
+	maxSteps int,
+	eq func(prev, next S) bool,
+) *Flow[S] {
 	f := &Flow[S]{name: name, initial: cloneValue(initial), maxHistory: maxSteps, equal: eq}
 	if shared {
 		f.shared = f.newCell()
-		f.subs = make(map[*goxrt.Context]struct{})
+		f.subs = make(map[*goxrt.Context]*sharedSubscription)
 	}
 	return f
 }
@@ -221,20 +240,25 @@ func (f *Flow[S]) subscribe(ctx *goxrt.Context) {
 		return
 	}
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.subs == nil {
-		f.subs = make(map[*goxrt.Context]struct{})
+		f.subs = make(map[*goxrt.Context]*sharedSubscription)
 	}
-	_, already := f.subs[ctx]
-	if !already {
-		f.subs[ctx] = struct{}{}
+	if _, already := f.subs[ctx]; already {
+		return
 	}
-	f.mu.Unlock()
-
-	if !already && ctx.ReqCtx != nil {
-		go func() {
-			<-ctx.ReqCtx.Done()
-			f.Unsubscribe(ctx)
-		}()
+	sub := &sharedSubscription{}
+	f.subs[ctx] = sub
+	if req := ctx.ReqCtx; req != nil && req.Done() != nil {
+		sub.stop = context.AfterFunc(req, func() {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			// A callback already running when we unsubscribed must not
+			// remove a later subscription for the same runtime context.
+			if f.subs[ctx] == sub {
+				delete(f.subs, ctx)
+			}
+		})
 	}
 }
 
@@ -244,11 +268,23 @@ func (f *Flow[S]) Unsubscribe(ctx *goxrt.Context) {
 		return
 	}
 	f.mu.Lock()
+	sub := f.subs[ctx]
 	delete(f.subs, ctx)
 	f.mu.Unlock()
+	if sub != nil && sub.stop != nil {
+		sub.stop()
+	}
 }
 
-func (f *Flow[S]) notifyShared() {
+// notifyShared asks every subscriber to re-render after a write made through
+// writer. Another subscriber with a session hook gets the request through
+// ctx.Update, so its own session worker is the only goroutine that renders it. When
+// Update refuses (the update queue is full, the session has ended, or the context
+// renders once for SSR), and for a context with no session hook, as in component
+// tests, the subscriber is marked dirty directly. So is the writer's own context, as
+// before: a write from an event handler is rendered right after the handler, and a
+// Batch on the writer's context still coalesces its writes.
+func (f *Flow[S]) notifyShared(writer *goxrt.Context) {
 	f.mu.RLock()
 	targets := make([]*goxrt.Context, 0, len(f.subs))
 	for sub := range f.subs {
@@ -257,13 +293,15 @@ func (f *Flow[S]) notifyShared() {
 	f.mu.RUnlock()
 
 	for _, sub := range targets {
-		sub.MarkDirty()
+		if sub == writer || !sub.QueuesUpdates() || !sub.Update(nil) {
+			sub.MarkDirty()
+		}
 	}
 }
 
 func (f *Flow[S]) notify(ctx *goxrt.Context) {
 	if f.IsShared() {
-		f.notifyShared()
+		f.notifyShared(ctx)
 	} else if ctx != nil {
 		ctx.MarkDirty()
 	}
@@ -285,25 +323,50 @@ func (f *Flow[S]) mutateFor(ctx *goxrt.Context, fn func(*S)) {
 }
 
 func (f *Flow[S]) write(ctx *goxrt.Context, next func(S) S) {
-	if f.cellFor(ctx).write(next, f.equal) {
-		f.notify(ctx)
+
+	prev, nex, written := f.cellFor(ctx).write(next, f.equal)
+	if !written {
+		return
 	}
+
+	var callbacks []func(S, S)
+	f.mu.RLock()
+
+	for _, sub := range f.callbacks {
+		if f.IsShared() || sub.ctx == ctx {
+			callbacks = append(callbacks, sub.fn)
+		}
+	}
+
+	f.mu.RUnlock()
+
+	for _, callback := range callbacks {
+		callback(cloneValue(prev), cloneValue(nex))
+	}
+
+	f.notify(ctx)
 }
 
 // write stores next(current) and reports whether it did; it stores nothing
 // when equal reports the new value equal to the current one.
-func (c *cell[S]) write(next func(S) S, equal func(prev, next S) bool) bool {
+func (c *cell[S]) write(
+	next func(S) S,
+	equal func(prev, next S) bool,
+) (prev S, current S, written bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	value := next(c.val)
 	if equal != nil && equal(c.val, value) {
-		return false
+		return prev, current, false
 	}
 	if c.history != nil {
 		c.history.record(c.val)
 	}
+	// Stored values are replaced, never modified in place, so prev and current
+	// can be returned as they are: Flow.write clones them for each subscriber.
+	prev = c.val
 	c.val = value
-	return true
+	return prev, value, true
 }
 
 func (f *Flow[S]) stepFor(ctx *goxrt.Context, redo bool) bool {
@@ -327,7 +390,11 @@ func (f *Flow[S]) canStepFor(ctx *goxrt.Context, redo bool) bool {
 	return c.history != nil && c.history.canStep(redo)
 }
 
-func (f *Flow[S]) boundController(ctx *goxrt.Context, read func() S, afterWrite func()) Controller[S] {
+func (f *Flow[S]) boundController(
+	ctx *goxrt.Context,
+	read func() S,
+	afterWrite func(),
+) Controller[S] {
 	return Controller[S]{
 		get: read,
 		set: func(next S) {
@@ -375,7 +442,11 @@ type ActionFlow[S, A any] struct {
 }
 
 // DefineWithActions declares a session-isolated flow with a custom Actions namespace built from its Controller.
-func DefineWithActions[S, A any](name string, initial S, build func(ctrl Controller[S]) A) *ActionFlow[S, A] {
+func DefineWithActions[S, A any](
+	name string,
+	initial S,
+	build func(ctrl Controller[S]) A,
+) *ActionFlow[S, A] {
 	return &ActionFlow[S, A]{
 		core:  Define(name, initial),
 		build: build,
@@ -383,7 +454,11 @@ func DefineWithActions[S, A any](name string, initial S, build func(ctrl Control
 }
 
 // DefineSharedWithActions declares a shared multi-session flow with a custom Actions namespace.
-func DefineSharedWithActions[S, A any](name string, initial S, build func(ctrl Controller[S]) A) *ActionFlow[S, A] {
+func DefineSharedWithActions[S, A any](
+	name string,
+	initial S,
+	build func(ctrl Controller[S]) A,
+) *ActionFlow[S, A] {
 	return &ActionFlow[S, A]{
 		core:  DefineShared(name, initial),
 		build: build,
@@ -431,6 +506,44 @@ func (af *ActionFlow[S, A]) Use(ctx *goxrt.Context) *ActionHandle[S, A] {
 	return h
 }
 
+func (af *ActionFlow[S, A]) Subscribe(ctx *goxrt.Context, fn func(prev, next S)) func() {
+	return af.core.Subscribe(ctx, fn)
+}
+
+// use Subscribe to will make persistence, telemetry, and side effects seamless when a flow's state changes.
+func (f *Flow[S]) Subscribe(ctx *goxrt.Context, fn func(prev, next S)) func() {
+	f.mu.Lock()
+	if f.callbacks == nil {
+		f.callbacks = make(map[uint64]effectSubscription[S])
+	}
+
+	f.nextCallbackID++
+	id := f.nextCallbackID
+
+	f.callbacks[id] = effectSubscription[S]{ctx: ctx, fn: fn}
+
+	f.mu.Unlock()
+
+	remove := func() { f.remove(id) }
+
+	if ctx == nil || ctx.ReqCtx == nil {
+		return remove
+	}
+
+	stop := context.AfterFunc(ctx.ReqCtx, remove)
+
+	return func() {
+		stop()
+		remove()
+	}
+}
+
+func (f *Flow[S]) remove(id uint64) {
+	f.mu.Lock()
+	delete(f.callbacks, id)
+	f.mu.Unlock()
+}
+
 // DerivedFlow is a read-only computed flow derived from one, two, or three upstream Readable flows.
 type DerivedFlow[R any] struct {
 	compute func(ctx *goxrt.Context) R
@@ -446,7 +559,11 @@ func Derived[S, R any](source Readable[S], compute func(S) R) *DerivedFlow[R] {
 }
 
 // Derived2 creates a read-only flow computed from two upstream Readable flows.
-func Derived2[S1, S2, R any](s1 Readable[S1], s2 Readable[S2], compute func(S1, S2) R) *DerivedFlow[R] {
+func Derived2[S1, S2, R any](
+	s1 Readable[S1],
+	s2 Readable[S2],
+	compute func(S1, S2) R,
+) *DerivedFlow[R] {
 	return &DerivedFlow[R]{
 		compute: func(ctx *goxrt.Context) R {
 			return compute(s1.readFor(ctx), s2.readFor(ctx))
@@ -455,7 +572,12 @@ func Derived2[S1, S2, R any](s1 Readable[S1], s2 Readable[S2], compute func(S1, 
 }
 
 // Derived3 creates a read-only flow computed from three upstream Readable flows.
-func Derived3[S1, S2, S3, R any](s1 Readable[S1], s2 Readable[S2], s3 Readable[S3], compute func(S1, S2, S3) R) *DerivedFlow[R] {
+func Derived3[S1, S2, S3, R any](
+	s1 Readable[S1],
+	s2 Readable[S2],
+	s3 Readable[S3],
+	compute func(S1, S2, S3) R,
+) *DerivedFlow[R] {
 	return &DerivedFlow[R]{
 		compute: func(ctx *goxrt.Context) R {
 			return compute(s1.readFor(ctx), s2.readFor(ctx), s3.readFor(ctx))
@@ -486,13 +608,52 @@ func Batch(ctx *goxrt.Context, fn func()) {
 	ctx.Batch(fn)
 }
 
+// cloneNeeded caches, per reflect.Type, whether cloneValue must deep-copy a
+// value of that type.
+var cloneNeeded sync.Map
+
 func cloneValue[S any](v S) S {
+	if !needsClone(reflect.TypeFor[S]()) {
+		return v
+	}
 	rv := reflect.ValueOf(v)
 	if !rv.IsValid() {
 		return v
 	}
 	cloned := cloneReflect(rv)
 	return cloned.Interface().(S)
+}
+
+// needsClone reports whether cloneReflect can return anything other than a
+// plain copy for values of static type t. An interface type always needs it,
+// because its dynamic value may hold references.
+func needsClone(t reflect.Type) bool {
+	if cached, ok := cloneNeeded.Load(t); ok {
+		return cached.(bool)
+	}
+	need := t.Kind() == reflect.Interface || holdsClonedRefs(t)
+	cloneNeeded.Store(t, need)
+	return need
+}
+
+// holdsClonedRefs mirrors cloneReflect: it reports whether t contains a slice,
+// map, or pointer that cloneReflect would copy. Nested interface, chan, and
+// func values and unexported struct fields are shared by cloneReflect, so they
+// do not count.
+func holdsClonedRefs(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Slice, reflect.Map, reflect.Ptr:
+		return true
+	case reflect.Array:
+		return holdsClonedRefs(t.Elem())
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			if f := t.Field(i); f.IsExported() && holdsClonedRefs(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func cloneReflect(rv reflect.Value) reflect.Value {

@@ -5,6 +5,17 @@ import (
 	"strings"
 )
 
+// HasStyle reports whether className (or an at-rule key) is already registered on c.
+func (c *Context) HasStyle(className string) bool {
+	if c == nil || className == "" {
+		return false
+	}
+	c.mu.Lock()
+	_, exists := c.styleRules[className]
+	c.mu.Unlock()
+	return exists
+}
+
 // RegisterStyle records a generated CSS rule block for a class name during the active render pass.
 func (c *Context) RegisterStyle(className, css string) {
 	if c == nil || className == "" || css == "" {
@@ -45,10 +56,17 @@ func WriteClassAndStyle(w io.Writer, ctx *Context, classVal, styleVal any) error
 	classStr := strings.TrimSpace(valueToString(classVal))
 
 	if styleVal != nil && !isNilPtr(styleVal) {
-		if ars, ok := styleVal.(AtRuleStyle); ok && ctx != nil {
-			keys, rules := ars.CompileAtRules()
-			for i := 0; i < len(keys) && i < len(rules); i++ {
-				ctx.RegisterStyle(keys[i], rules[i])
+		if ctx != nil {
+			if cas, ok := styleVal.(ConditionalAtRuleStyle); ok {
+				keys, rules := cas.CompileAtRulesIfMissing(ctx.HasStyle)
+				for i := 0; i < len(keys) && i < len(rules); i++ {
+					ctx.RegisterStyle(keys[i], rules[i])
+				}
+			} else if ars, ok := styleVal.(AtRuleStyle); ok {
+				keys, rules := ars.CompileAtRules()
+				for i := 0; i < len(keys) && i < len(rules); i++ {
+					ctx.RegisterStyle(keys[i], rules[i])
+				}
 			}
 		}
 		if rs, ok := styleVal.(RuleStyle); ok && rs.HasRules() {

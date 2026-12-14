@@ -245,6 +245,48 @@ func (m mockAtRuleStyle) CompileAtRules() ([]string, []string) {
 	return m.keys, m.rules
 }
 
+type mockConditionalAtRuleStyle struct {
+	mockAtRuleStyle
+	calls int
+}
+
+func (m *mockConditionalAtRuleStyle) CompileAtRulesIfMissing(has func(key string) bool) ([]string, []string) {
+	var keys, rules []string
+	for i, k := range m.keys {
+		if has != nil && has(k) {
+			continue
+		}
+		m.calls++
+		keys = append(keys, k)
+		rules = append(rules, m.rules[i])
+	}
+	return keys, rules
+}
+
+func TestWriteClassAndStyleSkipsRegisteredAtRules(t *testing.T) {
+	ctx := NewContext()
+	ctx.BeginRender()
+
+	s := &mockConditionalAtRuleStyle{
+		mockAtRuleStyle: mockAtRuleStyle{
+			mockRuleStyle: mockRuleStyle{hasRules: true, cls: "gx-33333333", css: ".gx-33333333{opacity:1;}\n"},
+			keys:          []string{"@keyframes dm-spin"},
+			rules:         []string{"@keyframes dm-spin{from{transform:rotate(0);}to{transform:rotate(360deg);}}\n"},
+		},
+	}
+
+	var b1, b2 bytes.Buffer
+	if err := WriteClassAndStyle(&b1, ctx, "", s); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteClassAndStyle(&b2, ctx, "", s); err != nil {
+		t.Fatal(err)
+	}
+	if s.calls != 1 {
+		t.Fatalf("expected at-rule compilation once across two elements, got %d", s.calls)
+	}
+}
+
 func TestWriteClassAndStyleKeyframesDeduplication(t *testing.T) {
 	ctx := NewContext()
 	ctx.BeginRender()
@@ -395,6 +437,39 @@ func TestUpdateDelegatesToOnUpdate(t *testing.T) {
 	ctx.OnUpdate = func(func()) bool { return false }
 	if ctx.Update(func() {}) {
 		t.Fatal("Update did not return OnUpdate's false")
+	}
+}
+
+func TestQueuesUpdatesReportsSessionHook(t *testing.T) {
+	var nilCtx *Context
+	ctx := NewContext()
+	if nilCtx.QueuesUpdates() || ctx.QueuesUpdates() {
+		t.Fatal("QueuesUpdates is true without an OnUpdate hook")
+	}
+	ctx.OnUpdate = func(func()) bool { return false }
+	if !ctx.QueuesUpdates() {
+		t.Fatal("QueuesUpdates is false with an OnUpdate hook")
+	}
+}
+
+func TestWriteAttrSanitizesAdditionalURLAttrsAndSrcset(t *testing.T) {
+	for _, attr := range []string{"xlink:href", "poster", "data", "cite"} {
+		var buf bytes.Buffer
+		if err := WriteAttr(&buf, attr, "javascript:alert(1)"); err != nil {
+			t.Fatal(err)
+		}
+		if got := buf.String(); got != " "+attr+`=""` {
+			t.Fatalf("WriteAttr(%q, javascript:) = %q, want empty sanitized attr", attr, got)
+		}
+	}
+
+	var srcsetBuf bytes.Buffer
+	if err := WriteAttr(&srcsetBuf, "srcset", "/a.png 1x, javascript:alert(1) 2x, https://cdn.example.com/b.png 3x"); err != nil {
+		t.Fatal(err)
+	}
+	wantSrcset := ` srcset="/a.png 1x, https://cdn.example.com/b.png 3x"`
+	if got := srcsetBuf.String(); got != wantSrcset {
+		t.Fatalf("WriteAttr(srcset) = %q, want %q", got, wantSrcset)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
     "govex/router"
     "website/core/guides"
     "website/core/theme"
+   urlUtils "website/core/utils"
 )
 
 export component Docs(nav *router.Nav, slug string) {
@@ -16,7 +17,7 @@ export component Docs(nav *router.Nav, slug string) {
         nav.SetMeta("description", guide.Summary)
         nav.SetProperty("og:title", guide.Title + " | GoVex Docs")
         nav.SetProperty("og:description", guide.Summary)
-        nav.SetProperty("og:image", "https://govex-website.onrender.com/social.png")
+        nav.SetProperty("og:image", urlUtils.OgImage)
         nav.SetProperty("og:type", "article")
         nav.SetCanonical("https://govex-website.onrender.com/docs/" + guide.Slug)
     }

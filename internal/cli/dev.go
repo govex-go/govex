@@ -19,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/newoxanamerym/GoVex/internal/parser"
 )
 
 // DevOptions configures `govex dev`.
@@ -149,6 +151,7 @@ type devRunner struct {
 
 	mu           sync.Mutex
 	cmd          *exec.Cmd
+	childDone    chan error
 	ready        bool
 	readyCh      chan struct{}
 	lastErrStage string
@@ -216,25 +219,33 @@ func (r *devRunner) waitReady(ctx context.Context) error {
 func (r *devRunner) stopChild() {
 	r.mu.Lock()
 	cmd := r.cmd
+	done := r.childDone
 	r.cmd = nil
+	r.childDone = nil
 	r.mu.Unlock()
 
 	if cmd != nil && cmd.Process != nil {
+		if done == nil {
+			ch := make(chan error, 1)
+			go func() {
+				ch <- cmd.Wait()
+				close(ch)
+			}()
+			done = ch
+		}
 		if runtime.GOOS == "windows" {
 			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+			<-done
 			return
 		}
 		_ = cmd.Process.Signal(syscall.SIGTERM)
-		done := make(chan struct{})
-		go func() {
-			_ = cmd.Wait()
-			close(done)
-		}()
+		timer := time.NewTimer(1 * time.Second)
+		defer timer.Stop()
 		select {
 		case <-done:
-		case <-time.After(1 * time.Second):
+		case <-timer.C:
 			_ = cmd.Process.Kill()
+			<-done
 		}
 	}
 }
@@ -269,12 +280,19 @@ func (r *devRunner) rebuildAndSwap() error {
 		return fmt.Errorf("start dev-server: %w", err)
 	}
 
+	childDone := make(chan error, 1)
+	go func() {
+		childDone <- cmd.Wait()
+		close(childDone)
+	}()
+
 	r.mu.Lock()
 	r.cmd = cmd
+	r.childDone = childDone
 	r.mu.Unlock()
 
-	// Wait until the internal TCP port accepts connections
-	if err := waitForPort(r.internalAddr, 3*time.Second); err != nil {
+	// Wait until the internal TCP port accepts connections (or fail fast if child exits)
+	if err := waitForPort(r.internalAddr, 3*time.Second, childDone); err != nil {
 		return err
 	}
 
@@ -300,21 +318,89 @@ func classifyErrorStage(err error) string {
 	}
 }
 
-func waitForPort(addr string, timeout time.Duration) error {
+func waitForPort(addr string, timeout time.Duration, childDone <-chan error) error {
 	deadline := time.Now().Add(timeout)
+	timer := time.NewTimer(25 * time.Millisecond)
+	defer timer.Stop()
+
 	for time.Now().Before(deadline) {
+		select {
+		case err, ok := <-childDone:
+			if !ok || err == nil {
+				return fmt.Errorf("dev-server exited before listening on %s", addr)
+			}
+			return fmt.Errorf("dev-server exited before listening on %s: %v", addr, err)
+		default:
+		}
+
 		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
 		if err == nil {
 			_ = conn.Close()
 			return nil
 		}
-		time.Sleep(25 * time.Millisecond)
+
+		wait := time.Until(deadline)
+		if wait <= 0 {
+			break
+		}
+		if wait > 25*time.Millisecond {
+			wait = 25 * time.Millisecond
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(wait)
+
+		select {
+		case err, ok := <-childDone:
+			if !ok || err == nil {
+				return fmt.Errorf("dev-server exited before listening on %s", addr)
+			}
+			return fmt.Errorf("dev-server exited before listening on %s: %v", addr, err)
+		case <-timer.C:
+		}
 	}
 	return fmt.Errorf("dev-server did not listen on %s within %s", addr, timeout)
 }
 
+type watchEntry struct {
+	modTime time.Time
+	seen    uint64
+}
+
+func resolveAppStaticDir(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, "_app.gox"))
+	if err != nil {
+		return ""
+	}
+	f, err := parser.Parse(string(data))
+	if err != nil || f.App == nil || f.App.Static == "" {
+		return ""
+	}
+	return filepath.Clean(filepath.Join(root, filepath.FromSlash(f.App.Static)))
+}
+
+func shouldWatchFile(root, path, name, staticDir string) bool {
+	if name == "go.mod" && filepath.Dir(path) == root {
+		return true
+	}
+	if staticDir != "" && (path == staticDir || strings.HasPrefix(path, staticDir+string(filepath.Separator))) {
+		return true
+	}
+	ext := filepath.Ext(name)
+	return ext == ".gox" || ext == ".go" || ext == ".css"
+}
+
 func watchLoop(ctx context.Context, root string, interval time.Duration, onChange func(changed []string)) {
-	snapshot := scanModTimes(root)
+	snapshot := make(map[string]watchEntry)
+	staticDir := resolveAppStaticDir(root)
+	var gen uint64 = 1
+	var changed []string
+	scanChanges(root, staticDir, snapshot, gen, false, &changed)
+
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -323,30 +409,25 @@ func watchLoop(ctx context.Context, root string, interval time.Duration, onChang
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			next := scanModTimes(root)
-			var changed []string
-			for path, mt := range next {
-				if prev, ok := snapshot[path]; !ok || !mt.Equal(prev) {
-					rel, _ := filepath.Rel(root, path)
-					changed = append(changed, rel)
-				}
-			}
-			for path := range snapshot {
-				if _, ok := next[path]; !ok {
-					rel, _ := filepath.Rel(root, path)
-					changed = append(changed, rel+" (deleted)")
-				}
-			}
+			gen++
+			changed = changed[:0]
+			scanChanges(root, staticDir, snapshot, gen, true, &changed)
 			if len(changed) > 0 {
-				snapshot = next
-				onChange(changed)
+				for _, rel := range changed {
+					if rel == "_app.gox" || rel == "_app.gox (deleted)" {
+						staticDir = resolveAppStaticDir(root)
+						break
+					}
+				}
+				out := make([]string, len(changed))
+				copy(out, changed)
+				onChange(out)
 			}
 		}
 	}
 }
 
-func scanModTimes(root string) map[string]time.Time {
-	m := make(map[string]time.Time)
+func scanChanges(root, staticDir string, snapshot map[string]watchEntry, gen uint64, collect bool, changed *[]string) {
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -358,13 +439,29 @@ func scanModTimes(root string) map[string]time.Time {
 			}
 			return nil
 		}
-		ext := filepath.Ext(d.Name())
-		if ext == ".gox" || ext == ".go" || ext == ".css" {
-			if info, err := d.Info(); err == nil {
-				m[path] = info.ModTime()
-			}
+		if !shouldWatchFile(root, path, d.Name(), staticDir) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		mt := info.ModTime()
+		prev, ok := snapshot[path]
+		snapshot[path] = watchEntry{modTime: mt, seen: gen}
+		if collect && (!ok || !mt.Equal(prev.modTime)) {
+			rel, _ := filepath.Rel(root, path)
+			*changed = append(*changed, rel)
 		}
 		return nil
 	})
-	return m
+	for path, entry := range snapshot {
+		if entry.seen != gen {
+			delete(snapshot, path)
+			if collect {
+				rel, _ := filepath.Rel(root, path)
+				*changed = append(*changed, rel+" (deleted)")
+			}
+		}
+	}
 }

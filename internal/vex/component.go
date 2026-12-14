@@ -39,7 +39,11 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	// Constructor signature: NewTaskBoard(ctx *goxrt.Context, projectID int) *TaskBoardComponent
 	fmt.Fprintf(&c.buf, "func %s(ctx *goxrt.Context", ctorName)
 	for _, p := range comp.Params {
-		fmt.Fprintf(&c.buf, ", %s %s", p.Name, p.Type)
+		name := p.Name
+		if name == "ctx" && isContextParamType(p.Type) {
+			name = "_" // The same context is already the first parameter
+		}
+		fmt.Fprintf(&c.buf, ", %s %s", name, p.Type)
 	}
 	fmt.Fprintf(&c.buf, ") *%s {\n", structName)
 	c.buf.WriteString("\tif ctx == nil {\n")
@@ -262,10 +266,11 @@ func splitLogicForStates(goLogic string, states []parser.StateDecl, derived []pa
 
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		// Find the first top-level line that references any reactive variable or defines a closure using one.
+		// Find the first top-level statement that references any reactive variable, also inside
+		// a block it opens, such as go func() { ... }() or for { ... }.
 		if braceDepth == 0 {
-			if strings.Contains(trimmed, ":= func(") {
-				if closureBlockReferencesAny(lines, i, reactiveNames) {
+			if countNetBraces(line) > 0 {
+				if blockReferencesAny(lines, i, reactiveNames) {
 					splitIdx = i
 					break
 				}
@@ -282,10 +287,10 @@ func splitLogicForStates(goLogic string, states []parser.StateDecl, derived []pa
 	return setup, rest
 }
 
-func closureBlockReferencesAny(lines []string, start int, idents map[string]bool) bool {
+func blockReferencesAny(lines []string, start int, idents map[string]bool) bool {
 	depth := 0
 	for j := start; j < len(lines); j++ {
-		if referencesAnyIdent(lines[j], idents) {
+		if referencesAnyIdent(strings.TrimSpace(lines[j]), idents) {
 			return true
 		}
 		depth += countNetBraces(lines[j])

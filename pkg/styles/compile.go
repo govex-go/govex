@@ -6,7 +6,55 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
+
+const (
+	compiledClassShards      = 64
+	compiledClassMaxPerShard = 64
+)
+
+type compiledClassEntry struct {
+	rules string
+	cls   string
+	css   string
+}
+
+type compiledClassShard struct {
+	mu      sync.RWMutex
+	entries map[[32]byte]compiledClassEntry
+}
+
+var compiledClassCache [compiledClassShards]compiledClassShard
+
+func lookupCompiledClass(sum [32]byte, rules []byte) (string, string, bool) {
+	shard := &compiledClassCache[sum[0]&(compiledClassShards-1)]
+	shard.mu.RLock()
+	entry, ok := shard.entries[sum]
+	shard.mu.RUnlock()
+	if ok && entry.rules == string(rules) {
+		return entry.cls, entry.css, true
+	}
+	return "", "", false
+}
+
+func storeCompiledClass(sum [32]byte, rules []byte, cls, css string) {
+	shard := &compiledClassCache[sum[0]&(compiledClassShards-1)]
+	shard.mu.Lock()
+	if shard.entries == nil {
+		shard.entries = make(map[[32]byte]compiledClassEntry, 16)
+	} else if len(shard.entries) >= compiledClassMaxPerShard {
+		shard.entries = make(map[[32]byte]compiledClassEntry, 16)
+	}
+	if _, exists := shard.entries[sum]; !exists {
+		shard.entries[sum] = compiledClassEntry{
+			rules: string(rules),
+			cls:   cls,
+			css:   css,
+		}
+	}
+	shard.mu.Unlock()
+}
 
 // Keyframes defines a named CSS @keyframes animation rule.
 // Steps maps keyframe selectors (e.g. "from", "to", "0%", "50%", "100%") to Style declarations.
@@ -165,6 +213,9 @@ func (s Style) CompileClass() (string, string) {
 		return "", ""
 	}
 	sum := sha256.Sum256(rules)
+	if cls, cssStr, ok := lookupCompiledClass(sum, rules); ok {
+		return cls, cssStr
+	}
 	var clsBuf [11]byte
 	copy(clsBuf[:], "gx-")
 	hex.Encode(clsBuf[3:], sum[:4])
@@ -179,13 +230,36 @@ func (s Style) CompileClass() (string, string) {
 		start = offset + len(ph)
 	}
 	css.Write(rules[start:])
-	return cls, css.String()
+	cssStr := css.String()
+	storeCompiledClass(sum, rules, cls, cssStr)
+	return cls, cssStr
 }
 
 // CompileAtRules compiles attached @keyframes rules into deduplicated (key, css) pairs.
 func (s Style) CompileAtRules() (keys []string, rules []string) {
+	return s.CompileAtRulesIfMissing(nil)
+}
+
+// CompileAtRulesIfMissing compiles attached @keyframes rules, skipping any rule
+// whose key ("@keyframes <name>") already satisfies has(key).
+func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string, rules []string) {
 	if len(s.Keyframes) == 0 {
 		return nil, nil
+	}
+	if len(s.Keyframes) == 1 {
+		name := strings.TrimSpace(s.Keyframes[0].Name)
+		if name == "" {
+			return nil, nil
+		}
+		key := "@keyframes " + name
+		if has != nil && has(key) {
+			return nil, nil
+		}
+		css := s.Keyframes[0].CSS()
+		if css == "" {
+			return nil, nil
+		}
+		return []string{key}, []string{css}
 	}
 	seen := make(map[string]bool, len(s.Keyframes))
 	for _, kf := range s.Keyframes {
@@ -193,12 +267,17 @@ func (s Style) CompileAtRules() (keys []string, rules []string) {
 		if name == "" || seen[name] {
 			continue
 		}
+		key := "@keyframes " + name
+		if has != nil && has(key) {
+			seen[name] = true
+			continue
+		}
 		css := kf.CSS()
 		if css == "" {
 			continue
 		}
 		seen[name] = true
-		keys = append(keys, "@keyframes "+name)
+		keys = append(keys, key)
 		rules = append(rules, css)
 	}
 	return keys, rules

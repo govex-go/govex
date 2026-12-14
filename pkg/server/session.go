@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"runtime/debug"
@@ -24,6 +25,7 @@ type clientMessage struct {
 	Binds map[string]string `json:"binds"`
 	Value any               `json:"value"`
 	Error string            `json:"error"`
+	Steps []replayStep      `json:"steps,omitempty"` // For "replay"
 }
 
 type serverMessage struct {
@@ -32,8 +34,9 @@ type serverMessage struct {
 	Ack     uint64         `json:"ack,omitempty"`
 	Target  string         `json:"target,omitempty"`
 	HTML    string         `json:"html,omitempty"`
-	Keep    *[2]int        `json:"keep,omitempty"` // See splitPatch
-	Gen     int64          `json:"gen,omitempty"`  // Numbers each version of the page HTML
+	Keep    *[2]int        `json:"keep,omitempty"`  // See splitPatch
+	Parts   []patchPart    `json:"parts,omitempty"` // Instead of HTML, see diffPage
+	Gen     int64          `json:"gen,omitempty"`   // Numbers each version of the page HTML
 	CSS     *string        `json:"css,omitempty"`
 	Title   string         `json:"title,omitempty"`
 	Head    *string        `json:"head,omitempty"`
@@ -42,6 +45,7 @@ type serverMessage struct {
 	Nav     bool           `json:"nav,omitempty"`
 	Code    string         `json:"code,omitempty"`
 	Vars    map[string]any `json:"vars,omitempty"`
+	Message string         `json:"message,omitempty"`
 }
 
 type jsEvalResult struct {
@@ -70,8 +74,11 @@ type wsSession struct {
 	updNotify        chan struct{} // Wakes the session worker when ctx.Update callbacks are queued
 	renderMu         sync.Mutex
 	lastHTML         string
-	partial          bool  // The browser can rebuild the page from a partial patch
-	gen              int64 // Version of lastHTML; only the session worker changes it
+	ssrHash          string // SSR digest sent by client.js on initial connect to skip redundant HTML
+	clientSynced     bool   // True once client.js holds server-exact pageHTML for splitPatch
+	partial          bool   // The browser can rebuild the page from a partial patch
+	parts            bool   // The browser can also rebuild it from several parts
+	gen              int64  // Version of lastHTML; only the session worker changes it
 	genHandlers      []genHandlerEntry
 	lastCSS          string
 	lastTitle        string
@@ -106,7 +113,9 @@ const (
 )
 
 // wsOriginAllowed enforces, in order, an explicit CheckOrigin hook, the
-// AllowedOrigins allowlist, and finally strict same-origin validation.
+// AllowedOrigins allowlist, and finally strict same-origin validation. The
+// same-origin check uses the effective host, so deployments behind a trusted
+// reverse proxy (TrustProxy/TrustedProxies) validate against X-Forwarded-Host.
 func (a *App) wsOriginAllowed(r *http.Request) bool {
 	if a.CheckOrigin != nil {
 		if !a.CheckOrigin(r) {
@@ -119,7 +128,7 @@ func (a *App) wsOriginAllowed(r *http.Request) bool {
 	if len(a.AllowedOrigins) > 0 {
 		return originAllowed(r.Header.Get("Origin"), a.AllowedOrigins)
 	}
-	return checkSameOrigin(r)
+	return a.checkSameOrigin(r)
 }
 
 func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +152,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ws, err := upgradeWebSocket(w, r)
+	ws, err := upgradeWebSocketExt(w, r, a.WSCompression)
 	if err != nil {
 		a.activeSessions.Add(-1)
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -166,7 +175,10 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		done:        make(chan struct{}),
 	}
 	// Asked for by client.js, because a tab opened before an upgrade still runs the old one.
-	sess.partial = r.URL.Query().Get("partial") == "1"
+	partial := r.URL.Query().Get("partial")
+	sess.partial = partial == "1" || partial == "2"
+	sess.parts = partial == "2"
+	sess.ssrHash = r.URL.Query().Get("ssr")
 	sess.rtCtx.ReqCtx = ctx
 	sess.rtCtx.Bridge = sess
 	sess.rtCtx.OnUpdate = sess.queueUpdate
@@ -205,8 +217,13 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess.rtCtx.OnNavigate = func(target string, replace bool) {
-		p, q := splitWSPath(target)
-		sess.rtCtx.SetLocation(p, q)
+		if leavesApp(target) {
+			// The page stays as it is: a download link, for example, never replaces it.
+			sess.requestRender()
+		} else {
+			p, q := splitWSPath(target)
+			sess.rtCtx.SetLocation(p, q)
+		}
 		sess.setPendingNavigate(target, replace)
 	}
 
@@ -258,6 +275,14 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 				// Backpressure: drop excess events when the per-session queue is full
 			}
 
+		case "replay":
+			// Never dropped: it holds what the visitor did in a component so far.
+			select {
+			case sess.events <- msg:
+			case <-ctx.Done():
+				return
+			}
+
 		case "js_result":
 			sess.resolvePending(msg.ID, msg.Value, msg.Error)
 		}
@@ -304,15 +329,28 @@ func (s *wsSession) run(recovering bool) {
 
 // guard runs app code and reports whether it returned normally. A panic is logged
 // with its stack and goes no further: without this, one failing handler would end
-// the process and every other visitor's session with it.
+// the process and every other visitor's session with it. The tab that hit the panic
+// gets an error frame so the failure is not silent.
 func (s *wsSession) guard(what string, fn func()) (ok bool) {
 	defer func() {
 		if v := recover(); v != nil {
 			log.Printf("gox: panic in %s: %v\n%s", what, v, debug.Stack())
+			s.reportPanic(what, v)
 		}
 	}()
 	fn()
 	return true
+}
+
+// reportPanic tells the active tab that the action failed without ending the
+// session. Production users only see a generic message; dev mode names the panic so
+// it can be fixed. The stack trace stays in the server log either way.
+func (s *wsSession) reportPanic(what string, v any) {
+	message := "Something went wrong. Please try again."
+	if s.app.DevMode {
+		message = fmt.Sprintf("panic in %s: %v", what, v)
+	}
+	s.sendJSON(serverMessage{Type: "error", Message: message})
 }
 
 // queueUpdate hands a ctx.Update callback to the session worker without blocking,

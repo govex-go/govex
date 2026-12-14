@@ -99,6 +99,33 @@ export component App() {
 	}
 }
 
+func TestRunCheckExamplesHaveNoAccessibilityWarnings(t *testing.T) {
+	for _, example := range []string{"hello", "taskboard"} {
+		t.Run(example, func(t *testing.T) {
+			outputPath := filepath.Join(t.TempDir(), "check-output.txt")
+			output, err := os.Create(outputPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer output.Close()
+
+			stdout := os.Stdout
+			defer func() { os.Stdout = stdout }()
+			os.Stdout = output
+			if err := runCheck([]string{filepath.Join("..", "..", "examples", example)}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(outputPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text := string(data); strings.Contains(text, "W035") || strings.Contains(text, "W037") {
+				t.Fatalf("unexpected accessibility warnings:\n%s", text)
+			}
+		})
+	}
+}
+
 func TestRunCheckProject(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, data string) {
@@ -132,5 +159,37 @@ func TestRunCheckProject(t *testing.T) {
 	if err := runCheck([]string{dir}); err == nil || !strings.Contains(err.Error(), "A.gox") ||
 		!strings.Contains(err.Error(), "B.gox") || !strings.Contains(err.Error(), "E001") {
 		t.Fatalf("expected diagnostics from both sources, got %v", err)
+	}
+}
+
+func TestParseBuildArgsPort(t *testing.T) {
+	dir, out, port, clientJS, err := parseBuildArgs([]string{"website", "-o", "bin/app", "--port", "8080", "--client-js"})
+	if err != nil {
+		t.Fatalf("parseBuildArgs failed: %v", err)
+	}
+	if dir != "website" || out != "bin/app" || port != 8080 || !clientJS {
+		t.Fatalf("unexpected parsed args: dir=%q out=%q port=%d clientJS=%v", dir, out, port, clientJS)
+	}
+
+	_, _, port2, _, err := parseBuildArgs([]string{"-p=4040"})
+	if err != nil || port2 != 4040 {
+		t.Fatalf("expected -p=4040 to parse port 4040, got port=%d err=%v", port2, err)
+	}
+
+	_, _, portDefault, clientJSDefault, err := parseBuildArgs(nil)
+	if err != nil || portDefault != 3000 || clientJSDefault {
+		t.Fatalf("expected default port 3000, got port=%d err=%v", portDefault, err)
+	}
+
+	for _, bad := range [][]string{
+		{"--port"},
+		{"--port", "0"},
+		{"--port", "70000"},
+		{"--port=abc"},
+		{"--unknown"},
+	} {
+		if _, _, _, _, err := parseBuildArgs(bad); err == nil {
+			t.Errorf("expected error for args %v, got nil", bad)
+		}
 	}
 }

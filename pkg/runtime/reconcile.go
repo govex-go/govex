@@ -69,6 +69,9 @@ func (c *Context) RenderChild(w io.Writer, key, propsSig string, factory func() 
 	if comp == nil {
 		return nil
 	}
+	if name := clientName(comp); name != "" {
+		return c.renderClientChild(w, name, scope, comp)
+	}
 	return c.Scoped(scope, comp).Render(w)
 }
 

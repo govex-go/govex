@@ -44,10 +44,11 @@ GoVex splits responsibilities cleanly between **compile-time code generation** (
 | `internal/modfile` | Parser and validator for `_mod.gox` / `_mods.gox` alias manifests (`E010`–`E021`, `W022`). |
 | `internal/vex` | `.gox` -> `.go` transpiler, import & cycle validation (`E001`–`E032`), sibling component resolution, and event/HTML emission. |
 | `internal/diag` | Canonical structured diagnostics (`file:line:col Code message + hints`) and Levenshtein suggestions. |
+| `internal/vex/clientjs` | Generated Go -> JavaScript for components that can run in the browser, and the Go-exact helpers they call. |
 | `internal/cli` | Incremental builder, `.gox/_sdk` extractor, reverse-proxy hot-reload dev server (`govex dev`), and error overlay HTML. |
 | `internal/lsp` | GoVex Language Server over stdio + line-preserving shadow `.go` translator + `gopls` proxy. |
 | `pkg/runtime` | Per-session `Context`, child reconciliation (`MountChild`, `PropsSig`, pruning), HTML escaping, and dynamic style registry. |
-| `pkg/server` | HTTP SSR handler, pure Go RFC 6455 WebSocket engine (`ws.go`), live patching, and embedded `client.js` DOM morphing. |
+| `pkg/server` | HTTP SSR handler, pure Go RFC 6455 WebSocket engine (`ws.go`) with optional RFC 7692 `permessage-deflate` (`ws_deflate.go`), live patching, and embedded `client.js` DOM morphing. |
 | `pkg/styles` | Typed Flutter-inspired `Style` struct, deterministic responsive CSS compiler (`CompileClass`), and layout helpers. |
 | `pkg/embed.go` | `//go:embed` archive of `pkg/runtime`, `pkg/server`, and `pkg/styles` so standalone `govex` binaries require no external repo checkout. |
 
@@ -69,11 +70,21 @@ The server keeps the last HTML it sent to each tab. After a render it compares t
 {"type":"patch","gen":8,"keep":[10412,8120],"html":"27"}
 ```
 
-Lengths are in UTF-16 code units, which is how JavaScript counts. `client.js` rebuilds the page from this and morphs the DOM as before. If nothing changed, the server sends only an `ack`.
+Lengths are in UTF-16 code units, which is how JavaScript counts. If the text between the first and the last difference is longer, the server compares it again tag by tag and sends every change on its own, between `[from, to)` ranges of the old page:
+
+```json
+{"type":"patch","gen":9,"parts":[[0,10412],"28",[10414,51200],"28 items",[51207,52003]]}
+```
+
+`client.js` puts the new page together and changes only the elements the patch touches: just the attributes when nothing else in a tag changed, otherwise the smallest element around the change. It compares the whole page when that is not safe: after a navigation, when the browser repaired the HTML (such as a table without `<tbody>`), or when a script added or removed elements on the way to the change. `pkg/server/testdata/targeted-patches.html` tests this in a browser.
+
+An element the patch does not touch is left alone, so what your own script did to it, such as a class it added, stays until the server changes that element. Form fields are the exception: they always follow the server.
+
+If nothing changed, the server sends only an `ack`.
 
 `gen` numbers each version of the page. The browser sends it back with every event, so a click made on an older version cannot reach a different button that now has the same event ID.
 
-The browser asks for partial patches with `?partial=1` when it connects. A tab that was open before an upgrade still runs the old script, does not ask, and receives whole pages.
+The browser asks for partial patches with `?partial=2` when it connects. A tab that was open before an upgrade still runs its old script: `?partial=1` gets one change per patch and never `parts`, and without `partial` the server sends whole pages.
 
 ---
 
@@ -89,6 +100,36 @@ During each render pass in `wsSession.pushPatch` and `handleIndex`:
 
 ---
 
+## Components in the Browser
+
+With `govex build --client-js`, components that can be translated to JavaScript run in the browser. Their clicks and inputs are handled at once, without a message to the server. `govex export --client-js` does the same, so these components also work on static pages. The build lists every component with the first reason it stays on the server:
+
+```text
+2 of 24 components run in the browser
+✓ demos.SplitBill
+· demos.PackageSearch  calls play.SearchPackages (and 1 more)
+· demos.Stage          has a child component
+```
+
+Nothing changes without the option, and the `.gox` files are the same either way.
+
+1. The server renders the first HTML as usual and marks the component's element with `data-gox-client`. The page also loads `/_gox/components.js`.
+2. `client.js` starts the component there, handles its events, and updates the element with the same code that applies patches.
+3. Patches for the rest of the page leave the element alone. Inside a list, give the component a `key`, as always.
+4. If JavaScript cannot give the same result as Go, such as a number past `2^53`, the browser sends what the visitor did so far. The server repeats it and runs the component from then on. After more than 500 steps the component starts again instead. On a static page there is no server, so the page keeps what it shows and logs an error.
+
+Keep in mind that the server does not see what happens in such a component. Its code is also public, because the browser downloads it.
+
+The translator (`internal/vex/clientjs`) reads the Go that Vex generated, with types from `go/types`. A component is translated as a whole or not at all:
+
+- **Translated:** `string`, `int`, `int64`, `float64`, `bool`, slices and structs of those, local functions, `if`, `switch`, `for`, and the parts of `strings`, `strconv`, `math`, `slices` and `fmt` listed in `translate.go`.
+- **Stays on the server:** components with parameters, pages and layouts, child components, `@js`, goroutines, maps, pointers, calls to your own packages, package variables, and styles that depend on state.
+- **Checked while it runs:** a number past `2^53`, a bad index or a division by zero throws a `RangeError`, and the component goes back to the server.
+
+Slices need extra care, because two Go slices can share memory and JavaScript arrays cannot. Code where that would show, such as changing a list while another variable holds it, is refused (`slices.go`).
+
+The tests send the same random events to the Go component and to the JavaScript and compare HTML and CSS after each one. They need Node, and are skipped where it is not installed. GoVex itself does not use Node. On arm64 servers Go may round `x*y + z` once instead of twice, so the last digit of such a `float64` can differ from the browser.
+
 ## HTTP Middleware & Custom Handlers
 
 `server.App` exposes standard Go HTTP extension hooks while keeping SSR, static asset serving, and `/_gox/ws` WebSocket upgrades on the same server:
@@ -98,6 +139,7 @@ During each render pass in `wsSession.pushPatch` and `handleIndex`:
 - `App.Handle(pattern, handler)` and `App.HandleFunc(pattern, fn)` register custom endpoints on the underlying `http.ServeMux` alongside GoVex routes (`/` catch-all, `/_gox/client.js`, `/_gox/ws`).
 - `/_gox/ws` rejects cross-origin upgrades with 403 by default. `App.AllowedOrigins` replaces that same-origin default with a strict allowlist (scheme and host, case-insensitive); `App.CheckOrigin` remains an explicit hook that takes precedence, and both can be combined.
 - `App.MaxEventRate`, `App.EventBurst`, and `App.MaxMessageBytes` bound incoming WebSocket messages per connection; excess traffic closes the connection with status 1008 (rate limit) or 1009 (oversized frame). Defaults are 500 events/s, burst 1000, and 256 KiB; setting `MaxEventRate` to 0 or less disables rate limiting.
+- `App.WSCompression` (off by default) accepts RFC 7692 `permessage-deflate` on `/_gox/ws` when the browser offers it, using `compress/flate` with `server_no_context_takeover` and `client_no_context_takeover`, so each message is compressed on its own and no compression state is kept between messages. Outgoing patches are sent compressed when that makes them smaller. A compressed incoming message that inflates past `MaxMessageBytes` closes the connection with 1009, and a compressed frame on a connection that did not negotiate the extension closes it with 1002. Compressing pages that mix secrets with text an attacker can influence can leak those secrets through message sizes (as in CRIME/BREACH), so leave it off for such pages.
 - `App.ListenAndServe(addr)` shuts down gracefully on `SIGINT`/`SIGTERM`. `App.Shutdown(ctx)` stops accepting connections, drains in-flight requests, sends active WebSocket sessions a `1001 Going Away` close frame, and returns when connections drain or `ctx` expires. `App.ListenAndServeContext(ctx, addr, timeout)` accepts a caller-supplied shutdown trigger and bounded timeout. Generated server binaries wire `signal.NotifyContext` for `SIGINT`/`SIGTERM` with a 10s shutdown bound.
 
 ---

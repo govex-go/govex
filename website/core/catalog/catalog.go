@@ -22,17 +22,22 @@ type File struct {
 
 // Example is a small app that runs on its own page.
 type Example struct {
-	Slug    string
-	Title   string
-	Icon    string // pixel icon name
-	Ground  string // tile colour class
-	Wide    bool   // spans two columns and shows its own board instead of the icon
-	Summary string
-	Detail  string
-	Topic   string
-	Guide   string // slug of the guide that explains it
-	Names   []string
-	Files   []File
+	Slug   string
+	Title  string
+	Icon   string // pixel icon name
+	Ground string // tile colour class
+	Wide   bool   // spans two columns and shows its own board instead of the icon
+	// BoardWidth and BoardHeight are the intrinsic size of the wide card art.
+	// They give the card image its aspect ratio before the SVG loads, so the
+	// card box is reserved on first paint instead of resizing when it arrives.
+	BoardWidth  int
+	BoardHeight int
+	Summary     string
+	Detail      string
+	Topic       string
+	Guide       string // slug of the guide that explains it
+	Names       []string
+	Files       []File
 }
 
 // Topic is a filter in the gallery.
@@ -53,7 +58,7 @@ const (
 )
 
 var examples = []Example{
-	{Slug: "pixel-wall", Title: "Pixel wall", Icon: "wall", Ground: "cobalt", Wide: true, Topic: shared, Guide: "flow-state",
+	{Slug: "pixel-wall", Title: "Pixel wall", Icon: "wall", Ground: "cobalt", Wide: true, BoardWidth: 1000, BoardHeight: 600, Topic: shared, Guide: "flow-state",
 		Summary: "Paint a square and every open tab sees it.",
 		Detail:  "Every visitor paints the same grid. One shared flow holds it in memory, and each change re-renders the tabs that are watching.",
 		Names:   []string{"PixelWall.gox", "wall.go"}},
@@ -77,7 +82,7 @@ var examples = []Example{
 		Summary: "Enter adds a title. Escape clears the field.",
 		Detail:  "A small list with a text field that listens for keys, checkboxes that remember, and rows that keep their place when others go.",
 		Names:   []string{"ReadingList.gox"}},
-	{Slug: "minesweeper", Title: "Minesweeper", Icon: "mine", Ground: "cyan", Wide: true, Topic: onGo, Guide: "testing-components",
+	{Slug: "minesweeper", Title: "Minesweeper", Icon: "mine", Ground: "cyan", Wide: true, BoardWidth: 464, BoardHeight: 212, Topic: onGo, Guide: "testing-components",
 		Summary: "The mines never leave the server.",
 		Detail:  "View source will not help you. The browser receives the squares you have opened and nothing about the rest.",
 		Names:   []string{"Minesweeper.gox", "mines.go"}},

@@ -105,9 +105,10 @@ The entrypoint file must be named `App.gox` and must declare `export component A
 | --- | --- |
 | `govex init [dir] [--template app\|minimal\|flow] [--force]` | Scaffolds a new GoVex starter project (`app` with `_app.gox` routing by default, `minimal` single-component layout, or `flow` multi-page app with a `pkg/flow` store) and refuses to overwrite existing files unless `--force` is passed. |
 | `govex check [dir]` | Checks the project's Vex sources, aliases and entrypoint without writing generated files or running the Go toolchain. Defaults to the current directory. Warnings are reported; errors give a non-zero exit status. |
+| `govex fmt [path] [--check]` | Formats supported embedded Go and normalizes indentation in module manifests, app blocks, routes, and JSX. Accepts a `.gox` file or a directory, defaults to the current directory, and skips `.gox/` caches. `--check` exits nonzero when changes are needed without writing files. |
 | `govex dev [dir] [--port \| -p 3000]` | Starts the hot-reload dev proxy and watches `.gox`, `.go`, `.css`, and `_mod.gox` files. |
-| `govex build [dir] [-o \| --out <binary>]` | Compiles all `.gox` files via Vex and produces a stripped native production binary. |
-| `govex export [dir] [--out dist] [--base /subpath] [--force]` | Builds the app, runs it on a free local port and writes its pages as a static site (see [Static Export](#static-export)). |
+| `govex build [dir] [-o \| --out <binary>] [--port \| -p 3000] [--client-js]` | Compiles all `.gox` files via Vex and produces a stripped native production binary. `--port` / `-p` sets the default fallback port when `PORT` is unset at runtime. `--client-js` runs components in the browser where possible (see [Architecture](architecture.md#components-in-the-browser)). |
+| `govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force]` | Builds the app, runs it on a free local port and writes its pages as a static site (see [Static Export](#static-export)). `--client-js` keeps components that can run in the browser working there. |
 | `govex lsp` | Starts the GoVex Language Server over stdio (used by editor extensions). |
 | `govex parse <file.gox> [--json]` | Parses a `.gox` file and prints its AST and resolved imports. |
 | `govex compile <file.gox> [--out <dir>] [--stdout]` | Compiles a `.gox` file to Go source. |
@@ -125,7 +126,7 @@ govex export . --out dist --base /my-repo
 - Links are percent-decoded and cleaned before they become file names, so `..` and `%2e%2e` segments cannot write outside `--out`. Links that cannot be decoded or that contain a backslash or NUL byte are skipped with a log line.
 - `--base` prefixes root-relative `href`, `src` and `content` attributes, for sites served from a subpath such as `https://user.github.io/my-repo/`. Omit it when the site is served from the domain root.
 - The `static` directory from `_app.gox` (or `public/`) is copied as is, and an empty `.nojekyll` file is added for GitHub Pages.
-- Exported pages have no server: `/_gox/client.js` is replaced with a small script that runs client-only `@js(...)` click handlers. State changes and other server events do nothing, and pages behind `{params}` are only exported when another page links to them.
+- Exported pages have no server: `/_gox/client.js` is replaced with a small script that runs client-only `@js(...)` click handlers. State changes and other server events do nothing, except in components that [run in the browser](architecture.md#components-in-the-browser) with `--client-js`. Pages behind `{params}` are only exported when another page links to them.
 
 ---
 

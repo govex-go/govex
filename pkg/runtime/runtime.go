@@ -29,6 +29,12 @@ type AtRuleStyle interface {
 	CompileAtRules() (keys []string, rules []string)
 }
 
+// ConditionalAtRuleStyle is optionally implemented by AtRuleStyle types that can
+// skip compiling at-rules already registered on the active render Context.
+type ConditionalAtRuleStyle interface {
+	CompileAtRulesIfMissing(has func(key string) bool) (keys []string, rules []string)
+}
+
 // JSBridge executes @js(...) expressions on a connected browser client.
 type JSBridge interface {
 	ExecJS(code string, vars map[string]any)
@@ -52,6 +58,7 @@ type Context struct {
 	mu          sync.Mutex
 	pageHead    []HeadTag
 	evtSeq      int
+	evtPrefix   string // Set while a component the browser can run is rendered
 	children    map[string]*childEntry
 	styleRules  map[string]string
 	styleOrder  []string
@@ -242,6 +249,18 @@ func (c *Context) Update(fn func()) bool {
 		c.MarkDirty()
 	})
 	return true
+}
+
+// QueuesUpdates reports whether a session hook (OnUpdate) receives Update callbacks,
+// as in a live WebSocket session or during server-side rendering, instead of Update
+// running them on the calling goroutine.
+func (c *Context) QueuesUpdates() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.OnUpdate != nil
 }
 
 // SetTitle sets the active document title for the current render pass.

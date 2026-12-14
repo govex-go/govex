@@ -159,7 +159,7 @@ func ParseHeadTags(fragment string) []HeadTag {
 		}
 
 		open := s[start : openEnd+1]
-		name, _, selfClosing := parseHeadOpenTag(open)
+		name, attrs, selfClosing := parseHeadOpenTag(open)
 		end := openEnd + 1
 		if name != "" && !selfClosing && !isHeadVoidTag(name) {
 			closing := "</" + name + ">"
@@ -168,7 +168,7 @@ func ParseHeadTags(fragment string) []HeadTag {
 			}
 		}
 		if raw := strings.TrimSpace(s[start:end]); raw != "" {
-			tags = append(tags, HeadTag{Key: headTagKey(name, open), HTML: raw})
+			tags = append(tags, HeadTag{Key: headTagKey(name, open, attrs), HTML: raw})
 		}
 		i = end
 	}
@@ -248,11 +248,10 @@ func parseHeadOpenTag(open string) (name string, attrs map[string]string, selfCl
 	return name, attrs, selfClosing
 }
 
-func headTagKey(name, open string) string {
+func headTagKey(name, open string, attrs map[string]string) string {
 	if name == "" {
 		return ""
 	}
-	_, attrs, _ := parseHeadOpenTag(open)
 	switch name {
 	case "meta":
 		if v := strings.TrimSpace(attrs["property"]); v != "" {

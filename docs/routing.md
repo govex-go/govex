@@ -174,7 +174,7 @@ export component ProjectList(nav *router.Nav) {
 
 Available `*router.Nav` methods:
 
-- `Go(target string)`: Push a new route into browser history and re-render.
+- `Go(target string)`: Push a new route into browser history and re-render. A full `http://` or `https://` address on another site opens that site instead.
 - `Replace(target string)`: Replace the current history entry and re-render.
 - `Path() string`: Normalized current route path.
 - `Query(key string) string` / `QueryValues() url.Values`: Current URL query parameters.

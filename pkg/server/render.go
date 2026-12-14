@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"io"
@@ -79,7 +81,7 @@ func acceptsGzip(r *http.Request) bool {
 }
 
 const (
-	defaultBaseCSS        = "html,body{margin:0;padding:0}.gox-visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}"
+	defaultBaseCSS        = "html,body{margin:0;padding:0}.gox-visually-hidden{position:absolute!important;top:0!important;left:0!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;contain:strict}"
 	fadeViewTransitionCSS = `::view-transition-old(root){animation:gox-vt-fade-out 150ms cubic-bezier(.4,0,1,1) both}
 ::view-transition-new(root){animation:gox-vt-fade-in 210ms cubic-bezier(.22,1,.36,1) both}
 @keyframes gox-vt-fade-out{from{opacity:1}to{opacity:0}}
@@ -131,50 +133,69 @@ func (a *App) docLang() string {
 	return a.Lang
 }
 
+func ssrDigest(htmlBody, dynCSS, docTitle, pageHead string) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%d\x00%s\x00%d\x00%s\x00%d\x00%s\x00%d\x00%s",
+		len(htmlBody), htmlBody, len(dynCSS), dynCSS, len(docTitle), docTitle, len(pageHead), pageHead)
+	sum := h.Sum(nil)
+	return hex.EncodeToString(sum[:12])
+}
+
 const goxHeadMarker = "<!--gox-head-->"
 
-// mergeHeadHTML appends page-level metadata to the shared app head, replacing
-// any base tag with the same identity (meta name/property, link rel, title).
-func mergeHeadHTML(base string, pageTags []goxrt.HeadTag) string {
-	baseTags := goxrt.ParseHeadTags(base)
+// HeadHTML is configured after New. Parse it on first use and share the
+// immutable tags across HTTP requests and WebSocket sessions.
+func (a *App) baseHeadTags() []goxrt.HeadTag {
+	if a.HeadHTML == "" {
+		return nil
+	}
+	a.headMu.Lock()
+	defer a.headMu.Unlock()
+	if a.cachedHeadHTML != a.HeadHTML {
+		a.cachedHeadTags = goxrt.ParseHeadTags(a.HeadHTML)
+		a.cachedHeadHTML = a.HeadHTML
+	}
+	return a.cachedHeadTags
+}
+
+// mergedHeadTags replaces shared tags with matching page metadata.
+func (a *App) mergedHeadTags(pageTags []goxrt.HeadTag) []goxrt.HeadTag {
+	baseTags := a.baseHeadTags()
+	if len(pageTags) == 0 {
+		return baseTags
+	}
+	if len(baseTags) == 0 {
+		return pageTags
+	}
 	overridden := make(map[string]bool, len(pageTags))
 	for _, tag := range pageTags {
 		if tag.Key != "" {
 			overridden[tag.Key] = true
 		}
 	}
-	parts := make([]string, 0, len(baseTags)+len(pageTags))
+	merged := make([]goxrt.HeadTag, 0, len(baseTags)+len(pageTags))
 	for _, tag := range baseTags {
-		if tag.Key != "" && overridden[tag.Key] {
-			continue
-		}
-		parts = append(parts, tag.HTML)
-	}
-	for _, tag := range pageTags {
-		if strings.TrimSpace(tag.HTML) != "" {
-			parts = append(parts, tag.HTML)
+		if tag.Key == "" || !overridden[tag.Key] {
+			merged = append(merged, tag)
 		}
 	}
-	return strings.Join(parts, "\n")
+	return append(merged, pageTags...)
 }
 
-// renderManagedHead emits head tags with markers so client.js can replace only
-// the managed metadata on SPA navigation without disturbing scripts or styles.
-func renderManagedHead(headHTML string) string {
-	tags := goxrt.ParseHeadTags(headHTML)
-	if len(tags) == 0 {
-		return ""
-	}
+// Only SSR needs markers for client.js. The digest and patches use plain HTML.
+func renderHead(tags []goxrt.HeadTag, marker string) string {
 	var b strings.Builder
 	for _, tag := range tags {
 		if strings.TrimSpace(tag.HTML) == "" {
 			continue
 		}
-		b.WriteString(goxHeadMarker)
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(marker)
 		b.WriteString(tag.HTML)
-		b.WriteByte('\n')
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return b.String()
 }
 
 func escapeStyleContent(css string) string {
@@ -283,10 +304,13 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// SSR markup lets CSS such as an offline banner key off it before any JS runs.
 	rootAttr += ` data-gox-state="connecting"`
 
-	pageHead := mergeHeadHTML(a.HeadHTML, ctx.CurrentHeadTags())
+	tags := a.mergedHeadTags(ctx.CurrentHeadTags())
+	pageHead := renderHead(tags, "")
+	digest := ssrDigest(strings.ToValidUTF8(body.String(), "\uFFFD"), dynCSS, docTitle, pageHead)
+
 	extraHead := ""
 	if strings.TrimSpace(pageHead) != "" {
-		extraHead = "\n  " + renderManagedHead(pageHead)
+		extraHead = "\n  " + renderHead(tags, goxHeadMarker)
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -305,6 +329,10 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		out = zw
 	}
 	w.WriteHeader(status)
+	components := ""
+	if goxrt.ClientScript() != "" {
+		components = `<script src="/_gox/components.js"></script>` + "\n  "
+	}
 	fmt.Fprintf(out, `<!DOCTYPE html>
 <html lang="%s">
 <head>
@@ -313,11 +341,12 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
   <title>%s</title>%s
   <style>%s</style>
   <style id="gox-dynamic-styles">%s</style>
+  <meta name="gox-ssr" content="%s" />
 </head>
 <body>
   <div id="gox-root"%s>%s</div>
   <div id="gox-route-live-region" class="gox-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script src="/_gox/client.js"></script>
+  %s<script src="/_gox/client.js"></script>
 </body>
-</html>`, html.EscapeString(a.docLang()), html.EscapeString(docTitle), extraHead, escapeStyleContent(css), escapeStyleContent(dynCSS), rootAttr, body.Bytes())
+</html>`, html.EscapeString(a.docLang()), html.EscapeString(docTitle), extraHead, escapeStyleContent(css), escapeStyleContent(dynCSS), digest, rootAttr, body.Bytes(), components)
 }

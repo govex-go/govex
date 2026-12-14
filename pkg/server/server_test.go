@@ -892,6 +892,37 @@ func TestRouterSSRStaticAndWSNavigation(t *testing.T) {
 	}
 }
 
+func TestSharedHeadTagsStayIndependentOfPageOverrides(t *testing.T) {
+	const icon = `<link rel="icon" href="/favicon.svg">`
+	const shared = `<meta name="description" content="shared">`
+	app := &App{HeadHTML: shared + "\n" + icon}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			page := fmt.Sprintf(`<meta name="description" content="page %d">`, i)
+			tags := app.mergedHeadTags(goxrt.ParseHeadTags(page))
+			if got := renderHead(tags, ""); got != icon+"\n"+page {
+				t.Errorf("patch head = %q", got)
+			}
+			if got := renderHead(tags, goxHeadMarker); got != goxHeadMarker+icon+"\n"+goxHeadMarker+page {
+				t.Errorf("SSR head = %q", got)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	if got := renderHead(app.mergedHeadTags(nil), ""); got != app.HeadHTML {
+		t.Fatalf("shared head changed after page overrides: %q", got)
+	}
+	app.HeadHTML = icon
+	if got := renderHead(app.mergedHeadTags(nil), ""); got != icon {
+		t.Fatalf("stale head after reconfiguration: %q", got)
+	}
+}
+
 func TestPerRouteHeadMetadataSSRAndSPA(t *testing.T) {
 	tree := goxrouter.NewTree()
 	_ = tree.Add("/", func(_ *goxrt.Context, nav *goxrouter.Nav, _ goxrouter.Params) (goxrt.Component, bool) {
@@ -1257,6 +1288,229 @@ func TestSecurityHeadersAndStyleEscaping(t *testing.T) {
 	}
 	if !strings.Contains(body, `<\/style><script>`) {
 		t.Fatalf("expected escaped <\\/style>, got: %s", body)
+	}
+}
+
+func TestSecurityHeadersDefaultsAndOverrides(t *testing.T) {
+	newApp := func() *App {
+		return New("Sec", func(ctx *goxrt.Context) goxrt.Component {
+			return &counterTestComp{ctx: ctx, count: 1, label: "Sec"}
+		})
+	}
+	serve := func(app *App, target string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, want 200", target, rec.Code)
+		}
+		return rec
+	}
+
+	// Safe defaults on a plain HTTP request: everything except HSTS, which is
+	// only sent over HTTPS.
+	rec := serve(newApp(), "http://example.com/")
+	for name, want := range map[string]string{
+		"X-Content-Type-Options":     "nosniff",
+		"Referrer-Policy":            "strict-origin-when-cross-origin",
+		"Permissions-Policy":         "camera=(), microphone=(), geolocation=(), payment=()",
+		"Cross-Origin-Opener-Policy": "same-origin",
+		"Content-Security-Policy":    "",
+		"Strict-Transport-Security":  "",
+	} {
+		if got := rec.Header().Get(name); got != want {
+			t.Errorf("HTTP %s = %q, want %q", name, got, want)
+		}
+	}
+
+	// Direct HTTPS requests also carry the default HSTS header.
+	recHTTPS := serve(newApp(), "https://example.com/")
+	if got := recHTTPS.Header().Get("Strict-Transport-Security"); got != "max-age=31536000; includeSubDomains" {
+		t.Errorf("HTTPS Strict-Transport-Security = %q, want default", got)
+	}
+
+	// Configured values win over the defaults, and empty disables a header.
+	custom := newApp()
+	custom.ReferrerPolicy = "no-referrer"
+	custom.PermissionsPolicy = "camera=(self)"
+	custom.CrossOriginOpenerPolicy = "same-origin-allow-popups"
+	custom.HSTS = "max-age=60"
+	custom.XContentTypeOptions = ""
+	recCustom := serve(custom, "https://example.com/")
+	for name, want := range map[string]string{
+		"X-Content-Type-Options":     "",
+		"Referrer-Policy":            "no-referrer",
+		"Permissions-Policy":         "camera=(self)",
+		"Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+		"Strict-Transport-Security":  "max-age=60",
+	} {
+		if got := recCustom.Header().Get(name); got != want {
+			t.Errorf("custom %s = %q, want %q", name, got, want)
+		}
+	}
+
+	disabled := newApp()
+	disabled.ReferrerPolicy = ""
+	disabled.PermissionsPolicy = ""
+	disabled.CrossOriginOpenerPolicy = ""
+	disabled.HSTS = ""
+	disabled.XContentTypeOptions = ""
+	recDisabled := serve(disabled, "https://example.com/")
+	for _, name := range []string{
+		"X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy",
+		"Cross-Origin-Opener-Policy", "Strict-Transport-Security",
+	} {
+		if got := recDisabled.Header().Get(name); got != "" {
+			t.Errorf("disabled %s = %q, want empty", name, got)
+		}
+	}
+
+	// A header already set on the response is not overwritten.
+	app := newApp()
+	req := httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
+	recPreset := httptest.NewRecorder()
+	recPreset.Header().Set("Permissions-Policy", "already-set")
+	app.applySecurityHeaders(recPreset, req)
+	if got := recPreset.Header().Get("Permissions-Policy"); got != "already-set" {
+		t.Errorf("preset Permissions-Policy overwritten: %q", got)
+	}
+}
+
+func TestSecurityHeadersTrustedProxyHSTS(t *testing.T) {
+	const defaultSTS = "max-age=31536000; includeSubDomains"
+	tests := []struct {
+		name       string
+		configure  func(*App)
+		proto      string
+		remoteAddr string
+		want       string
+	}{
+		{name: "forwarded proto ignored by default", proto: "https", want: ""},
+		{name: "TrustProxy honours forwarded https", configure: func(a *App) { a.TrustProxy = true }, proto: "https", want: defaultSTS},
+		{name: "TrustProxy honours upper case proto", configure: func(a *App) { a.TrustProxy = true }, proto: "HTTPS", want: defaultSTS},
+		{name: "TrustProxy uses first forwarded proto", configure: func(a *App) { a.TrustProxy = true }, proto: "https, http", want: defaultSTS},
+		{name: "TrustProxy ignores forwarded http", configure: func(a *App) { a.TrustProxy = true }, proto: "http", want: ""},
+		{name: "TrustProxy ignores invalid proto", configure: func(a *App) { a.TrustProxy = true }, proto: "ftp", want: ""},
+		{name: "TrustedProxies CIDR match", configure: func(a *App) { a.TrustedProxies = []string{"10.0.0.0/8"} }, proto: "https", remoteAddr: "10.1.2.3:1234", want: defaultSTS},
+		{name: "TrustedProxies CIDR mismatch", configure: func(a *App) { a.TrustedProxies = []string{"10.0.0.0/8"} }, proto: "https", remoteAddr: "203.0.113.9:1234", want: ""},
+		{name: "TrustedProxies exact IP match", configure: func(a *App) { a.TrustedProxies = []string{"10.1.2.3"} }, proto: "https", remoteAddr: "10.1.2.3:1234", want: defaultSTS},
+		{name: "TrustedProxies wildcard", configure: func(a *App) { a.TrustedProxies = []string{"*"} }, proto: "https", remoteAddr: "203.0.113.9:1234", want: defaultSTS},
+		{name: "custom HSTS behind proxy", configure: func(a *App) { a.TrustProxy = true; a.HSTS = "max-age=60" }, proto: "https", want: "max-age=60"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := New("Sec", func(ctx *goxrt.Context) goxrt.Component {
+				return &counterTestComp{ctx: ctx, count: 1, label: "Sec"}
+			})
+			if tt.configure != nil {
+				tt.configure(app)
+			}
+			req := httptest.NewRequest(http.MethodGet, "http://internal.example/", nil)
+			if tt.proto != "" {
+				req.Header.Set("X-Forwarded-Proto", tt.proto)
+			}
+			if tt.remoteAddr != "" {
+				req.RemoteAddr = tt.remoteAddr
+			}
+			rec := httptest.NewRecorder()
+			app.ServeHTTP(rec, req)
+			if got := rec.Header().Get("Strict-Transport-Security"); got != tt.want {
+				t.Errorf("Strict-Transport-Security = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWebSocketOriginBehindTrustedProxy(t *testing.T) {
+	request := func(origin, forwardedHost, forwardedProto, remoteAddr string) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, "http://internal.example:8080/_gox/ws", nil)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if forwardedHost != "" {
+			req.Header.Set("X-Forwarded-Host", forwardedHost)
+		}
+		if forwardedProto != "" {
+			req.Header.Set("X-Forwarded-Proto", forwardedProto)
+		}
+		if remoteAddr != "" {
+			req.RemoteAddr = remoteAddr
+		}
+		return req
+	}
+	tests := []struct {
+		name      string
+		configure func(*App)
+		req       *http.Request
+		want      bool
+	}{
+		{name: "direct same origin", req: request("http://internal.example:8080", "", "", ""), want: true},
+		{name: "direct cross origin", req: request("https://evil.example", "", "", ""), want: false},
+		{name: "forwarded host ignored by default", req: request("https://example.com", "example.com", "https", ""), want: false},
+		{name: "TrustProxy uses forwarded host", configure: func(a *App) { a.TrustProxy = true }, req: request("https://example.com", "example.com", "https", ""), want: true},
+		{name: "TrustProxy forwarded host mismatch", configure: func(a *App) { a.TrustProxy = true }, req: request("https://example.com", "other.example", "https", ""), want: false},
+		{name: "TrustProxy malformed forwarded host", configure: func(a *App) { a.TrustProxy = true }, req: request("https://example.com", "example.com/evil", "https", ""), want: false},
+		{name: "TrustedProxies CIDR match", configure: func(a *App) { a.TrustedProxies = []string{"10.0.0.0/8"} }, req: request("https://example.com", "example.com", "https", "10.1.2.3:1234"), want: true},
+		{name: "TrustedProxies CIDR mismatch", configure: func(a *App) { a.TrustedProxies = []string{"10.0.0.0/8"} }, req: request("https://example.com", "example.com", "https", "203.0.113.9:1234"), want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := New("WS", func(ctx *goxrt.Context) goxrt.Component {
+				return &counterTestComp{ctx: ctx, count: 1, label: "WS"}
+			})
+			if tt.configure != nil {
+				tt.configure(app)
+			}
+			if got := app.wsOriginAllowed(tt.req); got != tt.want {
+				t.Errorf("wsOriginAllowed() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func rawWSUpgradeRequestWithForwarded(t *testing.T, tsURL, origin, forwardedHost, forwardedProto string) (net.Conn, string) {
+	t.Helper()
+	host := strings.TrimPrefix(tsURL, "http://")
+	conn, err := net.Dial("tcp", host)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	keyBytes := make([]byte, 16)
+	_, _ = rand.Read(keyBytes)
+	wsKey := base64.StdEncoding.EncodeToString(keyBytes)
+	fmt.Fprintf(conn, "GET /_gox/ws HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\nX-Forwarded-Host: %s\r\nX-Forwarded-Proto: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", host, origin, forwardedHost, forwardedProto, wsKey)
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil {
+		conn.Close()
+		t.Fatalf("read status: %v", err)
+	}
+	return conn, statusLine
+}
+
+func TestWebSocketUpgradeBehindTrustedProxy(t *testing.T) {
+	mkApp := func(trust bool) (*App, *httptest.Server) {
+		app := New("WS", func(ctx *goxrt.Context) goxrt.Component {
+			return &counterTestComp{ctx: ctx, count: 1, label: "WS"}
+		})
+		app.TrustProxy = trust
+		return app, httptest.NewServer(app)
+	}
+
+	app, ts := mkApp(true)
+	conn, status := rawWSUpgradeRequestWithForwarded(t, ts.URL, "https://example.com", "example.com", "https")
+	conn.Close()
+	ts.Close()
+	_ = app
+	if !strings.Contains(status, "101") {
+		t.Fatalf("trusted proxy WS status = %q, want 101", status)
+	}
+
+	_, ts2 := mkApp(false)
+	conn2, status2 := rawWSUpgradeRequestWithForwarded(t, ts2.URL, "https://example.com", "example.com", "https")
+	conn2.Close()
+	ts2.Close()
+	if !strings.Contains(status2, "403") {
+		t.Fatalf("untrusted forwarded WS status = %q, want 403", status2)
 	}
 }
 
@@ -2846,5 +3100,167 @@ func TestRapidClicksAcrossGenerationsPreserveAllClicks(t *testing.T) {
 	}
 	if !strings.Contains(last.HTML, fmt.Sprintf("count:%d", clicks)) {
 		t.Fatalf("expected count:%d after %d rapid clicks, got %+v", clicks, clicks, last)
+	}
+}
+
+// TestSSRMountSkipsRedundantInitialPatch verifies Issue #142:
+//  1. When the browser connects with the matching data-gox-ssr digest, the
+//     server sends a compact "mount" frame (no HTML) instead of re-sending
+//     the full SSR page over WebSocket.
+//  2. The first interactive click after "mount" sends a full-baseline patch
+//     (Keep == nil) so partial patches work cleanly on all subsequent clicks.
+//  3. A mismatched ssr digest falls back to sending the full initial patch.
+func TestSSRMountSkipsRedundantInitialPatch(t *testing.T) {
+	app := New("SSRMountTest", func(ctx *goxrt.Context) goxrt.Component {
+		return &rapidClickCounterComp{ctx: ctx}
+	})
+
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+
+	res, err := http.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ssrBytes, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	ssrHTML := string(ssrBytes)
+	const marker = `<meta name="gox-ssr" content="`
+	idx := strings.Index(ssrHTML, marker)
+	if idx < 0 {
+		t.Fatalf("expected %s in SSR HTML:\n%s", marker, ssrHTML)
+	}
+	rest := ssrHTML[idx+len(marker):]
+	end := strings.IndexByte(rest, '"')
+	if end <= 0 {
+		t.Fatalf("invalid data-gox-ssr attribute in SSR HTML")
+	}
+	digest := rest[:end]
+
+	// 1. Matching SSR digest skips initial HTML transfer.
+	conn, br := dialTestWSPath(t, ts.URL, "/_gox/ws?partial=1&ssr="+digest)
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+
+	mountMsg := readTestWSMessage(t, br)
+	if mountMsg.Type != "mount" || mountMsg.Gen != 1 || mountMsg.HTML != "" {
+		t.Fatalf("expected compact mount frame without HTML, got %+v", mountMsg)
+	}
+
+	// First click establishes full baseline (Keep == nil).
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_1", Gen: mountMsg.Gen, Seq: 1})
+	p1 := readTestWSMessage(t, br)
+	if p1.Type != "patch" || p1.Keep != nil || !strings.Contains(p1.HTML, "count:1") {
+		t.Fatalf("expected full baseline patch after mount, got %+v", p1)
+	}
+
+	// Second click uses partial diffing (Keep != nil).
+	sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_1", Gen: p1.Gen, Seq: 2})
+	p2 := readTestWSMessage(t, br)
+	if p2.Type != "patch" || p2.Keep == nil || p2.HTML != "2" {
+		t.Fatalf("expected partial patch on second click, got %+v", p2)
+	}
+
+	// 2. Mismatched SSR digest falls back to full initial patch.
+	conn2, br2 := dialTestWSPath(t, ts.URL, "/_gox/ws?partial=1&ssr=mismatch")
+	defer conn2.Close()
+	_ = conn2.SetReadDeadline(time.Now().Add(5 * time.Second))
+
+	fallback := readTestWSMessage(t, br2)
+	if fallback.Type != "patch" || !strings.Contains(fallback.HTML, "count:0") {
+		t.Fatalf("expected full initial patch on SSR mismatch, got %+v", fallback)
+	}
+}
+
+func TestApplyHeadReconcilesWithoutClearingExistingStylesheets(t *testing.T) {
+	app := New("HeadReconcileTest", func(ctx *goxrt.Context) goxrt.Component {
+		return &rapidClickCounterComp{ctx: ctx}
+	})
+
+	recJS := httptest.NewRecorder()
+	app.ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "/_gox/client.js", nil))
+	if recJS.Code != http.StatusOK {
+		t.Fatalf("unexpected /_gox/client.js status: %d", recJS.Code)
+	}
+	js := recJS.Body.String()
+
+	if strings.Contains(js, "function clearManagedHead()") {
+		t.Fatalf("client.js should reconcile managed head tags instead of calling clearManagedHead()")
+	}
+	for _, marker := range []string{
+		"function applyHead(html)",
+		"next.outerHTML",
+		"byHTML.get(el.outerHTML)",
+		"if (!entry.keep)",
+	} {
+		if !strings.Contains(js, marker) {
+			t.Fatalf("expected %q in /_gox/client.js", marker)
+		}
+	}
+}
+
+func TestHandleEventSkipsStaleBindsAfterCoalescedBind(t *testing.T) {
+	app := New("StaleBindTest", func(ctx *goxrt.Context) goxrt.Component {
+		return &rapidClickCounterComp{ctx: ctx}
+	})
+	rtCtx := goxrt.NewContext()
+	currentVal := "new"
+	rtCtx.RegisterBinder("bind_1", func(v string) {
+		currentVal = v
+	})
+
+	sess := &wsSession{
+		app:              app,
+		ws:               &wsConn{conn: &discardConn{}},
+		rtCtx:            rtCtx,
+		workerAppliedSeq: 10,
+		gen:              1,
+	}
+
+	// Older event (seq 9) must not overwrite newer coalesced bind (seq 10).
+	sess.handleEvent(clientMessage{
+		Type:  "event",
+		ID:    "evt_missing",
+		Gen:   1,
+		Seq:   9,
+		Binds: map[string]string{"bind_1": "stale"},
+	})
+	if currentVal != "new" {
+		t.Fatalf("stale event seq 9 overwrote bound value: got %q, want %q", currentVal, "new")
+	}
+
+	// Newer event (seq 11) updates the bound value.
+	sess.handleEvent(clientMessage{
+		Type:  "event",
+		ID:    "evt_missing",
+		Gen:   1,
+		Seq:   11,
+		Binds: map[string]string{"bind_1": "fresh"},
+	})
+	if currentVal != "fresh" {
+		t.Fatalf("newer event seq 11 did not update bound value: got %q, want %q", currentVal, "fresh")
+	}
+}
+
+func TestClientJSBatchesRouteFocusAndSkipsDuplicateHead(t *testing.T) {
+	app := New("BatchTest", func(ctx *goxrt.Context) goxrt.Component {
+		return &rapidClickCounterComp{ctx: ctx}
+	})
+
+	recJS := httptest.NewRecorder()
+	app.ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "/_gox/client.js", nil))
+	if recJS.Code != http.StatusOK {
+		t.Fatalf("unexpected /_gox/client.js status: %d", recJS.Code)
+	}
+	js := recJS.Body.String()
+	for _, marker := range []string{
+		"if (html === lastAppliedHead) return;",
+		"requestAnimationFrame(finish)",
+		"target.focus({ preventScroll: true })",
+		"if (styleEl.textContent !== msg.css)",
+	} {
+		if !strings.Contains(js, marker) {
+			t.Fatalf("expected %q in /_gox/client.js", marker)
+		}
 	}
 }

@@ -243,19 +243,28 @@ func (t *Tree) insert(pattern string, rec routeRecord) error {
 }
 
 // Match resolves rawPath against the radix tree with precedence: static > {param} > {path...}.
+// Params is nil when the matched route captures no parameters.
 func (t *Tree) Match(rawPath string) MatchResult {
 	clean, _, _ := strings.Cut(rawPath, "?")
 	clean, _, _ = strings.Cut(clean, "#")
 	norm := normalizePath(clean)
-	segs := splitSegments(norm)
-	params := make(Params)
 
-	matched := matchNode(t.root, segs, 0, params)
+	// Captured parameters are collected on the stack and only copied into a
+	// Params map once a route with parameters has matched.
+	var captured [4]paramCapture
+	matched, caps := matchNode(t.root, strings.TrimPrefix(norm, "/"), captured[:0])
 	if matched == nil || !matched.hasRoute {
 		return MatchResult{
 			Matched: false,
 			Page:    t.notFoundPage,
 			Layouts: t.notFoundLayouts,
+		}
+	}
+	var params Params
+	if len(caps) > 0 {
+		params = make(Params, len(caps))
+		for _, c := range caps {
+			params[c.name] = c.value
 		}
 	}
 	return MatchResult{
@@ -269,43 +278,48 @@ func (t *Tree) Match(rawPath string) MatchResult {
 	}
 }
 
-func matchNode(cur *node, segs []string, idx int, params Params) *node {
+type paramCapture struct {
+	name, value string
+}
+
+// matchNode matches rest, the remaining normalized path without a leading slash
+// (segments separated by single slashes, "" once every segment is consumed).
+func matchNode(cur *node, rest string, caps []paramCapture) (*node, []paramCapture) {
 	if cur == nil {
-		return nil
+		return nil, caps
 	}
-	if idx == len(segs) {
+	if rest == "" {
 		if cur.hasRoute {
-			return cur
+			return cur, caps
 		}
 		// Match empty catch-all (e.g. "/docs" matching "/docs/{path...}")
 		if cur.catchAllChild != nil && cur.catchAllChild.hasRoute {
-			params[cur.catchAllName] = ""
-			return cur.catchAllChild
+			return cur.catchAllChild, append(caps, paramCapture{cur.catchAllName, ""})
 		}
-		return nil
+		return nil, caps
 	}
 
-	seg := segs[idx]
+	seg, next := rest, ""
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		seg, next = rest[:i], rest[i+1:]
+	}
 	// 1. Static match
-	if next, ok := cur.staticChildren[seg]; ok {
-		if found := matchNode(next, segs, idx+1, params); found != nil {
-			return found
+	if child, ok := cur.staticChildren[seg]; ok {
+		if found, c := matchNode(child, next, caps); found != nil {
+			return found, c
 		}
 	}
 	// 2. Single-segment parameter match
 	if cur.paramChild != nil {
-		params[cur.paramName] = seg
-		if found := matchNode(cur.paramChild, segs, idx+1, params); found != nil {
-			return found
+		if found, c := matchNode(cur.paramChild, next, append(caps, paramCapture{cur.paramName, seg})); found != nil {
+			return found, c
 		}
-		delete(params, cur.paramName)
 	}
 	// 3. Catch-all wildcard match
 	if cur.catchAllChild != nil && cur.catchAllChild.hasRoute {
-		params[cur.catchAllName] = strings.Join(segs[idx:], "/")
-		return cur.catchAllChild
+		return cur.catchAllChild, append(caps, paramCapture{cur.catchAllName, rest})
 	}
-	return nil
+	return nil, caps
 }
 
 // RootComponent returns a live goxrt.Component rendering the matched route, layouts, guards, and redirects.
@@ -323,44 +337,36 @@ func (r *routerRootComponent) Render(w io.Writer) error {
 	const maxRedirects = 8
 	var redirectedTo string
 	var res MatchResult
+	settled := false
 
 	for hop := 0; hop < maxRedirects; hop++ {
 		res = r.tree.Match(r.ctx.CurrentPath())
 
-		if res.RedirectTo != "" {
-			nextPath, nextQuery := splitPathQuery(res.RedirectTo)
-			r.ctx.SetLocation(nextPath, nextQuery)
-			redirectedTo = res.RedirectTo
-			continue
+		target, redirecting := r.pendingRedirect(res)
+		if !redirecting {
+			settled = true
+			break
 		}
+		redirectedTo = target
+		if isExternalURL(target) {
+			// Leave the router: the browser navigates to the full URL.
+			settled = true
+			break
+		}
+		nextPath, nextQuery := splitPathQuery(target)
+		r.ctx.SetLocation(nextPath, nextQuery)
+	}
 
-		if res.Matched && len(res.Guards) > 0 {
-			reqCtx := r.ctx.ReqCtx
-			if reqCtx == nil {
-				reqCtx = context.Background()
-			}
-			blocked := false
-			for _, g := range res.Guards {
-				if redir, ok := g(reqCtx); !ok {
-					if redir == "" {
-						redir = "/"
-					}
-					nextPath, nextQuery := splitPathQuery(redir)
-					r.ctx.SetLocation(nextPath, nextQuery)
-					redirectedTo = redir
-					blocked = true
-					break
-				}
-			}
-			if blocked {
-				continue
-			}
-		}
-		break
+	if !settled {
+		r.ctx.SetStatus(500)
+		return fmt.Errorf("router: redirect loop at %q: still redirecting after %d hops (last target %q)", r.ctx.CurrentPath(), maxRedirects, redirectedTo)
 	}
 
 	if redirectedTo != "" && r.ctx.OnNavigate != nil {
 		r.ctx.OnNavigate(redirectedTo, true)
+	}
+	if isExternalURL(redirectedTo) {
+		return nil
 	}
 
 	activeLayouts := res.Layouts
@@ -401,6 +407,36 @@ func (r *routerRootComponent) Render(w io.Writer) error {
 
 	_, err := io.WriteString(w, "<div><h1>404 Not Found</h1></div>")
 	return err
+}
+
+// pendingRedirect returns the redirect target for res, from a Redirect entry
+// or a failing guard, and whether a redirect is pending.
+func (r *routerRootComponent) pendingRedirect(res MatchResult) (string, bool) {
+	if res.RedirectTo != "" {
+		return res.RedirectTo, true
+	}
+	if !res.Matched || len(res.Guards) == 0 {
+		return "", false
+	}
+	reqCtx := r.ctx.ReqCtx
+	if reqCtx == nil {
+		reqCtx = context.Background()
+	}
+	for _, g := range res.Guards {
+		if redir, ok := g(reqCtx); !ok {
+			if redir == "" {
+				redir = "/"
+			}
+			return redir, true
+		}
+	}
+	return "", false
+}
+
+// isExternalURL reports whether target is an absolute http(s) URL.
+func isExternalURL(target string) bool {
+	lower := strings.ToLower(target)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 func (r *routerRootComponent) mountLayouts(layouts []LayoutEntry) []goxrt.Component {

@@ -125,10 +125,11 @@ func buildShadowGo(goxText string) shadowDoc {
 
 			// Check if we're inside `@go(...)` within HTML
 			if inGoBlock {
+				prevDepth := goBlockParenDepth
 				goBlockParenDepth += countParenDelta(line)
 				if goBlockParenDepth <= 0 {
 					inGoBlock = false
-					out[i] = "// end @go"
+					out[i] = stripClosingGoBlockParen(line, prevDepth)
 					continue
 				}
 				// Strip any inline JSX tags inside @go(...) while keeping Go statements & {expr}
@@ -141,8 +142,7 @@ func buildShadowGo(goxText string) shadowDoc {
 			}
 
 			if idx := strings.Index(line, "@go("); idx != -1 {
-				goBlockParenDepth = countParenDelta(line[idx:])
-				out[i] = "// @go"
+				out[i], goBlockParenDepth = sanitizeAtGoLine(line, idx)
 				if goBlockParenDepth > 0 {
 					inGoBlock = true
 				}
@@ -432,6 +432,23 @@ func findMatchingParenIdx(s string, openIdx int) int {
 	return len(s) - 1
 }
 
+// skipStringLiteral returns the index just past the Go string, raw string, or rune
+// literal that starts at s[i]. If the literal is unterminated, it returns i+1 so the
+// quote is treated as an ordinary character and brace counting continues as before.
+func skipStringLiteral(s string, i int) int {
+	q := s[i]
+	for j := i + 1; j < len(s); j++ {
+		if s[j] == '\\' && q != '`' {
+			j++
+			continue
+		}
+		if s[j] == q {
+			return j + 1
+		}
+	}
+	return i + 1
+}
+
 // extractGoExprStatements pulls Go expressions inside `{...}` on an HTML line
 // (skipping `@js(...)`, arrow functions `=>`, and ternary `? :`), padding with spaces
 // so each expression begins at its exact original column index for `gopls` hover & go-to-def.
@@ -445,6 +462,10 @@ func extractGoExprStatements(line string) string {
 		start := i + 1
 		j := start
 		for j < len(line) && depth > 0 {
+			if line[j] == '"' || line[j] == '\'' || line[j] == '`' {
+				j = skipStringLiteral(line, j)
+				continue
+			}
 			if line[j] == '{' {
 				depth++
 			} else if line[j] == '}' {
@@ -452,15 +473,25 @@ func extractGoExprStatements(line string) string {
 			}
 			j++
 		}
+		var rawExpr string
 		if depth != 0 {
-			break
+			rawExpr = line[start:]
+			i = len(line)
+		} else {
+			rawExpr = line[start : j-1]
+			i = j - 1
 		}
-		rawExpr := line[start : j-1]
-		i = j - 1
 
+		if strings.Contains(rawExpr, "@js") {
+			continue
+		}
+		if arrowIdx := strings.Index(rawExpr, "=>"); arrowIdx != -1 {
+			rawExpr = rawExpr[arrowIdx+2:]
+			start += arrowIdx + 2
+		}
 		trimmedLeft := strings.TrimLeft(rawExpr, " \t")
 		expr := strings.TrimRight(trimmedLeft, " \t")
-		if expr == "" || strings.Contains(expr, "@js") || strings.Contains(expr, "=>") || strings.Contains(expr, "?") {
+		if expr == "" || strings.Contains(expr, "?") {
 			continue
 		}
 
@@ -477,4 +508,66 @@ func extractGoExprStatements(line string) string {
 		b.WriteString(expr)
 	}
 	return b.String()
+}
+
+// sanitizeAtGoLine strips `@go(` (and its closing `)` when single-line) into
+// spaces of identical length so Go statements and expressions keep their exact
+// columns and brace balance for `gopls`.
+func sanitizeAtGoLine(line string, idx int) (string, int) {
+	delta := countParenDelta(line[idx:])
+	prefix := line[:idx]
+	if strings.TrimSpace(prefix) != "" {
+		prefix = strings.Repeat(" ", idx)
+	}
+	if delta > 0 {
+		body := line[idx+4:]
+		if strings.HasPrefix(strings.TrimSpace(body), "<") {
+			return strings.Repeat(" ", idx+4) + strings.TrimLeft(extractGoExprStatements(body), " "), delta
+		}
+		return prefix + "    " + body, delta
+	}
+	closeIdx := findMatchingParenIdx(line, idx+3)
+	inner := line[idx+4 : closeIdx]
+	if strings.Contains(inner, "<") {
+		return "// @go", 0
+	}
+	return prefix + "    " + inner + " " + line[closeIdx+1:], 0
+}
+
+// stripClosingGoBlockParen removes the `)` that closes a multi-line `@go(...)`
+// block while preserving any preceding Go tokens (such as `}` in `})`).
+func stripClosingGoBlockParen(line string, prevDepth int) string {
+	depth := prevDepth
+	closeIdx := -1
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if ch == '"' || ch == '\'' || ch == '`' {
+			i = skipStringLiteral(line, i) - 1
+			continue
+		}
+		if ch == '/' && i+1 < len(line) && line[i+1] == '/' {
+			break
+		}
+		if ch == '(' {
+			depth++
+		} else if ch == ')' {
+			depth--
+			if depth <= 0 {
+				closeIdx = i
+				break
+			}
+		}
+	}
+	if closeIdx == -1 {
+		return "// end @go"
+	}
+	before := line[:closeIdx]
+	trimmedBefore := strings.TrimSpace(before)
+	if trimmedBefore == "" {
+		return "// end @go"
+	}
+	if strings.HasPrefix(trimmedBefore, "<") {
+		return extractGoExprStatements(before)
+	}
+	return before + " " + line[closeIdx+1:]
 }

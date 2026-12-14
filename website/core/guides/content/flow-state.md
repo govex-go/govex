@@ -108,7 +108,7 @@ Use `flow.DefineShared` (or `flow.DefineSharedWithActions`) when a flow should b
 var Activity = flow.DefineShared("activity", ActivityState{})
 ```
 
-When any session updates `Activity`, `pkg/flow` marks every active subscribed session dirty so all open tabs re-render automatically. Subscriptions are cleaned up automatically when a tab WebSocket disconnects (`ctx.ReqCtx.Done()`).
+When any session updates `Activity`, `pkg/flow` asks every other subscribed session to re-render through `ctx.Update`, so each open tab re-renders automatically on its own session worker. The session that wrote is marked dirty directly, and a session whose update queue is full is marked dirty instead. Subscriptions are cleaned up automatically when a tab WebSocket disconnects (`ctx.ReqCtx.Done()`).
 
 ---
 
@@ -215,4 +215,19 @@ cart.Ctrl.Batch(func() {
     cart.Actions.Add("Item A", 10)
     cart.Actions.Add("Item B", 25)
 })
+```
+## 6. Reacting to changes with `Subscribe`
+
+Use `Subscribe` to run Go code after a flow update. Common uses include saving
+state to a file or database, recording telemetry, and writing an audit log.
+Both `Flow` and `ActionFlow` expose the same method.
+
+```go
+unsubscribe := Cart.Subscribe(ctx, func(prev, next CartState) {
+    // here saveCart is an application function that writes the cart to storage.
+    if err := saveCart(next); err != nil {
+        log.Printf("save cart: %v", err)
+    }
+})
+defer unsubscribe()
 ```

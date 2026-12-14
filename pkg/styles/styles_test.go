@@ -1,7 +1,9 @@
 package styles
 
 import (
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -434,5 +436,84 @@ func TestGridAndUtilityFields(t *testing.T) {
 	emptyBase := Style{}
 	if empty := emptyBase.Merge(Style{}); empty.CSS() != "" {
 		t.Fatalf("empty Merge().CSS() = %q, want empty", empty.CSS())
+	}
+}
+
+func TestCompileClassCacheAndZeroAllocs(t *testing.T) {
+	s := Style{
+		Bg:      Colors.Blue600,
+		Padding: EdgeAll(Px(12)),
+		Radius:  Px(8),
+		Hover:   &Style{Bg: Colors.Blue500},
+		Dark:    &Style{Bg: Colors.Gray900},
+	}
+
+	cls1, css1 := s.CompileClass()
+	if cls1 == "" || css1 == "" {
+		t.Fatalf("expected non-empty compiled class/css, got %q %q", cls1, css1)
+	}
+	cls2, css2 := s.CompileClass()
+	if cls1 != cls2 || css1 != css2 {
+		t.Fatalf("cache mismatch: (%q, %q) vs (%q, %q)", cls1, css1, cls2, css2)
+	}
+
+	if !testing.Short() {
+		allocs := testing.AllocsPerRun(100, func() {
+			c, out := s.CompileClass()
+			if c == "" || out == "" {
+				t.Fatal("unexpected empty result")
+			}
+		})
+		if allocs != 0 {
+			t.Fatalf("expected 0 allocs on cached CompileClass, got %.2f", allocs)
+		}
+	}
+
+	// Concurrent CompileClass across distinct styles exercises shard locking & eviction.
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 150; i++ {
+				st := Style{
+					Color: fmt.Sprintf("#%06x", (id*1000+i)&0xffffff),
+					Hover: &Style{Opacity: "0.9"},
+				}
+				c, out := st.CompileClass()
+				if c == "" || !strings.Contains(out, c) {
+					t.Errorf("invalid CompileClass output: %q %q", c, out)
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+}
+
+func TestCompileAtRulesIfMissingSkipsExisting(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{
+		"from": {Opacity: "0"},
+		"to":   {Opacity: "1"},
+	})
+	pop := DefineKeyframes("pop", map[string]Style{
+		"from": {Transform: "scale(0.9)"},
+		"to":   {Transform: "scale(1)"},
+	})
+
+	s1 := Style{Keyframes: []Keyframes{fade}}
+	keys, rules := s1.CompileAtRulesIfMissing(func(key string) bool {
+		return key == "@keyframes fade"
+	})
+	if len(keys) != 0 || len(rules) != 0 {
+		t.Fatalf("expected registered keyframe to be skipped, got keys=%v rules=%v", keys, rules)
+	}
+
+	s2 := Style{Keyframes: []Keyframes{fade, pop}}
+	keys, rules = s2.CompileAtRulesIfMissing(func(key string) bool {
+		return key == "@keyframes fade"
+	})
+	if len(keys) != 1 || keys[0] != "@keyframes pop" || len(rules) != 1 {
+		t.Fatalf("expected only @keyframes pop, got keys=%v rules=%v", keys, rules)
 	}
 }

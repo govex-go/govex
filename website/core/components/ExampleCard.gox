@@ -11,7 +11,7 @@ export component ExampleCard(example catalog.Example) {
         <router.Link to={"/examples/" + example.Slug} class="card">
             <span class={"card-art " + example.Ground}>
                 @go(if example.Wide {
-                    <img class="card-board" src={"/art/" + example.Icon + ".svg"} alt="" />
+                    <img class={"card-board board-" + example.Icon} src={"/art/" + example.Icon + ".svg"} width={example.BoardWidth} height={example.BoardHeight} alt="" />
                 })
                 <i class={"px s144 px-" + example.Icon} aria-hidden="true"></i>
             </span>

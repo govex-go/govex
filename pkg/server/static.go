@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	goxrt "github.com/newoxanamerym/GoVex/pkg/runtime"
 )
 
 //go:embed client.js
@@ -57,6 +59,22 @@ func (a *App) handleClientJS(w http.ResponseWriter, r *http.Request) {
 	h.Set("ETag", etag)
 	// ServeContent answers If-None-Match with 304 and handles HEAD and Range.
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+}
+
+// handleComponentsJS serves the components that run in the browser. See
+// goxrt.RegisterClient.
+func (a *App) handleComponentsJS(w http.ResponseWriter, r *http.Request) {
+	script := goxrt.ClientScript()
+	if script == "" {
+		http.NotFound(w, r)
+		return
+	}
+	sum := sha256.Sum256([]byte(script))
+	h := w.Header()
+	h.Set("Content-Type", "application/javascript; charset=utf-8")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("ETag", `"`+hex.EncodeToString(sum[:16])+`"`)
+	http.ServeContent(w, r, "", time.Time{}, strings.NewReader(script))
 }
 
 func (a *App) tryServeStatic(w http.ResponseWriter, r *http.Request) bool {

@@ -75,7 +75,15 @@ func (s *wsSession) handleEvent(msg clientMessage) {
 		return
 	}
 
-	unapplied := s.applyBinds(msg.Binds)
+	if msg.Type == "replay" {
+		s.replay(msg.Steps)
+		return
+	}
+
+	var unapplied map[string]string
+	if msg.Seq == 0 || msg.Seq > s.workerAppliedSeq {
+		unapplied = s.applyBinds(msg.Binds)
+	}
 
 	if msg.Seq > s.workerAppliedSeq {
 		s.workerAppliedSeq = msg.Seq
@@ -159,6 +167,44 @@ func (s *wsSession) lookupHandlerForGen(gen int64, id string) (func(args []any),
 		}
 	}
 	return nil, false
+}
+
+// maxReplaySteps bounds the work one message can ask for. client.js keeps to it too.
+const maxReplaySteps = 500
+
+// replayStep is one event a component handled in the browser.
+type replayStep struct {
+	Binds map[string]string `json:"binds"`
+	ID    string            `json:"id"`
+	Value any               `json:"value"`
+}
+
+// replay brings a component that ran in the browser to the same state on the server, by
+// repeating what the visitor did. The browser asks for it when it reaches something it
+// cannot do exactly like Go, and from then on the component runs here.
+func (s *wsSession) replay(steps []replayStep) {
+	if len(steps) > maxReplaySteps {
+		steps = steps[:maxReplaySteps]
+	}
+	s.rtCtx.Batch(func() {
+		for i, step := range steps {
+			if i > 0 {
+				s.primeRender() // Each step meets the handlers the one before left
+			}
+			s.applyBinds(step.Binds)
+			if step.ID == "" {
+				continue
+			}
+			var args []any
+			if step.Value != nil {
+				args = []any{step.Value}
+			}
+			if !s.guard("event handler", func() { s.rtCtx.Dispatch(step.ID, args) }) {
+				break
+			}
+		}
+		s.rtCtx.MarkDirty()
+	})
 }
 
 func (s *wsSession) flushAck() {
