@@ -33,8 +33,9 @@ type serverMessage struct {
 	Ack     uint64         `json:"ack,omitempty"`
 	Target  string         `json:"target,omitempty"`
 	HTML    string         `json:"html,omitempty"`
-	Keep    *[2]int        `json:"keep,omitempty"` // See splitPatch
-	Gen     int64          `json:"gen,omitempty"`  // Numbers each version of the page HTML
+	Keep    *[2]int        `json:"keep,omitempty"`  // See splitPatch
+	Parts   []patchPart    `json:"parts,omitempty"` // Instead of HTML, see diffPage
+	Gen     int64          `json:"gen,omitempty"`   // Numbers each version of the page HTML
 	CSS     *string        `json:"css,omitempty"`
 	Title   string         `json:"title,omitempty"`
 	Head    *string        `json:"head,omitempty"`
@@ -75,6 +76,7 @@ type wsSession struct {
 	ssrHash          string // SSR digest sent by client.js on initial connect to skip redundant HTML
 	clientSynced     bool   // True once client.js holds server-exact pageHTML for splitPatch
 	partial          bool   // The browser can rebuild the page from a partial patch
+	parts            bool   // The browser can also rebuild it from several parts
 	gen              int64  // Version of lastHTML; only the session worker changes it
 	genHandlers      []genHandlerEntry
 	lastCSS          string
@@ -172,7 +174,9 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		done:        make(chan struct{}),
 	}
 	// Asked for by client.js, because a tab opened before an upgrade still runs the old one.
-	sess.partial = r.URL.Query().Get("partial") == "1"
+	partial := r.URL.Query().Get("partial")
+	sess.partial = partial == "1" || partial == "2"
+	sess.parts = partial == "2"
 	sess.ssrHash = r.URL.Query().Get("ssr")
 	sess.rtCtx.ReqCtx = ctx
 	sess.rtCtx.Bridge = sess

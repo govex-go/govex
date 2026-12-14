@@ -69,11 +69,21 @@ The server keeps the last HTML it sent to each tab. After a render it compares t
 {"type":"patch","gen":8,"keep":[10412,8120],"html":"27"}
 ```
 
-Lengths are in UTF-16 code units, which is how JavaScript counts. `client.js` rebuilds the page from this and morphs the DOM as before. If nothing changed, the server sends only an `ack`.
+Lengths are in UTF-16 code units, which is how JavaScript counts. If the text between the first and the last difference is longer, the server compares it again tag by tag and sends every change on its own, between `[from, to)` ranges of the old page:
+
+```json
+{"type":"patch","gen":9,"parts":[[0,10412],"28",[10414,51200],"28 items",[51207,52003]]}
+```
+
+`client.js` puts the new page together and changes only the elements the patch touches: just the attributes when nothing else in a tag changed, otherwise the smallest element around the change. It compares the whole page when that is not safe: after a navigation, when the browser repaired the HTML (such as a table without `<tbody>`), or when a script added or removed elements on the way to the change. `pkg/server/testdata/targeted-patches.html` tests this in a browser.
+
+An element the patch does not touch is left alone, so what your own script did to it, such as a class it added, stays until the server changes that element. Form fields are the exception: they always follow the server.
+
+If nothing changed, the server sends only an `ack`.
 
 `gen` numbers each version of the page. The browser sends it back with every event, so a click made on an older version cannot reach a different button that now has the same event ID.
 
-The browser asks for partial patches with `?partial=1` when it connects. A tab that was open before an upgrade still runs the old script, does not ask, and receives whole pages.
+The browser asks for partial patches with `?partial=2` when it connects. A tab that was open before an upgrade still runs its old script: `?partial=1` gets one change per patch and never `parts`, and without `partial` the server sends whole pages.
 
 ---
 

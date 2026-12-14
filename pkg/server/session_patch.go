@@ -131,16 +131,21 @@ func (s *wsSession) pushPatch() {
 	if s.partial && s.clientSynced {
 		changed, keep = splitPatch(s.lastHTML, nextHTML)
 	}
+	var parts []patchPart
+	if keep != nil && s.parts && len(changed) > minSplit {
+		changed, keep, parts = "", nil, diffPage(s.lastHTML, nextHTML)
+	}
 	s.lastHTML = nextHTML
 	s.clientSynced = true
 
 	msg := serverMessage{
-		Type: "patch",
-		Ack:  s.lastAckSeq.Load(),
-		HTML: changed,
-		Keep: keep,
-		Gen:  s.gen,
-		Nav:  isNav,
+		Type:  "patch",
+		Ack:   s.lastAckSeq.Load(),
+		HTML:  changed,
+		Keep:  keep,
+		Parts: parts,
+		Gen:   s.gen,
+		Nav:   isNav,
 	}
 	if msg.Ack > s.lastSentAck {
 		s.lastSentAck = msg.Ack
@@ -167,6 +172,10 @@ func (s *wsSession) pushPatch() {
 	s.sendJSON(msg)
 }
 
+// minSplit is the shortest changed text worth comparing again tag by tag, to leave out
+// what stayed the same between its first and last change.
+const minSplit = 64
+
 // splitPatch returns the part of next that differs from prev, and how much of prev
 // the browser keeps before and after it. The lengths are in UTF-16 code units, which
 // is what JavaScript strings count. keep is nil when next has to be sent whole.
@@ -174,21 +183,7 @@ func splitPatch(prev, next string) (changed string, keep *[2]int) {
 	if prev == "" {
 		return next, nil
 	}
-	limit := min(len(prev), len(next))
-	start := 0
-	for start < limit && prev[start] == next[start] {
-		start++
-	}
-	for start > 0 && !(runeStartAt(prev, start) && runeStartAt(next, start)) {
-		start--
-	}
-	end := 0
-	for end < limit-start && prev[len(prev)-1-end] == next[len(next)-1-end] {
-		end++
-	}
-	for end > 0 && !utf8.RuneStart(next[len(next)-end]) {
-		end--
-	}
+	start, end := commonEnds(prev, next)
 	return next[start : len(next)-end], &[2]int{utf16Len(next[:start]), utf16Len(next[len(next)-end:])}
 }
 
@@ -206,17 +201,25 @@ func utf16Len(s string) int {
 }
 
 func (s *wsSession) sendJSON(msg serverMessage) {
-	// json.Marshal writes < and > as \u003c and \u003e, which more than doubles the
-	// size of a patch. That protects JSON placed inside a <script> tag; this JSON only
-	// ever reaches JSON.parse.
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(msg); err != nil {
+	raw, err := marshalText(msg)
+	if err != nil {
 		return
 	}
-	if err := s.ws.WriteText(bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})); err != nil {
+	if err := s.ws.WriteText(raw); err != nil {
 		s.cancel()
 		_ = s.ws.Close()
 	}
+}
+
+// marshalText is json.Marshal without writing < and > as \u003c and \u003e, which more
+// than doubles the size of a patch. That protects JSON placed inside a <script> tag;
+// this JSON only ever reaches JSON.parse.
+func marshalText(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), nil
 }

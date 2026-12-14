@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- Open this page in a browser. PASS means that patches change only the elements they touch,
+     and that after thousands of random edits the page is still exactly what the server sent.
+     Add ?runs=2000 for a longer run. -->
+<meta charset="utf-8">
+<title>GoVex targeted patches</title>
+<div id="gox-root"></div>
+<output id="result">running</output>
+<script>
+  let socket;
+  window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send() {}
+  };
+</script>
+<script src="../client.js"></script>
+<script>
+  const root = document.getElementById("gox-root");
+  let gen = 0;
+  let page = "";
+  const receive = (msg) => socket.onmessage({ data: JSON.stringify({ type: "patch", gen: ++gen, ...msg }) });
+  const check = (ok, what) => { if (!ok) throw new Error(what); };
+
+  function load(html) {
+    root.textContent = ""; // Otherwise each page would be compared with the one before
+    receive({ html });
+    page = html;
+  }
+
+  // The lengths of the text a and b share at the start and at the end.
+  function commonEnds(a, b) {
+    const most = Math.min(a.length, b.length);
+    let start = 0;
+    let end = 0;
+    while (start < most && a[start] === b[start]) start++;
+    while (end < most - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+    return [start, end];
+  }
+
+  // One change, sent like splitPatch does.
+  function change(next) {
+    const [start, end] = commonEnds(page, next);
+    receive({ html: next.slice(start, next.length - end), keep: [start, end] });
+    page = next;
+  }
+
+  // Several changes, sent tag by tag like diffPage does.
+  function changes(next) {
+    const a = page.split(/(?=<)/);
+    const b = next.split(/(?=<)/);
+    if (a.length !== b.length) return change(next);
+    const parts = [];
+    let at = 0;
+    const copy = (size) => {
+      const last = parts[parts.length - 1];
+      if (size && Array.isArray(last) && last[1] === at) last[1] += size;
+      else if (size) parts.push([at, at + size]);
+      at += size;
+    };
+    a.forEach((piece, i) => {
+      const [start, end] = piece === b[i] ? [piece.length, 0] : commonEnds(piece, b[i]);
+      copy(start);
+      if (piece === b[i]) return;
+      if (b[i].length > start + end) parts.push(b[i].slice(start, b[i].length - end));
+      at += piece.length - start - end;
+      copy(end);
+    });
+    receive({ parts });
+    page = next;
+  }
+
+  function same(what) {
+    const want = document.createElement("div");
+    want.innerHTML = page;
+    const got = document.createElement("div");
+    got.append(...Array.from(root.childNodes, (n) => n.cloneNode(true)));
+    check(want.isEqualNode(got), `${what}\nwant ${page}\ngot  ${root.innerHTML}`);
+  }
+
+  // A mark the server does not know about shows whether an element was compared: the
+  // full comparison removes it.
+  const mark = (selector) => root.querySelector(selector).setAttribute("data-mark", "");
+  const marked = (selector) => root.querySelector(selector).hasAttribute("data-mark");
+
+  function directed() {
+    const list = (a, b) => `<main><h1 class="${a}">Title ${a}</h1><ul><li>one</li><li>two</li></ul><p>${b}</p></main>`;
+    load(list(1, 1));
+    mark("ul");
+    change(list(1, 2));
+    check(marked("ul"), "one change compared an element it does not touch");
+    changes(list(2, 3));
+    check(marked("ul"), "two changes compared the element between them");
+    check(root.querySelector("h1").className === "2" && root.querySelector("p").textContent === "3", "the changes are missing");
+
+    // The browser moves this row into a tbody, so positions in the HTML do not match the
+    // document and the whole page has to be compared.
+    const table = (n) => `<main><p>x</p><table><tr><td>${n}</td></tr></table></main>`;
+    load(table(1));
+    change(table(2));
+    same("repaired HTML");
+
+    // A script added an element, so counting children would find the wrong one.
+    const two = (n) => `<main><div><b>a</b><b>${n}</b></div></main>`;
+    load(two(1));
+    root.querySelector("div").prepend(document.createElement("b"));
+    change(two(2));
+    same("after a script added an element");
+
+    // The handler cleared the field: its HTML never changed, what was typed has to go.
+    const form = (n) => `<main><input data-gox-bind="t" value=""><input type="checkbox" data-gox-bind="c"><select data-gox-bind="s"><option selected>a</option><option>b</option></select><p>${n}</p></main>`;
+    load(form(1));
+    const [text, box] = root.querySelectorAll("input");
+    const select = root.querySelector("select");
+    text.value = "typed";
+    box.checked = true;
+    select.value = "b";
+    change(form(2));
+    check(text.value === "" && !box.checked && select.value === "a", "a field kept a value the server does not have");
+
+    // Reordering keyed items keeps their elements, and with them what was typed.
+    const keyed = (ids) => `<main><p>x</p><ul>${ids.map((id) => `<li data-gox-key="${id}"><input value="${id}"></li>`).join("")}</ul></main>`;
+    load(keyed(["a", "b", "c"]));
+    const field = root.querySelectorAll("input")[2];
+    change(keyed(["c", "a", "b"]));
+    check(root.querySelector("input") === field, "a reordered item lost its element");
+    same("reordered items");
+  }
+
+  function random(runs) {
+    let seed = 7;
+    const R = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+    const many = (n, make) => Array.from({ length: n }, make);
+    const tags = ["div", "p", "span", "ul", "li", "b", "button", "section"];
+    const make = (depth, svg) => {
+      if (svg) {
+        if (R(3)) return { tag: ["path", "circle", "g"][R(3)], n: R(9), kids: [], svg };
+        return { tag: "g", n: R(9), kids: many(depth ? R(4) : 0, () => make(depth - 1, true)), svg };
+      }
+      const kind = R(12);
+      if (kind === 0) return "text " + R(50);
+      if (kind === 1) return { tag: "input", n: R(9), kids: [], fixed: true };
+      if (kind === 2) return { tag: "svg", n: 1, kids: many(R(5), () => make(2, true)), svg: true };
+      if (kind === 3) return { tag: "textarea", n: 2, kids: ["&lt;b>" + R(5)], fixed: true };
+      if (kind === 4) {
+        const row = { tag: "tr", n: 1, kids: [{ tag: "td", n: R(5), kids: ["x" + R(5)] }] };
+        return { tag: "table", n: 1, kids: [R(2) ? { tag: "tbody", n: 1, kids: [row] } : row] };
+      }
+      return { tag: tags[R(tags.length)], n: R(9), kids: many(depth ? R(5) : 0, () => make(depth - 1)) };
+    };
+    const html = (x) => {
+      if (typeof x === "string") return x;
+      const attrs = ` title="${x.n} > é😀"${x.n % 3 ? ` class="c${x.n}"` : ""}${x.n % 7 ? "" : ` lang="a&amp;${x.n}"`}`;
+      return `<${x.tag}${attrs}${x.tag === "input" ? "/>" : `>${x.kids.map(html).join("")}</${x.tag}>`}`;
+    };
+    const all = (x, out = []) => {
+      if (typeof x !== "string") {
+        out.push(x);
+        x.kids.forEach((kid) => all(kid, out));
+      }
+      return out;
+    };
+    for (let run = 0; run < runs; run++) {
+      const tree = { tag: "main", n: 0, kids: many(4, () => make(4)) };
+      load(html(tree));
+      for (let step = 0; step < 8; step++) {
+        for (let i = 0; i <= R(3); i++) {
+          const list = all(tree).filter((x) => !x.fixed);
+          const x = list[R(list.length)];
+          const action = R(4);
+          if (action === 0) x.n = R(99);
+          else if (action === 1 && x.kids.length) x.kids.splice(R(x.kids.length), 1);
+          else if (action === 2 && !/^(table|tbody|tr|path|circle)$/.test(x.tag)) x.kids.splice(R(x.kids.length + 1), 0, make(2, x.svg));
+          else if (typeof x.kids[0] === "string") x.kids[0] = "new " + R(99);
+        }
+        changes(html(tree));
+        same(`run ${run}, step ${step}`);
+      }
+    }
+    return runs * 8;
+  }
+
+  const result = document.getElementById("result");
+  try {
+    directed();
+    const n = random(Number(new URLSearchParams(location.search).get("runs")) || 300);
+    load("");
+    result.textContent = `PASS: ${n} random edits`;
+  } catch (error) {
+    result.textContent = `FAIL: ${error.message}`;
+  }
+</script>
