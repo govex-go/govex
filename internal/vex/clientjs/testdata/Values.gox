@@ -55,3 +55,17 @@ export component Numbers() {
         </main>
     )
 }
+
+// Locals must not shadow String, Math.min or JSON.stringify in the generated JS.
+export component Globals() {
+    state count = 3
+    String := count
+    Math := min(String, 5)
+    JSON := goxrt.PropsSig(Math)
+    return (
+        <main>
+            <input bind={count} />
+            <i>{String} {Math} {JSON == goxrt.PropsSig(count)}</i>
+        </main>
+    )
+}

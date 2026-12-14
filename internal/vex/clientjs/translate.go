@@ -209,8 +209,8 @@ func quote(s string) string {
 
 // ---- Names ----
 
-// reserved words are legal Go identifiers that JavaScript does not accept as variables,
-// plus the parameters every translated component has.
+// Reserve JavaScript keywords, component parameters and globals called by
+// the generated code, so Go locals cannot shadow them.
 var reserved = map[string]bool{
 	"arguments": true, "await": true, "catch": true, "class": true, "debugger": true, "delete": true, "do": true,
 	"enum": true, "eval": true, "export": true, "extends": true, "finally": true, "function": true, "implements": true,
@@ -218,6 +218,7 @@ var reserved = map[string]bool{
 	"public": true, "static": true, "super": true, "this": true, "throw": true, "try": true, "typeof": true,
 	"undefined": true, "void": true, "while": true, "with": true, "yield": true, "NaN": true, "Infinity": true,
 	"true": true, "false": true, "ctx": true, "w": true,
+	"String": true, "Math": true, "JSON": true,
 }
 
 // declare gives a Go variable its own JavaScript name. Go allows `x := x`, where the
