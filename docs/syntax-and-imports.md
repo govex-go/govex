@@ -204,6 +204,7 @@ Vex and the LSP emit structured diagnostics across `.gox` and `_mod.gox` files:
 | `E031` | Error | Referenced component is not exported (`export component`) or not found. |
 | `E032` | Error | Circular dependency detected across GoX modules. |
 | `E033` | Error | Component call omits a required parameter: no `attr="..."` for it and no remaining attribute to fill it by position. |
+| `E034` | Error | Content is placed inside a component, as in `<Card><p>Hi</p></Card>`. Components have no slot for it; pass it as a parameter. |
 | `W033` | Warning | Top-level Go variable in a component body reads reactive state at mount only (suggests `derived`). |
 | `W034` | Warning | `<img>` element is missing an `alt` attribute (`alt=""` is allowed for decorative images). |
 | `W035` | Warning | `<button>` element is missing or has an invalid `type` attribute (`button`, `submit`, or `reset`). |

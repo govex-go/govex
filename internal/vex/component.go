@@ -39,7 +39,11 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	// Constructor signature: NewTaskBoard(ctx *goxrt.Context, projectID int) *TaskBoardComponent
 	fmt.Fprintf(&c.buf, "func %s(ctx *goxrt.Context", ctorName)
 	for _, p := range comp.Params {
-		fmt.Fprintf(&c.buf, ", %s %s", p.Name, p.Type)
+		name := p.Name
+		if name == "ctx" && isContextParamType(p.Type) {
+			name = "_" // The same context is already the first parameter
+		}
+		fmt.Fprintf(&c.buf, ", %s %s", name, p.Type)
 	}
 	fmt.Fprintf(&c.buf, ") *%s {\n", structName)
 	c.buf.WriteString("\tif ctx == nil {\n")

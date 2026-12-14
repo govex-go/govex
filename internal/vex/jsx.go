@@ -103,6 +103,27 @@ func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {
 
 // emitChildComponent renders a child GoX component tag like `<Header title="..." />`, `<ui.Header ... />`,
 // or built-in `<router.Link>` / `<router.Outlet />` components.
+// firstContentLine finds the first child that would show something, and its line.
+func firstContentLine(children []parser.Node) (line int, ok bool) {
+	for _, ch := range children {
+		switch n := ch.(type) {
+		case *parser.TextNode:
+			if strings.TrimSpace(n.Text) != "" {
+				return n.Line, true
+			}
+		case *parser.ExprNode:
+			if strings.TrimSpace(n.Expr) != "" {
+				return n.Line, true
+			}
+		case *parser.GoBlockNode:
+			return n.Line, true
+		case *parser.ElementNode:
+			return n.Line, true
+		}
+	}
+	return 0, false
+}
+
 func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) error {
 	if c.routerImportAlias != "" {
 		if el.Tag == c.routerImportAlias+".Outlet" {
@@ -145,6 +166,19 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 	}
 
 	if ctor != "" {
+		if line, ok := firstContentLine(el.Children); ok {
+			if line == 0 {
+				line = el.Line
+			}
+			return diag.Diagnostic{
+				File:     c.diagFile(),
+				Line:     line,
+				Code:     "E034",
+				Severity: diag.Error,
+				Message:  fmt.Sprintf("component %q cannot show content placed inside it", el.Tag),
+				Hints:    []string{fmt.Sprintf("pass the content as a parameter, such as <%s title=\"...\" />, or move it out of <%s>", el.Tag, el.Tag)},
+			}
+		}
 		c.childCounter++
 		c.usesFmt = true
 		var propArgs []string
@@ -204,6 +238,10 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 				}
 				if explicit, ok := attrByName[p.Name]; ok {
 					allArgs = append(allArgs, explicit)
+					continue
+				}
+				if isContextParamType(p.Type) {
+					allArgs = append(allArgs, "ctx")
 					continue
 				}
 				for propIdx < len(propArgs) && consumed[propIdx] {
