@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/newoxanamerym/GoVex/internal/parser"
 )
 
 const minGoVersion = "1.22"
@@ -122,30 +124,22 @@ func checkGovexBinary() checkResult {
 }
 
 func checkAppGox() checkResult {
-	projectDir, err := filepath.Abs(".")
+	builder, err := NewBuilder(".")
 	if err != nil {
-		return checkResult{status: statusFail, label: "_app.gox: FAIL - cannot determine project dir"}
+		return checkResult{status: statusFail, label: fmt.Sprintf("entrypoint: FAIL - cannot determine project dir: %v", err)}
 	}
-
-	appGoxPath := filepath.Join(projectDir, "_app.gox")
-	if data, err := readFile(appGoxPath); err == nil {
-		content := string(data)
-		if strings.HasPrefix(content, "mod") {
-			return checkResult{status: statusOK, label: fmt.Sprintf("_app.gox: %s exists and looks valid", appGoxPath)}
-		}
-		return checkResult{status: statusFail, label: fmt.Sprintf("_app.gox: FAIL - %s exists but does not start with 'mod'", appGoxPath)}
+	path, err := builder.findRootGox()
+	if err != nil {
+		return checkResult{status: statusFail, label: fmt.Sprintf("entrypoint: FAIL - %v", err)}
 	}
-
-	appGoxAlt := filepath.Join(projectDir, "App.gox")
-	if data, err := readFile(appGoxAlt); err == nil {
-		content := string(data)
-		if strings.HasPrefix(content, "mod") {
-			return checkResult{status: statusOK, label: fmt.Sprintf("App.gox: %s exists and looks valid", appGoxAlt)}
-		}
-		return checkResult{status: statusFail, label: fmt.Sprintf("App.gox: FAIL - %s exists but does not start with 'mod'", appGoxAlt)}
+	data, err := readFile(path)
+	if err != nil {
+		return checkResult{status: statusFail, label: fmt.Sprintf("entrypoint: FAIL - cannot read %s: %v", path, err)}
 	}
-
-	return checkResult{status: statusFail, label: "_app.gox: FAIL - no _app.gox or App.gox found in project root (create an entry component)"}
+	if _, err := parser.Parse(string(data)); err != nil {
+		return checkResult{status: statusFail, label: fmt.Sprintf("entrypoint: FAIL - %s: %v", path, err)}
+	}
+	return checkResult{status: statusOK, label: fmt.Sprintf("entrypoint: %s exists and looks valid", path)}
 }
 
 func checkGoMod() checkResult {

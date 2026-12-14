@@ -8,7 +8,7 @@ import (
 
 func TestDoctorHealthyProject(t *testing.T) {
 	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "_app.gox"), []byte("mod app\n\nexport component App() { return <h1>Hello</h1>\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "_app.gox"), []byte("mod app\n\nexport component App() { return <h1>Hello</h1>\n}"), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module testapp\n\ngo 1.22\n"), 0o644)
 
 	code := Doctor(dir)
@@ -76,5 +76,47 @@ func TestDoctorMissingGoModWithAppGox(t *testing.T) {
 	code := Doctor(dir)
 	if code == 0 {
 		t.Fatalf("expected exit code 1 for missing go.mod/_mod.gox, got %d", code)
+	}
+}
+
+func TestDoctorFindsBuilderEntrypoints(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, manifest string
+	}{
+		{"core fallback", "core/App.gox", ""},
+		{"src fallback", "src/App.gox", ""},
+		{"root alias", "pages/Start.gox", "map {\n root -> \"./pages/Start.gox\"\n}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.path)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("\n// Entry point\n/* Module */\nmod app\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module testapp\n\ngo 1.22\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tc.manifest != "" {
+				if err := os.WriteFile(filepath.Join(dir, "_mod.gox"), []byte(tc.manifest), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := Doctor(dir); got != 0 {
+				t.Fatalf("Doctor returned %d for %s; want 0", got, tc.path)
+			}
+		})
+	}
+}
+
+func TestDoctorAcceptsMinimalScaffold(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitProject(InitOptions{Dir: dir, Template: "minimal"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Doctor(dir); got != 0 {
+		t.Fatalf("Doctor returned %d for the minimal scaffold; want 0", got)
 	}
 }
