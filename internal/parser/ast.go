@@ -25,6 +25,8 @@ type AppConfig struct {
 	TransitionsLine int
 	Head            []*ElementNode
 	Line            int
+
+	Start, End int
 }
 
 // RouteBlock represents `routes { ... }` in `_app.gox` or `export routes Name { ... }` in `mod __route__`.
@@ -35,6 +37,8 @@ type RouteBlock struct {
 	Guards   []string
 	Entries  []RouteEntry
 	Line     int
+
+	Start, End int
 }
 
 // RouteEntryKind identifies the entry type inside a `routes` block or prefix group.
@@ -109,9 +113,12 @@ type Component struct {
 	Flows        []FlowDecl
 	JSCalls      []JSCall
 	Styles       []StyleBlock
+	Return       ReturnSite
 	EarlyReturns []EarlyReturn
 	GoLogic      string // Raw Go logic (excluding top-level state/derived decls and final return view)
 	GoLogicLine  int    // 1-based starting line of GoLogic in source
+	PlainGoStart int    // Byte offset of the start of the plain Go region.
+	PlainGoEnd   int    // Byte offset immediately after the plain Go region.
 	View         Node   // The main returned HTML/JSX root node
 	Line         int
 }
@@ -158,11 +165,18 @@ type JSCall struct {
 	Line         int
 }
 
+// ReturnSite locates a JSX return in its enclosing Go body.
+type ReturnSite struct {
+	Start, End int // Byte offsets, end exclusive.
+	Depth      int // Number of enclosing Go blocks.
+}
+
 // EarlyReturn represents an inline `return <tag>...</tag>` inside Go control flow.
 type EarlyReturn struct {
-	ID   int
-	View Node
-	Line int
+	Return ReturnSite
+	ID     int
+	View   Node
+	Line   int
 }
 
 // Node is a node in the HTML/JSX view tree.
@@ -178,6 +192,11 @@ type ElementNode struct {
 	Attrs       []Attr
 	Children    []Node
 	Line        int
+
+	Start, End int   // Source byte offsets, end exclusive.
+	OpenClose  int   // Offset of > or /> in the opening tag.
+	Close      int   // Offset of </ in a paired element.
+	Comments   []int // Child HTML comment offsets.
 }
 
 func (*ElementNode) nodeKind() string { return "element" }
@@ -189,6 +208,8 @@ type Attr struct {
 	Value  string  // Raw string value or Go expression
 	JSCall *JSCall // Non-nil when Kind == AttrJS
 	Line   int
+
+	Start, End int
 }
 
 type AttrKind int
@@ -212,6 +233,8 @@ func (*TextNode) nodeKind() string { return "text" }
 type ExprNode struct {
 	Expr string
 	Line int
+
+	Start int
 }
 
 func (*ExprNode) nodeKind() string { return "expr" }
@@ -221,6 +244,9 @@ func (*ExprNode) nodeKind() string { return "expr" }
 type GoBlockNode struct {
 	Segments []GoSegment
 	Line     int
+
+	Start, End             int // From @go up to and including its closing parenthesis.
+	BracedStart, BracedEnd int // Optional surrounding { and } offsets.
 }
 
 func (*GoBlockNode) nodeKind() string { return "goblock" }

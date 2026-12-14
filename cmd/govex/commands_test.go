@@ -268,3 +268,60 @@ func TestParseExportArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestCliFmt(t *testing.T) {
+	const input = "mod app\n\nexport component App() {\n\tlabel:=\"hello\"\n\treturn <main>{label}</main>\n}\n"
+	want := strings.NewReplacer(
+		`label:="hello"`, `label := "hello"`,
+		"\treturn", "    return",
+	).Replace(input)
+	root := t.TempDir()
+	app := filepath.Join(root, "App.gox")
+	nested := filepath.Join(root, "nested", "Page.gox")
+	cache := filepath.Join(root, ".gox", "generated.gox")
+	readme := filepath.Join(root, "README.md")
+	for _, path := range []string{app, nested, cache, readme} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(input), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertContents := func(path, want string) {
+		t.Helper()
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Fatalf("unexpected contents of %s:\ngot:\n%s\nwant:\n%s", path, got, want)
+		}
+	}
+	if code, _, stderr := invokeCLI(t, "fmt", app, "--check"); code != 1 || stderr != app+": needs formatting\n" {
+		t.Fatalf("check of unformatted file: exit=%d stderr=%q", code, stderr)
+	}
+	assertContents(app, input)
+	if code, _, stderr := invokeCLI(t, "fmt", app); code != 0 {
+		t.Fatalf("format single file: exit=%d stderr=%q", code, stderr)
+	}
+	assertContents(app, want)
+	assertContents(nested, input)
+	if code, _, stderr := invokeCLI(t, "fmt", "--check", root); code == 0 || !strings.Contains(stderr, "Page.gox") {
+		t.Fatalf("check of unformatted directory: exit=%d stderr=%q", code, stderr)
+	}
+	assertContents(nested, input)
+	if code, _, stderr := invokeCLI(t, "fmt", root); code != 0 {
+		t.Fatalf("format directory: exit=%d stderr=%q", code, stderr)
+	}
+	assertContents(app, want)
+	assertContents(nested, want)
+	assertContents(cache, input)
+	assertContents(readme, input)
+	if code, stdout, stderr := invokeCLI(t, "fmt", root, "--check"); code != 0 || stdout != "" || stderr != "" {
+		t.Fatalf("check formatted directory: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if code, _, stderr := invokeCLI(t, "fmt", filepath.Join(root, "missing.gox"), "--check"); code != 1 || !strings.Contains(stderr, "Fmt Error") {
+		t.Fatalf("check missing file: exit=%d stderr=%q", code, stderr)
+	}
+}

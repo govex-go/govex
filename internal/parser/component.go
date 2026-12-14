@@ -89,9 +89,25 @@ func (p *parser) parseComponentBody(comp *Component) error {
 	var goBuf strings.Builder
 	bodyStartLine := p.line
 	depth := 0
+	comp.PlainGoStart = p.pos
+	lastTopLevelLineEnd := p.pos
+	finishPlainGo := func(end int) {
+		if comp.PlainGoEnd == 0 {
+			comp.PlainGoEnd = end
+		}
+	}
+	resumePlainGo := func() {
+		if comp.PlainGoEnd == 0 {
+			comp.PlainGoStart = p.pos
+			lastTopLevelLineEnd = p.pos
+		}
+	}
 
 	for !p.eof() {
 		ch := p.peek()
+		if comp.PlainGoEnd == 0 && ch == '\n' && depth == 0 {
+			lastTopLevelLineEnd = p.pos + 1
+		}
 
 		// Handle comments (preserve in GoLogic)
 		if strings.HasPrefix(p.src[p.pos:], "//") {
@@ -130,6 +146,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 		// End of component body
 		if ch == '}' {
 			if depth == 0 {
+				finishPlainGo(p.pos)
 				p.advance()
 				raw := goBuf.String()
 				trimmedLeft := strings.TrimLeftFunc(raw, unicode.IsSpace)
@@ -153,6 +170,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 
 		// Detect @style(...) inside component body
 		if ch == '@' && strings.HasPrefix(p.src[p.pos:], "@style") {
+			finishPlainGo(lastTopLevelLineEnd)
 			startLine := p.line
 			sb, err := p.parseStyleBlock()
 			if err != nil {
@@ -167,6 +185,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 
 		// Detect @js(...) or @js[Type](...)
 		if ch == '@' && strings.HasPrefix(p.src[p.pos:], "@js") {
+			finishPlainGo(lastTopLevelLineEnd)
 			hasReturn := looksLikeAssignmentBefore(goBuf.String())
 			jsCall, err := p.parseJSCall(hasReturn, false)
 			if err != nil {
@@ -190,6 +209,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 					return err
 				}
 				comp.States = append(comp.States, st)
+				resumePlainGo()
 				for i := startLine; i < p.line; i++ {
 					goBuf.WriteByte('\n')
 				}
@@ -215,6 +235,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 					}
 					comp.Derived = append(comp.Derived, d)
 				}
+				resumePlainGo()
 				for i := startLine; i < p.line; i++ {
 					goBuf.WriteByte('\n')
 				}
@@ -230,6 +251,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 					return err
 				}
 				comp.Flows = append(comp.Flows, fl)
+				resumePlainGo()
 				for i := startLine; i < p.line; i++ {
 					goBuf.WriteByte('\n')
 				}
@@ -247,10 +269,14 @@ func (p *parser) parseComponentBody(comp *Component) error {
 						return err
 					}
 					if depth == 0 {
+						finishPlainGo(wordStart)
 						comp.View = node
+						comp.Return = ReturnSite{Start: wordStart, End: p.pos}
 					} else {
+						finishPlainGo(lastTopLevelLineEnd)
 						p.nextEarlyID++
 						er := EarlyReturn{ID: p.nextEarlyID, View: node, Line: savedLine}
+						er.Return = ReturnSite{Start: wordStart, End: p.pos, Depth: depth}
 						comp.EarlyReturns = append(comp.EarlyReturns, er)
 						fmt.Fprintf(&goBuf, "return __gox_early_%d__", er.ID)
 					}
@@ -271,10 +297,14 @@ func (p *parser) parseComponentBody(comp *Component) error {
 							return p.errf("expected ')' to close return view")
 						}
 						if depth == 0 {
+							finishPlainGo(wordStart)
 							comp.View = node
+							comp.Return = ReturnSite{Start: wordStart, End: p.pos}
 						} else {
+							finishPlainGo(lastTopLevelLineEnd)
 							p.nextEarlyID++
 							er := EarlyReturn{ID: p.nextEarlyID, View: node, Line: parenLine}
+							er.Return = ReturnSite{Start: wordStart, End: p.pos, Depth: depth}
 							comp.EarlyReturns = append(comp.EarlyReturns, er)
 							fmt.Fprintf(&goBuf, "return __gox_early_%d__", er.ID)
 						}

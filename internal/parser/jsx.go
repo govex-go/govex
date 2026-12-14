@@ -7,6 +7,7 @@ import (
 
 // parseElement parses `<Tag attr=...>...</Tag>` or `<Tag ... />`.
 func (p *parser) parseElement() (*ElementNode, error) {
+	start := p.pos
 	line := p.line
 	if !p.consume('<') {
 		return nil, p.errf("expected '<' to start HTML/JSX element")
@@ -18,6 +19,7 @@ func (p *parser) parseElement() (*ElementNode, error) {
 	}
 
 	el := &ElementNode{
+		Start:       start,
 		Tag:         tag,
 		IsComponent: isComponentTag(tag),
 		Line:        line,
@@ -30,25 +32,32 @@ func (p *parser) parseElement() (*ElementNode, error) {
 			return nil, p.errf("unterminated opening tag <%s>", tag)
 		}
 		if p.consumeString("/>") {
+			el.OpenClose, el.End = p.pos-2, p.pos
 			el.SelfClosing = true
 			return el, nil
 		}
 		if p.consume('>') {
+			el.OpenClose = p.pos - 1
 			break
 		}
+		attrStart := p.pos
 		attr, err := p.parseAttr()
 		if err != nil {
 			return nil, err
+		}
+		attr.Start, attr.End = attrStart, p.pos
+		if attr.Kind == AttrBool {
+			attr.End = attrStart + len(attr.Name)
 		}
 		el.Attrs = append(el.Attrs, attr)
 	}
 
 	// Parse children until </Tag>
-	children, err := p.parseChildren(tag)
+	children, err := p.parseChildren(el)
 	if err != nil {
 		return nil, err
 	}
-	el.Children = children
+	el.Children, el.End = children, p.pos
 	return el, nil
 }
 
@@ -103,12 +112,14 @@ func (p *parser) parseAttr() (Attr, error) {
 	return Attr{}, p.errf("expected '\"' or '{' for attribute %q value", name)
 }
 
-func (p *parser) parseChildren(closingTag string) ([]Node, error) {
+func (p *parser) parseChildren(el *ElementNode) ([]Node, error) {
+	closingTag := el.Tag
 	var children []Node
 
 	for !p.eof() {
 		// Check for closing tag </closingTag>
 		if closingTag != "" && strings.HasPrefix(p.src[p.pos:], "</") {
+			el.Close = p.pos
 			p.advance()
 			p.advance()
 			endTag := p.readTagName()
@@ -130,6 +141,7 @@ func (p *parser) parseChildren(closingTag string) ([]Node, error) {
 
 		// HTML comment <!-- ... -->
 		if strings.HasPrefix(p.src[p.pos:], "<!--") {
+			el.Comments = append(el.Comments, p.pos)
 			p.advance()
 			p.advance()
 			p.advance()
@@ -167,6 +179,7 @@ func (p *parser) parseChildren(closingTag string) ([]Node, error) {
 
 		// Expression interpolation {expr} or {@go(...)}
 		if p.peek() == '{' {
+			start := p.pos
 			line := p.line
 			p.advance()
 			savedPos, savedLine := p.pos, p.line
@@ -180,12 +193,13 @@ func (p *parser) parseChildren(closingTag string) ([]Node, error) {
 				if !p.consume('}') {
 					return nil, p.errf("expected '}' after {@go(...)}")
 				}
+				gb.BracedStart, gb.BracedEnd = start, p.pos-1
 				children = append(children, gb)
 				continue
 			}
 			p.pos, p.line = savedPos, savedLine
 			expr := strings.TrimSpace(p.readUntilMatching('{', '}'))
-			children = append(children, &ExprNode{Expr: expr, Line: line})
+			children = append(children, &ExprNode{Start: start, Expr: expr, Line: line})
 			continue
 		}
 
@@ -207,6 +221,7 @@ func (p *parser) parseChildren(closingTag string) ([]Node, error) {
 // Inside `@go(...)`, arbitrary Go code is preserved verbatim and any embedded `<Tag>...</Tag>`
 // is parsed as an ElementNode segment.
 func (p *parser) parseGoBlock() (*GoBlockNode, error) {
+	start := p.pos
 	line := p.line
 	if !p.consumeString("@go") {
 		return nil, p.errf("expected '@go'")
@@ -216,7 +231,7 @@ func (p *parser) parseGoBlock() (*GoBlockNode, error) {
 		return nil, p.errf("expected '(' after '@go'")
 	}
 
-	gb := &GoBlockNode{Line: line}
+	gb := &GoBlockNode{Line: line, Start: start}
 	var codeBuf strings.Builder
 	parenDepth := 1
 
@@ -274,6 +289,7 @@ func (p *parser) parseGoBlock() (*GoBlockNode, error) {
 			p.advance()
 			if parenDepth == 0 {
 				flushCode()
+				gb.End = p.pos
 				return gb, nil
 			}
 			codeBuf.WriteByte(')')

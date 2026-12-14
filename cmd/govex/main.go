@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,6 +34,16 @@ func run(args []string) int {
 	case "init":
 		if err := runInit(args[1:]); err != nil {
 			cli.PrintBuildError("Init Error", err)
+			return 1
+		}
+	case "fmt":
+		if err := runFmt(args[1:]); err != nil {
+			var needsFormatting *cli.NeedsFormattingError
+			if errors.As(err, &needsFormatting) {
+				fmt.Fprintln(os.Stderr, needsFormatting)
+			} else {
+				cli.PrintBuildError("Fmt Error", err)
+			}
 			return 1
 		}
 
@@ -153,7 +164,45 @@ Usage:
   govex lsp                                        Start the GoVex Language Server (LSP over stdio)
   govex parse <file.gox> [--json]                  Parse a .gox file and inspect its AST & resolved imports
   govex compile <file.gox> [--out <dir>] [--stdout] Compile a .gox file to Go using Vex
-  govex version                                    Print the GoVex CLI version`)
+  govex version                                    Print the GoVex CLI version
+  govex fmt [dir] [--check]                          Format a .gox file or directory`)
+}
+func runFmt(args []string) error {
+	dir := "."
+	hasDir := false
+	check := false
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--check":
+			check = true
+		case strings.HasPrefix(arg, "-"):
+			return fmt.Errorf("unknown fmt option %q", arg)
+		case hasDir:
+			return fmt.Errorf("usage: govex fmt [path] [--check]")
+		default:
+			dir = arg
+			hasDir = true
+		}
+
+	}
+
+	err := cli.Fmt(cli.FmtOptions{
+		Dir:   dir,
+		Check: check,
+	})
+
+	if err != nil {
+		return err
+	}
+
+	if !check {
+		fmt.Println("    govex formatted")
+	}
+
+	return nil
+
 }
 
 func runInit(args []string) error {
