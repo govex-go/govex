@@ -864,7 +864,7 @@
           return cur;
         }
       } else if (cur.tagName === "INPUT" && (cur.type === "checkbox" || cur.type === "radio")) {
-        const hasInFlight = document.activeElement === cur && (cur.__goxSentSeq || 0) > lastAck;
+        const hasInFlight = (cur.__goxSentSeq || 0) > lastAck;
         if (!hasInFlight) {
           cur.checked = next.hasAttribute("checked");
         }
