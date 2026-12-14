@@ -397,3 +397,65 @@ func TestUpdateDelegatesToOnUpdate(t *testing.T) {
 		t.Fatal("Update did not return OnUpdate's false")
 	}
 }
+
+func TestValueToStringAndWriteClassAndStyleAllocs(t *testing.T) {
+	t.Run("valueToString common values", func(t *testing.T) {
+		allocs := testing.AllocsPerRun(100, func() {
+			if got := valueToString("btn primary"); got != "btn primary" {
+				t.Fatalf("got %q", got)
+			}
+			if got := valueToString(42); got != "42" {
+				t.Fatalf("got %q", got)
+			}
+			if got := valueToString(true); got != "true" {
+				t.Fatalf("got %q", got)
+			}
+			if got := valueToString(nil); got != "" {
+				t.Fatalf("got %q", got)
+			}
+		})
+		if allocs != 0 {
+			t.Fatalf("expected 0 allocs/op for valueToString common types, got %v", allocs)
+		}
+	})
+
+	t.Run("WriteClassAndStyle plain string class and nil style", func(t *testing.T) {
+		ctx := NewContext()
+		var nilPtr *mockRuleStyle
+
+		allocs := testing.AllocsPerRun(50, func() {
+			var buf bytes.Buffer
+			if err := WriteClassAndStyle(&buf, ctx, "card", nilPtr); err != nil {
+				t.Fatalf("WriteClassAndStyle failed: %v", err)
+			}
+		})
+		if allocs > 4 {
+			t.Fatalf("expected low allocations in WriteClassAndStyle, got %v allocs/op", allocs)
+		}
+	})
+}
+
+func BenchmarkValueToString(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = valueToString("card primary")
+		_ = valueToString(i)
+		_ = valueToString(true)
+	}
+}
+
+func BenchmarkWriteClassAndStyle(b *testing.B) {
+	b.ReportAllocs()
+	ctx := NewContext()
+	rs := mockRuleStyle{
+		hasRules: true,
+		cls:      "gx-1234abcd",
+		css:      ".gx-1234abcd{padding:12px;}\n",
+		inline:   "padding:12px;",
+	}
+	for i := 0; i < b.N; i++ {
+		ctx.BeginRender()
+		var buf bytes.Buffer
+		_ = WriteClassAndStyle(&buf, ctx, "card", rs)
+	}
+}
