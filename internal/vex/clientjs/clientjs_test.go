@@ -75,6 +75,24 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+// A project can be reached through a link, as temporary directories are on macOS.
+func TestTranslateThroughALink(t *testing.T) {
+	dir, want := project(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skipf("cannot make a link: %v", err)
+	}
+	for _, paths := range [][2]string{{link, dir}, {dir, link}} {
+		got, err := clientjs.TranslateDir(paths[0], filepath.Join(paths[1], "gen"), env())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(want) {
+			t.Errorf("found %d packages through a link, want %d", len(got), len(want))
+		}
+	}
+}
+
 // Random sessions go through the Go component and the JavaScript one. Both must print
 // the same HTML and CSS after every event.
 func TestJavaScriptMatchesGo(t *testing.T) {

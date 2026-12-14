@@ -55,9 +55,10 @@ func TranslateDir(dir, genDir string, env []string) ([]Package, error) {
 	if err != nil {
 		return nil, err
 	}
+	genDir = realPath(genDir)
 	var pkgs []Package
 	for path, p := range im.listed {
-		rel, err := filepath.Rel(genDir, p.Dir)
+		rel, err := filepath.Rel(genDir, realPath(p.Dir))
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
@@ -77,6 +78,15 @@ func TranslateDir(dir, genDir string, env []string) ([]Package, error) {
 	}
 	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].ImportPath < pkgs[j].ImportPath })
 	return pkgs, nil
+}
+
+// realPath follows links, because the go command and the caller may name the same
+// directory differently. On macOS, for example, /var is a link to /private/var.
+func realPath(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
 }
 
 // importer type checks dependencies from source. It only needs their declarations, so
