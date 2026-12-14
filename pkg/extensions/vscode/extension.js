@@ -314,7 +314,8 @@ function collectReactiveSemanticTokens(text) {
   const derivedVars = new Set();
   const declOffsets = new Map();
 
-  const declRe = /^[ \t]*(state|derived)[ \t]+([a-zA-Z_][a-zA-Z0-9_]*)\b/gm;
+  // `flow` and `derived flow` declarations are reactive derived values.
+  const declRe = /^[ \t]*(state|derived[ \t]+flow|derived|flow)[ \t]+([a-zA-Z_][a-zA-Z0-9_]*)\b/gm;
   let m;
   while ((m = declRe.exec(text)) !== null) {
     const kwOffset = m.index + m[0].indexOf(m[1]);
@@ -1104,7 +1105,7 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument((ev) => {
       if (!isGoxDoc(ev.document)) return;
       sendNotification("textDocument/didChange", {
-        textDocument: { uri: ev.document.uri.toString() },
+        textDocument: { uri: ev.document.uri.toString(), version: ev.document.version },
         contentChanges: [{ text: ev.document.getText() }],
       });
     }),
