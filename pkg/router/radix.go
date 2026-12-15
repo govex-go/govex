@@ -369,23 +369,29 @@ func (r *routerRootComponent) Render(w io.Writer) error {
 		return nil
 	}
 
-	activeLayouts := res.Layouts
-
 	if res.Matched && res.Page != nil {
 		sig := paramsSignature(res.Params)
 		routeID := res.Pattern + "|" + sig
+		previousTitle := r.ctx.CurrentTitle()
 		if routeID != r.lastRouteID {
-			r.lastRouteID = routeID
 			r.ctx.SetTitle("")
 		}
-		layoutComps := r.mountLayouts(activeLayouts)
 		pageKey := "route:page:" + res.Pattern
 		if mounted, ok := r.ctx.TryMountChild(pageKey, sig, func() (goxrt.Component, bool) {
 			return res.Page(r.ctx, Use(r.ctx), res.Params)
 		}); ok && mounted != nil {
+			r.lastRouteID = routeID
+			// A page title takes precedence over a layout title.
+			pageTitle := r.ctx.CurrentTitle()
+			layoutComps := r.mountLayouts(res.Layouts)
+			if pageTitle != "" {
+				r.ctx.SetTitle(pageTitle)
+			}
 			registerCompStyles(r.ctx, pageKey, mounted)
 			return r.renderChain(w, layoutComps, r.ctx.Scoped(pageKey, mounted))
 		}
+		// A cached 404 will not run its factory again to set its title.
+		r.ctx.SetTitle(previousTitle)
 	}
 
 	// Fallback 404

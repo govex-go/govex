@@ -181,3 +181,34 @@ func TestMountTestRouterNilTree(t *testing.T) {
 		t.Fatal("expected an error for a nil tree")
 	}
 }
+
+func TestRejectedPageSkipsLayouts(t *testing.T) {
+	tree := NewTree()
+	mounts := 0
+	layout := LayoutEntry{Key: "private", Factory: func(ctx *goxrt.Context) goxrt.Component {
+		mounts++
+		return &styledViewComp{css: ".private{color:red}", fn: NewOutlet(ctx).Render}
+	}}
+	if err := tree.Add("/users/{id}", func(_ *goxrt.Context, nav *Nav, _ Params) (goxrt.Component, bool) {
+		nav.SetTitle("User")
+		return nil, false
+	}, WithLayouts(layout)); err != nil {
+		t.Fatal(err)
+	}
+	tree.NotFound(func(_ *goxrt.Context, nav *Nav, _ Params) (goxrt.Component, bool) {
+		nav.SetTitle("Missing")
+		return &testViewComp{fn: func(io.Writer) error { return nil }}, true
+	})
+	h, err := MountTestRouter(tree, "/missing", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/users/bad", "/users/invalid"} {
+		if err := h.Navigate(path); err != nil {
+			t.Fatal(err)
+		}
+		if h.Status() != 404 || h.Title() != "Missing" || mounts != 0 || strings.Contains(h.Context().CollectedCSS(), ".private") {
+			t.Fatalf("%s: status=%d title=%q mounts=%d css=%q", path, h.Status(), h.Title(), mounts, h.Context().CollectedCSS())
+		}
+	}
+}
