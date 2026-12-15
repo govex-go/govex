@@ -184,7 +184,14 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 		var propNames []string
 		attrByName := make(map[string]string)
 		keyExpr := ""
+		onServer := false
 		for _, attr := range el.Attrs {
+			// <Comp server /> keeps this instance on the server even with --client-js,
+			// unless the component has a parameter of that name.
+			if attr.Name == "server" && attr.Kind == parser.AttrBool && !hasParam(targetParams, "server") {
+				onServer = true
+				continue
+			}
 			if attr.Name == "key" {
 				if attr.Kind == parser.AttrString {
 					keyExpr = fmt.Sprintf("%q", el.Tag+":"+attr.Value)
@@ -266,8 +273,12 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 			allArgs = append(allArgs, propArgs...)
 		}
 		sigExpr := "goxrt.PropsSig(" + strings.Join(propArgs, ", ") + ")"
-		fmt.Fprintf(w, "\t\tif err := ctx.RenderChild(w, %s, %s, func() goxrt.Component { return %s(%s) }); err != nil { return err }\n",
-			keyExpr, sigExpr, ctor, strings.Join(allArgs, ", "))
+		render := "RenderChild"
+		if onServer {
+			render = "RenderChildOnServer"
+		}
+		fmt.Fprintf(w, "\t\tif err := ctx.%s(w, %s, %s, func() goxrt.Component { return %s(%s) }); err != nil { return err }\n",
+			render, keyExpr, sigExpr, ctor, strings.Join(allArgs, ", "))
 		return nil
 	}
 
@@ -375,4 +386,13 @@ func parseBindAttr(name string) (isBind bool, isLive bool, debounceMs int, err e
 		return true, true, ms, nil
 	}
 	return false, false, 0, nil
+}
+
+func hasParam(params []parser.Param, name string) bool {
+	for _, p := range params {
+		if p.Name == name {
+			return true
+		}
+	}
+	return false
 }

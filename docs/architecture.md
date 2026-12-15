@@ -118,6 +118,8 @@ Nothing changes without the option, and the `.gox` files are the same either way
 3. Patches for the rest of the page leave the element alone. Inside a list, give the component a `key`, as always.
 4. If JavaScript cannot give the same result as Go, such as a number past `2^53`, the browser sends what the visitor did so far. The server repeats it and runs the component from then on. After more than 500 steps the component starts again instead. On a static page there is no server, so the page keeps what it shows and logs an error.
 
+To keep one instance on the server anyway, add `server` to its tag: `<SplitBill server />`. The website does this on its example pages, so their message log shows real traffic, and shows both side by side on `/compare`. A component with a parameter called `server` gets the value as before.
+
 Keep in mind that the server does not see what happens in such a component. Its code is also public, because the browser downloads it.
 
 The translator (`internal/vex/clientjs`) reads the Go that Vex generated, with types from `go/types`. A component is translated as a whole or not at all:

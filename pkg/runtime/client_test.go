@@ -81,3 +81,15 @@ func TestClientStyle(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderChildOnServer(t *testing.T) {
+	RegisterClient((*clientTestChild)(nil), "ui.Child", "function () {}", "const $rt = {};")
+	ctx := NewContext()
+	var b strings.Builder
+	if err := ctx.RenderChildOnServer(&b, "s", "", func() Component { return &clientTestChild{ctx} }); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "data-gox-client") {
+		t.Errorf("an instance kept on the server must not be marked for the browser: %s", b.String())
+	}
+}
