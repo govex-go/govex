@@ -180,7 +180,6 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 			}
 		}
 		c.childCounter++
-		c.usesFmt = true
 		var propArgs []string
 		var propNames []string
 		attrByName := make(map[string]string)
@@ -190,6 +189,7 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 				if attr.Kind == parser.AttrString {
 					keyExpr = fmt.Sprintf("%q", el.Tag+":"+attr.Value)
 				} else if attr.Kind == parser.AttrExpr {
+					c.usesFmt = true
 					keyExpr = fmt.Sprintf("fmt.Sprintf(%q, %s)", el.Tag+":%v", translateExpr(attr.Value))
 				}
 				continue
@@ -209,6 +209,7 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 		}
 		if keyExpr == "" {
 			w.WriteString("\t\t__childSeq++\n")
+			c.usesFmt = true
 			keyExpr = fmt.Sprintf("fmt.Sprintf(%q, __childSeq)", el.Tag+":#%d")
 		}
 		allArgs := []string{"ctx"}
