@@ -116,6 +116,7 @@ Nothing changes without the option, and the `.gox` files are the same either way
 1. The server renders the first HTML as usual and marks the component's element with `data-gox-client`. The page also loads `/_gox/components.js`.
 2. `client.js` starts the component there, handles its events, and updates the element with the same code that applies patches.
 3. Patches for the rest of the page leave the element alone. Inside a list, give the component a `key`, as always.
+   A component with parameters gets their values in `data-gox-client-props`, as JSON, and the browser starts it from them. When the parent passes new values, the server makes a new instance, as it does without `--client-js`, and the browser starts the component again from the new HTML. Parameters must be `bool`, `int`, `int64`, `float64` or `string`. A whole number past `2^53` keeps that instance on the server.
 4. If JavaScript cannot give the same result as Go, such as a number past `2^53`, the browser sends what the visitor did so far. The server repeats it and runs the component from then on. After more than 500 steps the component starts again instead. On a static page there is no server, so the page keeps what it shows and logs an error.
 
 Keep in mind that the server does not see what happens in such a component. Its code is also public, because the browser downloads it.
@@ -123,7 +124,7 @@ Keep in mind that the server does not see what happens in such a component. Its 
 The translator (`internal/vex/clientjs`) reads the Go that Vex generated, with types from `go/types`. A component is translated as a whole or not at all:
 
 - **Translated:** `string`, `int`, `int64`, `float64`, `bool`, slices and structs of those, local functions, `if`, `switch`, `for`, and the parts of `strings`, `strconv`, `math`, `slices` and `fmt` listed in `translate.go`.
-- **Stays on the server:** components with parameters, pages and layouts, child components, `@js`, goroutines, maps, pointers, calls to your own packages, package variables, and styles that depend on state.
+- **Stays on the server:** components with a parameter of any other type, pages and layouts, child components, `@js`, goroutines, maps, pointers, calls to your own packages, package variables, and styles that depend on state.
 - **Checked while it runs:** a number past `2^53`, a bad index or a division by zero throws a `RangeError`, and the component goes back to the server.
 
 Slices need extra care, because two Go slices can share memory and JavaScript arrays cannot. Code where that would show, such as changing a list while another variable holds it, is refused (`slices.go`).

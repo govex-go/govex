@@ -31,6 +31,9 @@ type Component struct {
 
 	Type  string // Name of the Go type, such as CounterComponent
 	Props int    // Number of parameters besides ctx
+	// PlainProps is true when every parameter is a bool, a whole number, a float64 or a
+	// string, so the server can send their values and the browser can start the component.
+	PlainProps bool
 
 	// Children lists child component keys ("pkg.Comp") invoked via RenderChild.
 	Children []string
@@ -151,9 +154,13 @@ func isConstructor(fn *ast.FuncDecl) bool {
 func (t *translator) component(fn *ast.FuncDecl) Component {
 	t.analyse(fn)
 	params := []string{"$rt", "$styles", "ctx"}
+	plain := true
 	for i, f := range fn.Type.Params.List {
 		if i == 0 {
 			continue // ctx
+		}
+		if !plainParam(t.typeOf(f.Type)) {
+			plain = false
 		}
 		for _, n := range f.Names {
 			t.usable(n)
@@ -168,7 +175,7 @@ func (t *translator) component(fn *ast.FuncDecl) Component {
 	}
 	t.flush()
 
-	c := Component{Name: fn.Name.Name, Type: fn.Type.Results.List[0].Type.(*ast.StarExpr).X.(*ast.Ident).Name, Props: len(params) - 3, Children: t.children, Styles: t.styles, Imports: t.imports, Reasons: t.reasons}
+	c := Component{Name: fn.Name.Name, Type: fn.Type.Results.List[0].Type.(*ast.StarExpr).X.(*ast.Ident).Name, Props: len(params) - 3, Children: t.children, Styles: t.styles, Imports: t.imports, Reasons: t.reasons, PlainProps: plain}
 	if len(c.Reasons) == 0 {
 		c.JS = fmt.Sprintf("function %s(%s) {\nconst $comp = {};\n%s}\n", c.Name, strings.Join(params, ", "), t.out.String())
 	}
@@ -322,6 +329,20 @@ func unsupportedIn(x types.Type, seen map[types.Type]bool) types.Type {
 		}
 	}
 	return x
+}
+
+// plainParam reports whether values of x can be sent to the browser as JSON and read
+// back as the same value.
+func plainParam(x types.Type) bool {
+	b, ok := x.Underlying().(*types.Basic)
+	if !ok {
+		return false
+	}
+	switch b.Kind() {
+	case types.Bool, types.Int, types.Int64, types.Float64, types.String:
+		return true
+	}
+	return false
 }
 
 func (t *translator) usable(e ast.Expr) bool {

@@ -31,7 +31,7 @@ func (t *translator) write(x *ast.CallExpr) {
 		return
 	}
 	if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
-		if p, isPtr := t.typeOf(sel.X).(*types.Pointer); isPtr && isRuntimeType(p.Elem(), "Context") && sel.Sel.Name == "RenderChild" {
+		if p, isPtr := t.typeOf(sel.X).(*types.Pointer); isPtr && isRuntimeType(p.Elem(), "Context") && (sel.Sel.Name == "RenderChild" || sel.Sel.Name == "RenderChildProps") {
 			t.emit("%s;\n", t.emitRenderChild(x))
 			return
 		}

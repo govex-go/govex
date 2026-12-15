@@ -591,7 +591,10 @@
       try {
         $rt.start();
         const { styles, mount } = components[name];
-        inst.comp = mount($rt, styles, ctx);
+        // The values the server passed to the constructor, for a component with parameters.
+        const props = el.hasAttribute("data-gox-client-props") ? JSON.parse(el.getAttribute("data-gox-client-props")) : [];
+        inst.props = el.getAttribute("data-gox-client-props");
+        inst.comp = mount($rt, styles, ctx, ...props);
         // The element already shows this HTML. Rendering sets the handlers.
         const tpl = document.createElement("template");
         tpl.innerHTML = renderLocally(inst);
@@ -635,7 +638,9 @@
     const tpl = document.createElement("template");
     tpl.innerHTML = html.trim();
     const next = tpl.content.firstElementChild;
-    for (const name of ["data-gox-client", "data-gox-client-id"]) next.setAttribute(name, inst.el.getAttribute(name));
+    for (const name of ["data-gox-client", "data-gox-client-id", "data-gox-client-props"]) {
+      if (inst.el.hasAttribute(name)) next.setAttribute(name, inst.el.getAttribute(name));
+    }
     rendering = inst;
     try {
       morphNode(inst.el, next);
@@ -1285,7 +1290,14 @@
     if (cur.nodeType === Node.ELEMENT_NODE) {
       const inst = instances.get(cur);
       if (inst && inst !== rendering) {
-        if (next.getAttribute("data-gox-client-id") === inst.id && next.getAttribute("data-gox-client") === inst.name) return cur;
+        // New values for the parameters make a new instance on the server, so the page
+        // takes its HTML and the browser starts the component again from it.
+        if (
+          next.getAttribute("data-gox-client-id") === inst.id &&
+          next.getAttribute("data-gox-client") === inst.name &&
+          next.getAttribute("data-gox-client-props") === inst.props
+        )
+          return cur;
         instances.delete(cur);
       }
       const isTextControl =

@@ -132,7 +132,7 @@ func (t *translator) call(x *ast.CallExpr) string {
 			switch sel.Sel.Name {
 			case "NextEventID", "RegisterHandler", "RegisterBinder", "BindKey":
 				return fmt.Sprintf("ctx.%s(%s)", sel.Sel.Name, t.args(x.Args))
-			case "RenderChild":
+			case "RenderChild", "RenderChildProps":
 				return t.emitRenderChild(x)
 			case "ExecJS":
 				if len(x.Args) < 2 {
@@ -328,7 +328,7 @@ func (t *translator) emitRenderChild(x *ast.CallExpr) string {
 		return t.refuse("has a child component")
 	}
 	ret, ok := lit.Body.List[0].(*ast.ReturnStmt)
-	if !ok || len(ret.Results) != 1 {
+	if !ok || len(ret.Results) < 1 || len(ret.Results) > 2 { // RenderChildProps also returns the values
 		return t.refuse("has a child component")
 	}
 	ctorCall, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr)

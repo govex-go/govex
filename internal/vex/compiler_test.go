@@ -206,7 +206,7 @@ export component App() {
 		t.Fatalf("expected valid default module compile, got: %v", err)
 	}
 	code := string(out)
-	if !strings.Contains(code, `ui "__gox_internal__/gen/ui"`) || !strings.Contains(code, `ctx.RenderChild(`) || !strings.Contains(code, `ui.NewHeader(ctx, "Hi")`) {
+	if !strings.Contains(code, `ui "__gox_internal__/gen/ui"`) || !strings.Contains(code, `ctx.RenderChildProps(`) || !strings.Contains(code, `ui.NewHeader(ctx, "Hi")`) {
 		t.Fatalf("unexpected generated Go:\n%s", code)
 	}
 

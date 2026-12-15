@@ -45,7 +45,7 @@ export component App() {
 	}
 	page := readExported(t, outDir, "index.html")
 	for _, want := range []string{
-		`<div id="gox-root" data-gox-static=""`, `<button data-gox-client="ui.Counter.`, `display:flex`, `<b>Hello</b>`,
+		`<div id="gox-root" data-gox-static=""`, `<button data-gox-client="ui.Counter.`, `display:flex`, `<b data-gox-client="ui.Label.`, `data-gox-client-props="[&#34;Hello&#34;]">Hello</b>`,
 		`src="/sub/_gox/components.js"`, `src="/sub/_gox/client.js"`,
 	} {
 		if !strings.Contains(page, want) {
@@ -53,7 +53,7 @@ export component App() {
 		}
 	}
 	js := readExported(t, outDir, "_gox/components.js")
-	if !strings.Contains(js, `goxComponents["ui.Counter.`) || !strings.Contains(js, `goxChildComponents["ui.Label"]`) || strings.Contains(js, `goxComponents["ui.Label"]`) || !strings.Contains(js, "display:flex") {
+	if !strings.Contains(js, `goxComponents["ui.Counter.`) || !strings.Contains(js, `goxChildComponents["ui.Label"]`) || !strings.Contains(js, `goxComponents["ui.Label.`) || !strings.Contains(js, "display:flex") {
 		t.Errorf("unexpected components.js:\n%s", js)
 	}
 	readExported(t, outDir, "_gox/client.js")

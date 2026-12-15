@@ -182,9 +182,9 @@ func (im *importer) check(l *listed, info *types.Info) (*types.Package, []*ast.F
 	return pkg, files, firstErr
 }
 
-// RunsInBrowser reports whether client.js can run the component. It cannot pass on
-// parameters yet.
-func (c Component) RunsInBrowser() bool { return c.JS != "" && c.Props == 0 }
+// RunsInBrowser reports whether client.js can run the component. The server sends the
+// values of its parameters, so they must be plain values.
+func (c Component) RunsInBrowser() bool { return c.JS != "" && (c.Props == 0 || c.PlainProps) }
 
 // Register returns a Go file that belongs to p's package and registers c, so that the
 // browser runs it. Every component gets its own file, because the same import name can
@@ -198,14 +198,18 @@ func Register(p Package, c Component, header string) string {
 	}
 	sort.Strings(imports)
 	compKey := p.Name + "." + strings.TrimPrefix(strings.TrimPrefix(c.Name, "New"), "new")
-	if c.Props > 0 {
+	if c.Props > 0 && !c.PlainProps {
 		args := []string{strconv.Quote(compKey), strconv.Quote(c.JS), strconv.Quote(Runtime)}
 		return fmt.Sprintf("%s\npackage %s\n\nimport (\n%s)\n\nfunc init() {\n\tgoxrt.RegisterClientChild(%s)\n}\n",
 			header, p.Name, strings.Join(imports, ""), strings.Join(append(args, c.Styles...), ",\n\t\t"))
 	}
 	args := []string{"(*" + c.Type + ")(nil)", strconv.Quote(compKey), strconv.Quote(c.JS), strconv.Quote(Runtime)}
-	return fmt.Sprintf("%s\npackage %s\n\nimport (\n%s)\n\nfunc init() {\n\tgoxrt.RegisterClient(%s)\n}\n",
-		header, p.Name, strings.Join(imports, ""), strings.Join(append(args, c.Styles...), ",\n\t\t"))
+	register := "RegisterClient"
+	if c.Props > 0 {
+		register = "RegisterClientProps"
+	}
+	return fmt.Sprintf("%s\npackage %s\n\nimport (\n%s)\n\nfunc init() {\n\tgoxrt.%s(%s)\n}\n",
+		header, p.Name, strings.Join(imports, ""), register, strings.Join(append(args, c.Styles...), ",\n\t\t"))
 }
 
 // JS returns one script with the runtime and every translated component of pkgs. It

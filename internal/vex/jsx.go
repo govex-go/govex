@@ -265,6 +265,13 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 			allArgs = append(allArgs, propArgs...)
 		}
 		sigExpr := "goxrt.PropsSig(" + strings.Join(propArgs, ", ") + ")"
+		if len(allArgs) > 1 {
+			// The values go to the browser too, for a component that runs there. Like the
+			// signature, they are evaluated again.
+			fmt.Fprintf(w, "\t\tif err := ctx.RenderChildProps(w, %s, %s, func() (goxrt.Component, []any) { return %s(%s), []any{%s} }); err != nil { return err }\n",
+				keyExpr, sigExpr, ctor, strings.Join(allArgs, ", "), strings.Join(allArgs[1:], ", "))
+			return nil
+		}
 		fmt.Fprintf(w, "\t\tif err := ctx.RenderChild(w, %s, %s, func() goxrt.Component { return %s(%s) }); err != nil { return err }\n",
 			keyExpr, sigExpr, ctor, strings.Join(allArgs, ", "))
 		return nil

@@ -95,7 +95,7 @@ func PrintClientJS(w io.Writer, pkgs []clientjs.Package) {
 			}
 			reasons := c.Reasons
 			if len(reasons) == 0 {
-				reasons = []string{"has parameters, which are not passed on yet"}
+				reasons = []string{"has a parameter that is not a bool, number or string"}
 			}
 			label := name(p, c) + strings.Repeat(" ", width-utf8.RuneCountInString(name(p, c)))
 			more := ""
