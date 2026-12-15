@@ -189,6 +189,13 @@
   });
   const size_ = (n) => (n < 1000 ? `${n} B` : `${(n / 1000).toFixed(1)} kB`);
 
+  // Keep the mobile menu's visual and accessibility states together.
+  const setMenuOpen = (open) => {
+    document.body.classList.toggle("menu-open", open);
+    document.querySelector(".menu-btn")?.setAttribute("aria-expanded", String(open));
+  };
+  window.siteMenu = () => setMenuOpen(!document.body.classList.contains("menu-open"));
+
   // Copy buttons, and closing the phone menu when a link in it is used.
   const copy = async (text) => {
     try {
@@ -199,7 +206,7 @@
     }
   };
   document.addEventListener("click", async (e) => {
-    if (e.target.closest(".site-nav a, .brand")) document.body.classList.remove("menu-open");
+    if (e.target.closest(".site-nav a, .brand")) setMenuOpen(false);
     const button = e.target.closest("[data-copy], [data-copy-from]");
     if (!button) return;
     const from = button.dataset.copyFrom;
@@ -213,7 +220,7 @@
     }, 1600);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") document.body.classList.remove("menu-open");
+    if (e.key === "Escape") setMenuOpen(false);
     // The pixel wall uses these keys, so they must not scroll the page as well.
     if ((e.key.startsWith("Arrow") || e.key === " ") && e.target.matches?.("[data-arrow-keys]")) e.preventDefault();
   });

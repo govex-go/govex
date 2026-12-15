@@ -29,7 +29,7 @@ export component Main(nav *router.Nav) {
                             <i class="ic ic-moon" aria-hidden="true"></i>
                             <i class="ic ic-sun" aria-hidden="true"></i>
                         </button>
-                        <button type="button" class="icon-btn menu-btn" aria-label="Menu" aria-controls="site-menu" onClick={@js(document.body.classList.toggle("menu-open"))}>
+                        <button type="button" class="icon-btn menu-btn" aria-label="Menu" aria-controls="site-menu" aria-expanded="false" onClick={@js(window.siteMenu())}>
                             <i class="ic ic-menu" aria-hidden="true"></i>
                             <i class="ic ic-x" aria-hidden="true"></i>
                         </button>

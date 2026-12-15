@@ -112,6 +112,10 @@ func TestRoutes(t *testing.T) {
 				t.Fatalf("status = %d, want %d", w.Code, tc.status)
 			}
 			body := w.Body.String()
+			menuButton := regexp.MustCompile("<button[^>]* aria-controls=\"site-menu\"[^>]*>").FindString(body)
+			if !strings.Contains(menuButton, " aria-expanded=\"false\"") {
+				t.Errorf("mobile menu button must start collapsed, got %q", menuButton)
+			}
 			for _, want := range tc.body {
 				if !strings.Contains(body, want) {
 					t.Errorf("response missing %q", want)
