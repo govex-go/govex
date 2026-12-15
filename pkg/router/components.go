@@ -77,10 +77,14 @@ func (l *linkComponent) Render(w io.Writer) error {
 		}
 	}
 
-	nav := Use(l.ctx)
-	active := nav.IsActive(href)
-	if l.props.Exact {
-		active = nav.IsExact(href)
+	active := false
+	if isInternal && !strings.HasPrefix(strings.TrimSpace(href), "?") {
+		nav := Use(l.ctx)
+		if l.props.Exact {
+			active = nav.IsExact(href)
+		} else {
+			active = nav.IsActive(href)
+		}
 	}
 	if active {
 		if err := goxrt.WriteAttr(w, "aria-current", "page"); err != nil {

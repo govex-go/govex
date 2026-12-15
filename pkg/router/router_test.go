@@ -235,6 +235,35 @@ func TestMountLayoutsGuardsPersistentStateAndTitle(t *testing.T) {
 	}
 }
 
+func TestLinkActiveRequiresRoutePath(t *testing.T) {
+	ctx := goxrt.NewContext()
+	ctx.SetLocation("/", "")
+	for _, tc := range []struct {
+		to, target string
+		active     bool
+	}{
+		{"#section", "", false},
+		{"?tab=2", "", false},
+		{"https://example.org", "", false},
+		{"/", "_blank", false},
+		{"/?tab=2#section", "", true},
+	} {
+		for _, exact := range []bool{false, true} {
+			var buf bytes.Buffer
+			props := LinkProps{To: tc.to, Target: tc.target, Exact: exact, ActiveClass: "selected", ActiveStyle: styles.Style{Color: "#fff"}}
+			if err := NewLink(ctx, props, nil).Render(&buf); err != nil {
+				t.Fatal(err)
+			}
+			html := buf.String()
+			for _, marker := range []string{`aria-current="page"`, "selected", "style="} {
+				if strings.Contains(html, marker) != tc.active {
+					t.Errorf("exact=%v: expected %q present=%v in %s", exact, marker, tc.active, html)
+				}
+			}
+		}
+	}
+}
+
 func TestNavLinkAndOutlet(t *testing.T) {
 	ctx := goxrt.NewContext()
 	ctx.SetLocation("/projects/42", "tab=settings")

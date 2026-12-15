@@ -137,7 +137,7 @@ Internal links render an `<a>` tag wired for History API (`pushState` / `replace
 
 Supported props on `<router.Link>`:
 
-- `to` (`string`): Target path (defaults to `"/"`). External URLs (`http://`, `https://`, `//`, `mailto:`, `tel:`), `#` anchors, and links with `target` behave as standard browser links.
+- `to` (`string`): Target path (defaults to `"/"`). External URLs (`http://`, `https://`, `//`, `mailto:`, `tel:`), `#` anchors, and links with `target` behave as standard browser links. These links and query-only links such as `?tab=2` never receive active styles or `aria-current`.
 - `class`, `activeClass` (`string`): Base CSS class and extra class added when the link is active.
 - `style`, `activeStyle` (`any`): Typed `styles.Style` or inline style applied by default or when active.
 - `replace` (`bool`): Uses `history.replaceState` instead of `pushState`.
