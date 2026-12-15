@@ -18,6 +18,7 @@ var (
 	reModDecl         = regexp.MustCompile(`^(\s*)mod(\s+)([a-zA-Z_][a-zA-Z0-9_]*)`)
 	reExportComp      = regexp.MustCompile(`^(\s*)export\s+component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
 	reLocalComp       = regexp.MustCompile(`^(\s*)component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
+	reServerFunc      = regexp.MustCompile(`^(\s*)server\s+(func\s.*)$`)
 	reAppBlockStart   = regexp.MustCompile(`^\s*app\s*\{`)
 	reRoutesStart     = regexp.MustCompile(`^\s*(?:export\s+)?routes(?:\s+([a-zA-Z_][a-zA-Z0-9_]*))?\s*\{`)
 	reGuardStmt       = regexp.MustCompile(`^(\s*)guard(\s+)(.*)$`)
@@ -216,6 +217,14 @@ func buildShadowGo(goxText string) shadowDoc {
 				return match
 			})
 			out[i] = line
+			continue
+		}
+
+		// 6b. `server func Name(...)` -> `func Name(...)` (drop the `server ` prefix, keep columns tracked)
+		if m := reServerFunc.FindStringSubmatch(line); m != nil {
+			newLine := m[1] + m[2]
+			deltas[i] = len(newLine) - len(line)
+			out[i] = newLine
 			continue
 		}
 

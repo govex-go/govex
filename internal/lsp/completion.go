@@ -176,6 +176,7 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 	// 5. Merge GoX-specific snippets & shortcuts
 	items = append(items,
 		completionItem{Label: "export component", Kind: 15, Detail: "Define an exported GoX component", InsertText: "export component ${1:Name}($2) {\n\treturn (\n\t\t<div>$0</div>\n\t)\n}", InsertTextFormat: 2},
+		completionItem{Label: "server func", Kind: 15, Detail: "Define a server-only Go function callable from the browser", InsertText: "server func ${1:Name}($2) (${3:string}, error) {\n\t$0\n}", InsertTextFormat: 2},
 		completionItem{Label: "export routes", Kind: 15, Detail: "Define an exported modular sub-router", InsertText: "export routes ${1:Routes} {\n\t\"/\" -> $0\n}", InsertTextFormat: 2},
 		completionItem{Label: "state", Kind: 15, Detail: "Declare reactive Go state", InsertText: "state ${1:name} = ${0:value}", InsertTextFormat: 2},
 		completionItem{Label: "derived", Kind: 15, Detail: "Declare render-recomputed derived value", InsertText: "derived ${1:name} = ${0:expr}", InsertTextFormat: 2},
