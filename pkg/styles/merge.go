@@ -72,6 +72,14 @@ func (s Style) Merge(override Style) Style {
 		Dark:                mergeStylePtr(s.Dark, override.Dark),
 		ReducedMotion:       mergeStylePtr(s.ReducedMotion, override.ReducedMotion),
 	}
+	// GridTemplateColumns takes precedence over GridCols in appendCSS, so an
+	// override of one must drop the base's conflicting value of the other.
+	if override.GridCols != "" && override.GridTemplateColumns == "" {
+		out.GridTemplateColumns = ""
+	}
+	if override.GridTemplateColumns != "" && override.GridCols == "" {
+		out.GridCols = ""
+	}
 	if len(s.Keyframes) > 0 || len(override.Keyframes) > 0 {
 		out.Keyframes = mergeKeyframes(s.Keyframes, override.Keyframes)
 	}
