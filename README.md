@@ -273,6 +273,7 @@ go run ./cmd/govex dev website
 | [Styling](docs/styling-and-responsive.md) | Typed styles, breakpoints and dark mode |
 | [Testing](docs/testing-components.md) | Testing components without a browser |
 | [Editors](docs/editors.md) | VS Code, Neovim, Helix and Emacs |
+| [Deployment](docs/deployment.md) | Production builds, Docker, Caddy/Nginx WebSockets, and scaling |
 | [Architecture](docs/architecture.md) | How the compiler, server and browser script work |
 
 ## Contributing
