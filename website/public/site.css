@@ -521,3 +521,54 @@ body.dark .offline { background: #1a2540; }
 #gox-root[data-gox-state="static"] .static-note { display: block; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; } }
+
+/* Server or browser */
+.compare { width: 100%; max-width: 1440px; margin: 0 auto; box-sizing: border-box; padding: 0 20px 72px; display: grid; gap: 24px; }
+@media (min-width: 768px) { .compare { padding: 0 40px 80px; } }
+@media (min-width: 1280px) { .compare { padding: 0 80px 88px; } }
+.compare-pair { display: grid; gap: 24px; }
+@media (min-width: 1024px) { .compare-pair { grid-template-columns: 1fr 1fr; } }
+.side { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--rule); border-radius: 14px; background: var(--card); }
+.side h2 { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 20px; color: var(--ink); font: 800 19px/26px var(--display); letter-spacing: -.02em; }
+.side h2 code, .side h2 small { margin-left: auto; font: 400 14px/24px var(--mono); letter-spacing: 0; }
+.side h2 small { font-family: var(--text); color: var(--body); }
+.side .dot { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+.side-browser h2 { background: #fff6d6; border-bottom: 1px solid #f0df9c; }
+.side-browser h2 code { color: #5c4300; }
+.side-browser .dot { background: #e0a800; }
+.side-server h2 { background: #eaf1ff; border-bottom: 1px solid #c9daff; }
+.side-server .dot { background: var(--cobalt); }
+body.dark .side-browser h2 { background: #2a2410; border-color: #4a3d12; }
+body.dark .side-browser h2 code { color: var(--sun); }
+body.dark .side-server h2 { background: #12203f; border-color: #1f3566; }
+.side-body { flex-grow: 1; padding: 28px 32px; }
+.side-body video { display: block; width: 100%; height: auto; border-radius: 8px; background: var(--soft); }
+#gox-root[data-gox-state="static"] .live-only, #gox-root:not([data-gox-state="static"]) .static-only { display: none; }
+move-timer { display: block; margin-top: auto; border-top: 1px solid var(--rule); background: var(--soft); }
+.compare-run { display: grid; gap: 12px; align-items: center; }
+@media (min-width: 1024px) { .compare-run { grid-template-columns: 330px 1fr; gap: 20px; } }
+.compare-run p { margin: 0; font-size: 16px; line-height: 24px; }
+.compare-run pre { margin: 0; padding: 12px 16px; overflow-x: auto; border-radius: 10px; background: var(--code); color: #dce4f2; font-size: 15px; line-height: 24px; }
+.compare-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; padding-top: 32px; }
+.compare-head h2 { margin-bottom: 8px; }
+.compare-head p { margin: 0; max-width: 720px; font-size: 18px; line-height: 28px; }
+.compare-head .compare-when { color: var(--mute); font-size: 15px; line-height: 22px; }
+@media (min-width: 1024px) { .compare-head .compare-when { text-align: right; } }
+.compare-table { overflow-x: auto; }
+.compare-table table { width: 100%; min-width: 880px; border-collapse: collapse; border-top: 2px solid var(--ink); }
+.compare-table th, .compare-table td { padding: 14px 16px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: middle; }
+.compare-table thead th { color: var(--ink); font: 800 18px/24px var(--display); vertical-align: bottom; }
+.compare-table th small { display: block; color: var(--mute); font: 400 14px/20px var(--text); }
+.compare-table tbody th { width: 22%; color: var(--ink); font-weight: 600; }
+.compare-table td { color: var(--ink); font: 400 18px/26px var(--mono); font-variant-numeric: tabular-nums; }
+.compare-table td.text { font: 400 16px/24px var(--text); }
+.compare-table .mark { background: color-mix(in srgb, var(--sun) 14%, transparent); }
+.compare-table tr > :first-child { padding-left: 0; }
+.compare-table td.mark:not(.text) { font-weight: 600; }
+.compare-table .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.compare-notes { display: grid; gap: 24px; padding-top: 8px; }
+@media (min-width: 1024px) { .compare-notes { grid-template-columns: repeat(3, 1fr); gap: 40px; } }
+.compare-notes h3 { margin: 0 0 6px; color: var(--ink); font: 800 19px/26px var(--display); letter-spacing: -.02em; }
+.compare-notes p { margin: 0; font-size: 16px; line-height: 25px; }
+.compare-link { margin: 0; font-size: 17px; line-height: 26px; }
+.compare-link a { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }

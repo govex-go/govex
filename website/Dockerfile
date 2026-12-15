@@ -4,7 +4,7 @@ WORKDIR /src
 COPY . .
 
 RUN go build -o /usr/local/bin/govex ./cmd/govex \
- && govex build website -o /out/govex-website
+ && govex build website --client-js -o /out/govex-website
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates

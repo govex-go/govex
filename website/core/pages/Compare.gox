@@ -1,0 +1,119 @@
+mod pages
+
+import (
+    "govex/router"
+    "website/core/theme"
+)
+
+from "demos" use { SplitBill }
+
+// Compare runs the same component in the browser and on the server, then sets GoVex
+// next to other ways of building the same page.
+export component Compare(nav *router.Nav) {
+    nav.SetTitle("Server or browser")
+
+    return (
+        <div>
+            <section style={theme.ExampleTop}>
+                <div style={theme.ExampleBar}>
+                    <nav class="crumb" aria-label="Breadcrumb">
+                        <router.Link to="/examples" exact>Examples</router.Link>
+                        <i class="ic ic-chevron-right" aria-hidden="true"></i>
+                        <span aria-current="page">Server or browser</span>
+                    </nav>
+                </div>
+                <div style={theme.ExampleHead}>
+                    <i class="px s96 px-bill" aria-hidden="true"></i>
+                    <div>
+                        <h1 style={theme.ArticleTitle}>Server or browser</h1>
+                        <p class="detail">The same component twice. The left copy runs in your browser. The right copy asks the server on every move, as GoVex does without <code>--client-js</code>. Drag both and compare.</p>
+                    </div>
+                </div>
+            </section>
+            <div class="compare">
+                <div class="compare-pair">
+                    <section class="side side-browser">
+                        <h2><span class="dot"></span>In your browser<code>--client-js</code></h2>
+                        <div class="side-body">
+                            <SplitBill />
+                        </div>
+                        <move-timer></move-timer>
+                    </section>
+                    <section class="side side-server">
+                        <h2><span class="dot"></span>On the server<small class="static-only">recorded, 100 ms away</small></h2>
+                        <div class="side-body live-only">
+                            <SplitBill server />
+                        </div>
+                        <div class="side-body static-only">
+                            <video src="/compare/server.mp4" poster="/compare/server.png" controls muted playsinline preload="none" aria-label="Recording of the server copy, about 100 ms from the browser"></video>
+                        </div>
+                        <move-timer recorded="159 ms" note="each move, median of the recording"></move-timer>
+                    </section>
+                </div>
+                <div class="compare-run">
+                    <p class="static-only">This site has no server, so the right copy is a recording. Run both live on your machine:</p>
+                    <p class="live-only">Both copies are live. To try this on your own machine:</p>
+                    <pre><code>cd website &amp;&amp; govex build --client-js -o site &amp;&amp; ./site</code></pre>
+                </div>
+
+                <div class="compare-head">
+                    <div>
+                        <h2 style={theme.SmallTitle}>Next to other ways of building it</h2>
+                        <p>One page with a 1,000 row table and a counter, built the same way in each. Medians of five runs, with the browser, the servers and the load generator on one laptop, so compare the columns rather than the absolute numbers. Next.js renders the page on every request and the click is a server action.</p>
+                    </div>
+                    <p class="compare-when">Measured Dec 15, 2026<br />GoVex 9c0f2c0</p>
+                </div>
+                <div class="compare-table" role="region" aria-label="Comparison" tabindex="0">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col"><span class="sr">Measure</span></th>
+                                <th scope="col">GoVex<small>on the server</small></th>
+                                <th scope="col" class="mark">GoVex<small><code>--client-js</code></small></th>
+                                <th scope="col">templ + htmx<small>Go</small></th>
+                                <th scope="col">html/template<small>Go standard library</small></th>
+                                <th scope="col">Next.js 16<small>React, Node</small></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row">Click to updated page<small>median of 30 clicks, same laptop</small></th>
+                                <td>5.3 ms</td><td class="mark">0.2 ms</td><td>2.6 ms</td><td>2.0 ms</td><td>43 ms</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Sent back per click<small>after the counter click</small></th>
+                                <td>63 B</td><td class="mark">0 B</td><td>40 B</td><td>2 B</td><td>227 kB</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Pages per second<small>1,000 rows, 32 connections, more is better</small></th>
+                                <td>2,945</td><td class="mark">2,656</td><td>3,623</td><td>631</td><td>28</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">First load<small>downloaded, gzip</small></th>
+                                <td>27 kB</td><td class="mark">38 kB</td><td>27 kB</td><td>9 kB</td><td>172 kB</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">What you deploy<small>to run the page</small></th>
+                                <td class="text">one binary</td><td class="mark text">one binary</td><td class="text">binary and htmx</td><td class="text">one binary</td><td class="text">Node and node_modules</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="compare-notes">
+                    <div>
+                        <h3>What GoVex gives up</h3>
+                        <p>No npm. You get Go packages and what GoVex ships, not the React ecosystem. Components that run in the browser are limited to what the translator can turn into JavaScript.</p>
+                    </div>
+                    <div>
+                        <h3>Where the server copy wins</h3>
+                        <p>It sees every change, can call your Go code and database, and keeps its code private. The browser copy can do none of these.</p>
+                    </div>
+                    <div>
+                        <h3>Run it yourself</h3>
+                        <p>How each number was measured, and what was left out, is in <a href="https://github.com/newoxanamerym/GoVex/issues/173">#173</a>. The right copy above was recorded through a proxy that adds 50 ms each way.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    )
+}

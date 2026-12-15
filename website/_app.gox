@@ -1,7 +1,7 @@
 mod __app__
 
 from "layouts" use { Main }
-from "pages"   use { Home, DocsIndex, Docs, Examples, Example, NotFound }
+from "pages"   use { Home, DocsIndex, Docs, Examples, Example, Compare, NotFound }
 
 app {
     lang          = "en"
@@ -38,5 +38,6 @@ routes {
     "/docs/{slug}"      -> Docs
     "/examples"         -> Examples
     "/examples/{slug}"  -> Example
+    "/compare"          -> Compare
     _                   -> NotFound
 }

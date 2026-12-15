@@ -20,6 +20,7 @@ func main() {
 		ProjectDir: *projectDir,
 		OutDir:     *outDir,
 		BasePath:   *basePath,
+		ClientJS:   true, // The compare page runs a component in the browser
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "export_pages: %v\n", err)
 		os.Exit(1)

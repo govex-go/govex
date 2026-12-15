@@ -23,6 +23,7 @@ export component Examples(nav *router.Nav) {
             <section style={theme.Top}>
                 <h1 style={theme.PageTitle}>Examples</h1>
                 <p style={theme.Lead}>Thirteen small apps that run in this page. Open one to use it next to the source it was compiled from.</p>
+                <p class="compare-link"><router.Link to="/compare">Server or browser<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link> runs one of them both ways side by side, next to templ, html/template and Next.js.</p>
                 <div class="chips" role="group" aria-label="Show">
                     <button type="button" class="chip" aria-pressed={topic == ""} onClick={() => topic = ""}>All<span>{len(catalog.All())}</span></button>
                     @go(for _, t := range catalog.Topics() {

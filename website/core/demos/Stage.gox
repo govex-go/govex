@@ -1,6 +1,7 @@
 mod demos
 
-// Stage mounts the example that belongs to a page.
+// Stage mounts the example that belongs to a page. The examples show what passes between
+// browser and server, so the two that could run in the browser stay on the server.
 export component Stage(slug string) {
     return (
         <div class="stage">
@@ -14,11 +15,11 @@ export component Stage(slug string) {
             case "fractal":
                 <Fractal />
             case "split-bill":
-                <SplitBill />
+                <SplitBill server />
             case "package-search":
                 <PackageSearch />
             case "reading-list":
-                <ReadingList />
+                <ReadingList server />
             case "undo-board":
                 <UndoBoard />
             case "regex-lab":

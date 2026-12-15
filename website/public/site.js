@@ -25,6 +25,7 @@
   let entries = [];
   let synced = false;
   let lastBinds = {};
+  let wireBytes = 0; // Everything sent or received on the socket, for <move-timer>
   const size = (text) => {
     const n = new Blob([text]).size;
     return n < 1000 ? `${n} B` : `${(n / 1000).toFixed(1)} kB`;
@@ -80,6 +81,7 @@
       super(...args);
       synced = false;
       this.addEventListener("message", (e) => quietly(() => {
+        wireBytes += new Blob([e.data]).size;
         const entry = incoming(e.data);
         if (entry) log({ ...entry, up: false, size: size(e.data) });
       }));
@@ -87,6 +89,7 @@
     send(data) {
       super.send(data);
       quietly(() => {
+        wireBytes += new Blob([data]).size;
         const what = outgoing(data);
         if (what) log({ what, up: true, size: size(data) });
       });
@@ -134,6 +137,57 @@
       this.shadow.replaceChildren(style, list);
     }
   });
+
+  // Time from a move in a .side to the change it causes there, and the bytes on the socket
+  // in between. With recorded="...", a static copy of the site shows that value instead.
+  customElements.define("move-timer", class extends HTMLElement {
+    connectedCallback() {
+      this.shadow = this.shadowRoot || this.attachShadow({ mode: "open" });
+      const copy = this.closest(".side");
+      const result = copy?.querySelector(".side-body:not(.static-only)");
+      if (!copy || !result || this.watching) return this.draw();
+      this.watching = true;
+      let start = 0, bytes = 0;
+      copy.addEventListener("input", () => {
+        if (!start) [start, bytes] = [performance.now(), wireBytes];
+      }, true);
+      new MutationObserver(() => {
+        if (!start) return;
+        const ms = performance.now() - start;
+        this.shown = true;
+        this.draw(ms < 10 ? ms.toFixed(1) + " ms" : Math.round(ms) + " ms", wireBytes - bytes);
+        start = 0;
+      }).observe(result, { subtree: true, childList: true, characterData: true });
+      this.draw();
+    }
+    draw(time, bytes) {
+      const static_ = document.getElementById("gox-root")?.dataset.goxState === "static";
+      const recorded = this.getAttribute("recorded");
+      const b = document.createElement("b"), note = document.createElement("span"), size = document.createElement("small");
+      if (time) {
+        b.textContent = time;
+        note.textContent = "last move, measured in this tab";
+        size.textContent = bytes ? `${size_(bytes)} on the network` : "nothing sent";
+      } else if (static_ && recorded) {
+        b.textContent = recorded;
+        note.textContent = this.getAttribute("note") || "";
+      } else {
+        b.textContent = "...";
+        note.textContent = "move a slider to measure";
+      }
+      const style = document.createElement("style");
+      style.textContent = `
+        div { display: flex; align-items: baseline; gap: 12px; padding: 16px 32px; }
+        b { font: 700 28px/34px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+        span { flex: 1; font: 15px/22px var(--text); color: var(--body); }
+        small { font: 15px/22px var(--text); color: var(--mute); }
+        @media (max-width: 479px) { div { padding: 14px 20px; } span { font-size: 0; } }`;
+      const row = document.createElement("div");
+      row.append(b, note, size);
+      this.shadow.replaceChildren(style, row);
+    }
+  });
+  const size_ = (n) => (n < 1000 ? `${n} B` : `${(n / 1000).toFixed(1)} kB`);
 
   // Copy buttons, and closing the phone menu when a link in it is used.
   const copy = async (text) => {
@@ -186,6 +240,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     fill();
     mark();
+    // The static copy of the site marks itself once the page has loaded.
+    addEventListener("load", () => document.querySelectorAll("move-timer").forEach((t) => t.shown || t.draw()));
     document.addEventListener("input", fill);
     document.addEventListener("scroll", mark, { passive: true });
     new MutationObserver(() => {
