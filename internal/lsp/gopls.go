@@ -114,6 +114,31 @@ func (m *goplsManager) ClientFor(goxFilePath string) (*goplsClient, error) {
 	return client, nil
 }
 
+// Only existing clients can own a shadow. Closing a document must not start gopls.
+func (m *goplsManager) closeShadow(goxPath string) {
+	m.mu.Lock()
+	clients := make([]*goplsClient, 0, len(m.clients))
+	for _, c := range m.clients {
+		clients = append(clients, c)
+	}
+	m.mu.Unlock()
+
+	for _, c := range clients {
+		c.shadowsMu.Lock()
+		st := c.shadows[goxPath]
+		if st != nil {
+			delete(c.shadows, goxPath)
+			delete(c.uriToGox, st.shadowURI)
+		}
+		c.shadowsMu.Unlock()
+		if st != nil {
+			c.notify("textDocument/didClose", map[string]any{
+				"textDocument": map[string]any{"uri": st.shadowURI},
+			})
+		}
+	}
+}
+
 func (m *goplsManager) CloseAll() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -367,6 +392,7 @@ func (c *goplsClient) SyncShadow(goxPath, goxURI, goxText string) (string, shado
 		}
 		_ = os.WriteFile(shadowPath, []byte(doc.Code), 0o644)
 		oldURI := st.shadowURI
+		delete(c.uriToGox, oldURI)
 		st.shadowPath = shadowPath
 		st.shadowURI = shadowURI
 		st.version = 1

@@ -1479,3 +1479,58 @@ func TestUTF16Len(t *testing.T) {
 		}
 	}
 }
+
+type shadowOutput struct{ bytes.Buffer }
+
+func (*shadowOutput) Close() error { return nil }
+
+func TestDidCloseClearsShadow(t *testing.T) {
+	const uri = "file:///project/view.gox"
+	const shadow = "file:///project/view.go"
+	s := NewServer(strings.NewReader(""), io.Discard)
+	s.docs[uri] = "view"
+	out := new(shadowOutput)
+	c := &goplsClient{stdin: out, shadows: map[string]*trackedShadow{uriToPath(uri): {shadowURI: shadow}}, uriToGox: map[string]string{shadow: uri}}
+	s.gopls.clients["project"] = c
+	msg := rpcMessage{Method: "textDocument/didClose", Params: json.RawMessage(`{"textDocument":{"uri":"file:///project/view.gox"}}`)}
+	s.handleMessage(msg)
+	if len(s.docs) != 0 || len(c.shadows) != 0 || len(c.uriToGox) != 0 {
+		t.Fatal("closed document is still tracked")
+	}
+	frame, err := readLSPFrame(bufio.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Method string
+		Params struct{ TextDocument struct{ URI string } }
+	}
+	if err := json.Unmarshal(frame, &got); err != nil || got.Method != msg.Method || got.Params.TextDocument.URI != shadow {
+		t.Fatalf("unexpected close notification: %s", frame)
+	}
+	s.handleMessage(msg)
+	if out.Len() != 0 {
+		t.Fatal("duplicate close notification")
+	}
+}
+
+func TestInvalidPositionRequestReturnsResponse(t *testing.T) {
+	for _, method := range []string{"textDocument/completion", "textDocument/hover", "textDocument/definition"} {
+		t.Run(method, func(t *testing.T) {
+			var out bytes.Buffer
+			s := NewServer(strings.NewReader(""), &out)
+			s.handleMessage(rpcMessage{Method: method, ID: json.RawMessage("42"), Params: json.RawMessage(`{"position":"bad"}`)})
+			frame, err := readLSPFrame(bufio.NewReader(&out))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				ID     int
+				Result json.RawMessage
+			}
+			if err := json.Unmarshal(frame, &got); err != nil || got.ID != 42 || string(got.Result) != "null" {
+				t.Fatalf("unexpected response: %s", frame)
+			}
+		})
+	}
+}
