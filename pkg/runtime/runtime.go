@@ -93,6 +93,7 @@ func (c *Context) BeginRender() {
 	}
 	c.Handlers = make(map[string]func(args []any))
 	c.Binders = make(map[string]func(val string))
+	c.binderScope = nil
 	c.styleRules = make(map[string]string)
 	c.styleOrder = nil
 	c.evtSeq = 0 // The same page gets the same IDs, so a patch holds only what changed

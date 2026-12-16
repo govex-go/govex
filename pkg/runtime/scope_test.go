@@ -112,6 +112,29 @@ func TestNestedBindersAreScopedAndPruned(t *testing.T) {
 	}
 }
 
+func TestBinderScopeDropsHiddenInputs(t *testing.T) {
+	ctx := NewContext()
+	render := func(showExtra bool) {
+		ctx.BeginRender()
+		ctx.withScope("form", func() {
+			ctx.RegisterBinder("name", func(string) {})
+			if showExtra {
+				ctx.RegisterBinder("extra", func(string) {})
+			}
+		})
+		ctx.EndRender()
+	}
+
+	render(true)
+	render(false)
+	if _, ok := ctx.binderScope[bindKey("form", "extra")]; ok {
+		t.Fatal("hidden input retained its binder scope")
+	}
+	if got := ctx.binderScope[bindKey("form", "name")]; got != "form" {
+		t.Fatalf("active binder scope = %q, want form", got)
+	}
+}
+
 func TestPropsSigSeparatesValues(t *testing.T) {
 	if PropsSig("a", "bc") == PropsSig("ab", "c") {
 		t.Fatal("different props must not share a signature")
