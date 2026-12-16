@@ -31,7 +31,7 @@ type App struct {
 	Transitions             string                     // Page transition mode on SPA route changes: "none" (default), "fade", or "slide"
 	CheckOrigin             func(r *http.Request) bool // Optional WebSocket Origin validator (defaults to strict same-origin)
 	AllowedOrigins          []string                   // Optional WebSocket Origin allowlist; when set, only these origins may upgrade
-	MaxEventRate            int                        // Max incoming WebSocket messages per second per connection (<= 0 disables rate limiting)
+	MaxEventRate            int                        // Max incoming WebSocket frames per second per connection, counting data, continuation, ping and pong frames (close frames are exempt; <= 0 disables rate limiting)
 	EventBurst              int                        // Burst allowance for MaxEventRate (defaults to MaxEventRate when unset)
 	MaxMessageBytes         int                        // Max incoming WebSocket message size in bytes (<= 0 uses the 256 KiB default)
 	WSCompression           bool                       // Negotiate RFC 7692 permessage-deflate on /_gox/ws when the browser offers it (off by default)

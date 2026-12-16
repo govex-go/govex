@@ -692,6 +692,45 @@ func TestWSReadTextRejectsInvalidControlFrames(t *testing.T) {
 	}
 }
 
+func TestWSReadTextRateLimitsAllNonCloseFrames(t *testing.T) {
+	var pings, continuation [][]byte
+	for i := 0; i < 20; i++ {
+		pings = append(pings, wsTestClientFrame(true, 0x9, []byte("p")))
+		continuation = append(continuation, wsTestClientFrame(false, 0x0, nil))
+	}
+	fragmentFlood := append([][]byte{wsTestClientFrame(false, 0x1, []byte("Hel"))}, continuation...)
+	fragmentFlood = append(fragmentFlood, wsTestClientFrame(true, 0x0, []byte("lo")))
+	var manyFragments [][]byte
+	manyFragments = append(manyFragments, wsTestClientFrame(false, 0x1, []byte("a")))
+	for i := 0; i < 1100; i++ {
+		manyFragments = append(manyFragments, wsTestClientFrame(false, 0x0, nil))
+	}
+	manyFragments = append(manyFragments, wsTestClientFrame(true, 0x0, []byte("b")))
+
+	tests := []struct {
+		name    string
+		limit   int
+		frames  [][]byte
+		wantErr string
+	}{
+		{name: "ping flood", limit: 5, frames: append(pings, wsTestClientFrame(true, 0x1, []byte("Hello"))), wantErr: "event rate limit exceeded"},
+		{name: "continuation flood", limit: 5, frames: fragmentFlood, wantErr: "event rate limit exceeded"},
+		{name: "unbounded fragment count", frames: manyFragments, wantErr: "too many fragments"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newWSTestPeer(t)
+			p.ws.SetLimits(0, tt.limit, tt.limit)
+			p.send(tt.frames...)
+
+			msg, err := p.readText(t)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("ReadText() = %q, %v; want error containing %q", msg, err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestWSReadTextRejectsRSVAndInvalidOpcodes(t *testing.T) {
 	t.Run("non-zero RSV bits", func(t *testing.T) {
 		for _, rsv := range []byte{0x40, 0x20, 0x10} {

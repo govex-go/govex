@@ -20,6 +20,8 @@ const (
 	wsGUID         = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	wsWriteTimeout = 10 * time.Second
 	wsMaxFrameSize = 256 << 10
+	// wsMaxFragments caps the frames (initial plus continuation) of one fragmented data message.
+	wsMaxFragments = 1024
 
 	// wsCloseGoingAway is RFC 6455 status code 1001 ("Going Away"), sent on server shutdown.
 	wsCloseGoingAway = 1001
@@ -266,6 +268,7 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 	var ext2 [2]byte
 	var ext8 [8]byte
 	fragmented := false
+	fragments := 0
 	compressed := false
 	maxMessageSize := wsMaxFrameSize
 	if ws.maxMessageSize > 0 {
@@ -340,8 +343,8 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 			return nil, ws.closeProtocolError("ws: unmasked client frame")
 		}
 
-		// Rate limit complete text messages; ping/pong/close frames stay exempt.
-		if opcode == 0x1 && !ws.limiter.allow() {
+		// Rate limit every data, continuation, ping and pong frame; close frames stay exempt.
+		if (opcode == 0x0 || opcode == 0x1 || opcode == 0x9 || opcode == 0xA) && !ws.limiter.allow() {
 			return nil, ws.closePolicyError("ws: event rate limit exceeded")
 		}
 
@@ -350,6 +353,12 @@ func (ws *wsConn) ReadText() ([]byte, error) {
 		}
 		if opcode == 0x1 && fragmented {
 			return nil, ws.closeProtocolError("ws: unexpected text frame during fragmentation")
+		}
+		if opcode == 0x0 || opcode == 0x1 {
+			fragments++
+			if fragments > wsMaxFragments {
+				return nil, ws.closePolicyError("ws: too many fragments")
+			}
 		}
 
 		payload := make([]byte, payloadLen)
