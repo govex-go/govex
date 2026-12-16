@@ -96,12 +96,43 @@ func (a *App) tryServeStatic(w http.ResponseWriter, r *http.Request) bool {
 		}
 		base := filepath.Clean(a.StaticDir)
 		full := filepath.Join(base, filepath.FromSlash(rel))
-		if full == base || strings.HasPrefix(full, base+string(filepath.Separator)) {
-			if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
-				open := func() (io.ReadCloser, error) { return os.Open(full) }
-				a.serveStaticFile(w, r, cleaned, "disk:"+full, info, open, func() { http.ServeFile(w, r, full) })
-				return true
+		if full != base && !strings.HasPrefix(full, base+string(filepath.Separator)) {
+			return false
+		}
+		// os.Stat, os.Open and http.ServeFile all follow symlinks, so the
+		// lexical check above is not enough: resolve both paths and check
+		// containment again on the real locations.
+		realBase, err := filepath.EvalSymlinks(base)
+		if err != nil {
+			return false
+		}
+		realFull, err := filepath.EvalSymlinks(full)
+		if err != nil {
+			return false
+		}
+		if realFull != realBase && !strings.HasPrefix(realFull, realBase+string(filepath.Separator)) {
+			return false
+		}
+		if info, err := os.Stat(realFull); err == nil && info.Mode().IsRegular() {
+			open := func() (io.ReadCloser, error) { return os.Open(realFull) }
+			serve := func() {
+				// Serve under the requested name so the content type comes
+				// from the link the client asked for, not from its target.
+				// Keep ServeFile's redirect for */index.html.
+				if strings.HasSuffix(r.URL.Path, "/index.html") {
+					http.Redirect(w, r, "./", http.StatusMovedPermanently)
+					return
+				}
+				f, err := os.Open(realFull)
+				if err != nil {
+					http.NotFound(w, r)
+					return
+				}
+				defer f.Close()
+				http.ServeContent(w, r, cleaned, info.ModTime(), f)
 			}
+			a.serveStaticFile(w, r, cleaned, "disk:"+realFull, info, open, serve)
+			return true
 		}
 		return false
 	}
