@@ -302,7 +302,11 @@ func (f *Flow[S]) Unsubscribe(ctx *goxrt.Context) {
 // Batch on the writer's context still coalesces its writes.
 func (f *Flow[S]) notifyShared(writer *goxrt.Context) {
 	f.mu.RLock()
-	targets := make([]*goxrt.Context, 0, len(f.subs))
+	var local [8]*goxrt.Context
+	targets := local[:0]
+	if len(f.subs) > len(local) {
+		targets = make([]*goxrt.Context, 0, len(f.subs))
+	}
 	for sub := range f.subs {
 		targets = append(targets, sub)
 	}

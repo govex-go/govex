@@ -72,3 +72,35 @@ func TestSharedFlowRemovesCancelledSubscriber(t *testing.T) {
 		}
 	}
 }
+
+func TestNotifySharedBeyondLocalBuffer(t *testing.T) {
+	f := DefineShared("counter", 0)
+	var calls [12]int
+	for i := range calls {
+		ctx := goxrt.NewContext()
+		ctx.OnDirty = func() {
+			calls[i]++
+			f.Unsubscribe(ctx)
+		}
+		f.subscribe(ctx)
+	}
+	f.notifyShared(nil)
+	f.notifyShared(nil)
+	for i, n := range calls {
+		if n != 1 {
+			t.Fatalf("subscriber %d got %d notifications, want 1", i, n)
+		}
+	}
+}
+
+func BenchmarkNotifyShared(b *testing.B) {
+	f := DefineShared("counter", 0)
+	for i := 0; i < 4; i++ {
+		f.subscribe(goxrt.NewContext())
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		f.notifyShared(nil)
+	}
+}
