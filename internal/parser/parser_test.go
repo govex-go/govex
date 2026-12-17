@@ -637,3 +637,34 @@ func TestParseFromReExportsErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestParseComponentDefaultParams(t *testing.T) {
+	src := `mod icons
+
+export component Check(size int = 24, color string = "currentColor", strokeWidth int = 2, title string = "a = b") {
+	return <svg width={size}>{title}</svg>
+}
+`
+	f, err := Parse(src)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if len(f.Components) != 1 {
+		t.Fatalf("expected 1 component, got %d", len(f.Components))
+	}
+	want := []Param{
+		{Name: "size", Type: "int", Default: "24"},
+		{Name: "color", Type: "string", Default: `"currentColor"`},
+		{Name: "strokeWidth", Type: "int", Default: "2"},
+		{Name: "title", Type: "string", Default: `"a = b"`},
+	}
+	if !reflect.DeepEqual(f.Components[0].Params, want) {
+		t.Fatalf("params mismatch:\ngot:  %+v\nwant: %+v", f.Components[0].Params, want)
+	}
+
+	if _, err := Parse(`mod bad
+export component Bad(size int =) { return <div /> }
+`); err == nil {
+		t.Fatal("expected parse error for missing default expression after '='")
+	}
+}

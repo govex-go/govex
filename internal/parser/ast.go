@@ -131,10 +131,11 @@ type Component struct {
 	Line         int
 }
 
-// Param represents a component parameter like `projectID int`.
+// Param represents a component parameter like `projectID int` or `size int = 24`.
 type Param struct {
-	Name string
-	Type string
+	Name    string
+	Type    string
+	Default string
 }
 
 // StateDecl represents `state items = tasks` or `state count int = 0`.

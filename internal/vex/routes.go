@@ -531,6 +531,8 @@ func (c *compiler) buildLayoutEntries(layouts []string, line int, errs *diag.Lis
 				callArgs = append(callArgs, c.routerPkg()+".Use(ctx)")
 			case isContextParamType(p.Type):
 				callArgs = append(callArgs, "ctx")
+			case p.Default != "":
+				callArgs = append(callArgs, translateExpr(p.Default))
 			default:
 				*errs = append(*errs, diag.Diagnostic{
 					File:     c.diagFile(),

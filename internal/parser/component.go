@@ -68,14 +68,25 @@ func (p *parser) parseParams() ([]Param, error) {
 		if part == "" {
 			continue
 		}
-		fields := strings.Fields(part)
+		lhs, rhs, hasDefault := splitTopLevelFirst(part, '=')
+		if hasDefault && strings.TrimSpace(rhs) == "" {
+			return nil, p.errf("expected default value after '=' for parameter %q", strings.TrimSpace(lhs))
+		}
+		fields := strings.Fields(strings.TrimSpace(lhs))
+		if len(fields) == 0 {
+			return nil, p.errf("expected parameter name in component signature")
+		}
 		if len(fields) < 2 {
 			// Handles grouped params like `a, b int` by deferring type resolution
-			params = append(params, Param{Name: fields[0]})
+			params = append(params, Param{
+				Name:    fields[0],
+				Default: strings.TrimSpace(rhs),
+			})
 		} else {
 			params = append(params, Param{
-				Name: fields[0],
-				Type: strings.Join(fields[1:], " "),
+				Name:    fields[0],
+				Type:    strings.Join(fields[1:], " "),
+				Default: strings.TrimSpace(rhs),
 			})
 		}
 	}
@@ -86,6 +97,44 @@ func (p *parser) parseParams() ([]Param, error) {
 		}
 	}
 	return params, nil
+}
+
+func splitTopLevelFirst(s string, sep byte) (lhs, rhs string, found bool) {
+	depth := 0
+	var quote byte
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if quote != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' && quote != '`' {
+				escaped = true
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'', '`':
+			quote = ch
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		default:
+			if depth == 0 && ch == sep {
+				return s[:i], s[i+1:], true
+			}
+		}
+	}
+	return s, "", false
 }
 
 func (p *parser) parseComponentBody(comp *Component) error {

@@ -1616,3 +1616,36 @@ export component App() {
 		t.Fatalf("expected E006 migration error for gox/styles, got: %v", err)
 	}
 }
+
+func TestCompileComponentDefaultProps(t *testing.T) {
+	src := `mod icons
+
+export component Check(size int = 24, color string = "currentColor", strokeWidth int = 2) {
+	return <svg width={size} stroke={color} stroke-width={strokeWidth}></svg>
+}
+
+export component App() {
+	return (
+		<div>
+			<Check />
+			<Check size={16} />
+			<Check color="#ff0000" strokeWidth={3} />
+		</div>
+	)
+}
+`
+	code, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatalf("CompileSource failed: %v", err)
+	}
+	out := string(code)
+	for _, want := range []string{
+		`NewCheck(ctx, 24, "currentColor", 2)`,
+		`NewCheck(ctx, 16, "currentColor", 2)`,
+		`NewCheck(ctx, 24, "#ff0000", 3)`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in compiled code:\n%s", want, out)
+		}
+	}
+}

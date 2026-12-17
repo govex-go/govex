@@ -266,6 +266,10 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 					propIdx++
 				}
 				if propIdx >= len(propArgs) {
+					if p.Default != "" {
+						allArgs = append(allArgs, translateExpr(p.Default))
+						continue
+					}
 					return diag.Diagnostic{
 						File:     c.diagFile(),
 						Line:     el.Line,
