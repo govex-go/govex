@@ -11,6 +11,18 @@
     },
     "_gox_mod_light": {
       "iconPath": "./gox-fichier-mot-complet-clair.svg"
+    },
+    "_gox_folder": {
+      "iconPath": "./gox-dossier-sombre.svg"
+    },
+    "_gox_folder_open": {
+      "iconPath": "./gox-dossier-ouvert-sombre.svg"
+    },
+    "_gox_folder_light": {
+      "iconPath": "./gox-dossier-clair.svg"
+    },
+    "_gox_folder_open_light": {
+      "iconPath": "./gox-dossier-ouvert-clair.svg"
     }
   },
   "fileExtensions": {
@@ -29,6 +41,18 @@
       "_app.gox": "_gox_mod_light",
       "_mod.gox": "_gox_mod_light",
       "_mods.gox": "_gox_mod_light"
+    },
+    "folderNames": {
+      ".gox": "_gox_folder_light"
+    },
+    "folderNamesExpanded": {
+      ".gox": "_gox_folder_open_light"
     }
+  },
+  "folderNames": {
+    ".gox": "_gox_folder"
+  },
+  "folderNamesExpanded": {
+    ".gox": "_gox_folder_open"
   }
 }
