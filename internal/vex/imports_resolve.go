@@ -160,7 +160,7 @@ func (c *compiler) resolveNamedGoxImport(
 		if c.opts.GenModule != "" {
 			c.resolvedImports = append(c.resolvedImports, resolvedGoxImport{
 				Alias: foundMod,
-				Path:  c.opts.GenModule + "/gen/" + foundMod,
+				Path:  genImportPath(c.opts.GenModule, c.opts.GenPrefix, foundMod),
 			})
 			localName := item.Name
 			if item.Alias != "" {
@@ -235,7 +235,7 @@ func (c *compiler) resolveNamespaceGoxImport(
 		}
 		c.resolvedImports = append(c.resolvedImports, resolvedGoxImport{
 			Alias: localAlias,
-			Path:  c.opts.GenModule + "/gen/" + item.Name,
+			Path:  genImportPath(c.opts.GenModule, c.opts.GenPrefix, item.Name),
 		})
 		c.nsModules[localAlias] = modInfo
 	}

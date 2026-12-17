@@ -38,6 +38,9 @@ type Options struct {
 	ModFile *modfile.ModFile
 	// GenModule is the Go module path prefix for generated `.gox` packages (e.g. "__gox_internal__").
 	GenModule string
+	// GenPrefix is an optional sub-prefix under `gen/` (e.g. "__pkg__/vex_toast_a3f9c12b")
+	// used to isolate third-party package modules from app modules.
+	GenPrefix string
 	// UserModule is the user's root `go.mod` module path (for resolving Go packages).
 	UserModule string
 	// ProjectDir is the root directory of the GoX project.
@@ -114,7 +117,7 @@ func CompileFile(srcPath, outDir string, opts Options) (string, error) {
 	if base == "" {
 		base = "app"
 	}
-	targetDir := filepath.Join(outDir, pkgName)
+	targetDir := filepath.Join(outDir, filepath.FromSlash(opts.GenPrefix), pkgName)
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return "", fmt.Errorf("vex mkdir %s: %w", targetDir, err)
 	}

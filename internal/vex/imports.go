@@ -159,6 +159,22 @@ func (c *compiler) validateAndResolveImports() error {
 
 	// Rule 1 (E001) & Rule 4 (E031): Resolve `from "..." use ...`
 	for _, imp := range c.file.GoxImports {
+		if baseAlias, pkgName, blocked := checkPackageSubpathBypass(c.opts.ModFile, imp.From); blocked {
+			errs = append(errs, diag.Diagnostic{
+				File:     c.diagFile(),
+				Line:     imp.Line,
+				Code:     "E036",
+				Severity: diag.Error,
+				Message: fmt.Sprintf(
+					"cannot import internal subpath %q of encapsulated package %q",
+					imp.From,
+					pkgName,
+				),
+				Hints: []string{fmt.Sprintf("import from %q directly", baseAlias)},
+			})
+			continue
+		}
+
 		targetPath, err := c.opts.ModFile.Resolve(imp.From)
 		if err != nil {
 			aliases := c.opts.ModFile.AliasNames()
@@ -179,9 +195,12 @@ func (c *compiler) validateAndResolveImports() error {
 		}
 
 		if imp.IsExport {
-			// Re-export resolution and package entry encapsulation are handled
-			// separately; do not treat re-exports as local `use` imports or
-			// dispatch wildcard `export *` (empty Items) to namespace resolution.
+			c.validateReexport(imp, targetPath, &errs)
+			continue
+		}
+
+		if pkgMF, isEncap := loadPackageModFile(targetPath); isEncap {
+			c.resolveEncapsulatedImport(imp, pkgMF, &errs)
 			continue
 		}
 

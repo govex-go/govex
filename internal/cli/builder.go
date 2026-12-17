@@ -272,9 +272,12 @@ func (b *Builder) pruneGenerated(outputs map[string]bool) error {
 			}
 			return err
 		}
-		// CompileFile writes to gen/<package>/ only.
+		// CompileFile writes to gen/<package>/ or gen/__pkg__/<pkg>/<package>/.
 		if entry.IsDir() && path != b.GenDir && filepath.Dir(path) != b.GenDir {
-			return filepath.SkipDir
+			rel, relErr := filepath.Rel(b.GenDir, path)
+			if relErr != nil || !strings.HasPrefix(filepath.ToSlash(rel), "__pkg__") {
+				return filepath.SkipDir
+			}
 		}
 		if !entry.Type().IsRegular() || filepath.Dir(path) == b.GenDir || !strings.HasSuffix(path, "_gox.go") || outputs[path] {
 			return nil
@@ -412,7 +415,7 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 		return false
 	}
 
-	return filepath.WalkDir(b.ProjectDir, func(path string, d fs.DirEntry, walkErr error) error {
+	if err := filepath.WalkDir(b.ProjectDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -437,7 +440,75 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 		opts.ProjectDir = b.ProjectDir
 
 		return visit(path, opts)
-	})
+	}); err != nil {
+		return err
+	}
+
+	// Also visit `.gox/pkg/...` or `pkg`-enabled external packages referenced in `_mod.gox`.
+	for _, pkgMF := range collectExternalPackages(mf) {
+		pkgUserMod := ""
+		if pkgModBytes, readErr := os.ReadFile(filepath.Join(pkgMF.RootDir, "go.mod")); readErr == nil {
+			pkgUserMod, _, _ = parseUserGoMod(string(pkgModBytes))
+		}
+		pkgPrefix := vex.PackageGenPrefix(pkgMF.RootDir)
+		if err := filepath.WalkDir(pkgMF.RootDir, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if name == ".git" || name == ".gox" || name == "node_modules" || name == "dist" || name == "gen" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".gox") || modfile.IsModFile(d.Name()) {
+				return nil
+			}
+			opts := vex.DefaultOptions()
+			opts.ModFile = pkgMF
+			opts.GenModule = genMod
+			opts.GenPrefix = pkgPrefix
+			opts.UserModule = pkgUserMod
+			opts.ProjectDir = pkgMF.RootDir
+			return visit(path, opts)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func collectExternalPackages(mf *modfile.ModFile) []*modfile.ModFile {
+	if mf == nil {
+		return nil
+	}
+	var out []*modfile.ModFile
+	seen := make(map[string]bool)
+	for _, entry := range mf.Entries {
+		target, err := mf.Resolve(entry.Alias)
+		if err != nil {
+			continue
+		}
+		cleanTarget := filepath.Clean(target)
+		if seen[cleanTarget] {
+			continue
+		}
+		info, statErr := os.Stat(cleanTarget)
+		if statErr != nil || !info.IsDir() {
+			continue
+		}
+		pkgMF, loadErr := modfile.Load(cleanTarget)
+		if loadErr != nil {
+			continue
+		}
+		if !pkgMF.IsPackage() && !strings.Contains(filepath.ToSlash(cleanTarget), "/.gox/pkg/") {
+			continue
+		}
+		seen[cleanTarget] = true
+		out = append(out, pkgMF)
+	}
+	return out
 }
 
 // Build runs incremental Vex compilation followed by `go build`.
@@ -603,6 +674,31 @@ func (b *Builder) EnsureGoMod() error {
 		}
 		if sumBytes, err := os.ReadFile(filepath.Join(b.ProjectDir, "go.sum")); err == nil {
 			_ = writeIfChanged(filepath.Join(b.WorkDir, "go.sum"), sumBytes)
+		}
+	}
+
+	// Bridge any external GoVex packages that bring their own `go.mod`.
+	if hasModFile(b.ProjectDir) {
+		if mf, mfErr := modfile.Load(b.ProjectDir); mfErr == nil {
+			for _, pkgMF := range collectExternalPackages(mf) {
+				pkgModBytes, err := os.ReadFile(filepath.Join(pkgMF.RootDir, "go.mod"))
+				if err != nil {
+					continue
+				}
+				pkgModName, pkgDirectives, pkgGoVer := parseUserGoMod(string(pkgModBytes))
+				if pkgGoVer != "" && version.Compare("go"+pkgGoVer, "go"+goVer) > 0 {
+					goVer = pkgGoVer
+				}
+				if pkgModName != "" && pkgModName != userModName && pkgModName != "github.com/newoxanamerym/GoVex" && pkgModName != "__gox_internal__" {
+					fmt.Fprintf(&goModBuf, "\nrequire %s v0.0.0-00010101000000-000000000000\n", pkgModName)
+					fmt.Fprintf(&goModBuf, "replace %s => %s\n", pkgModName, pkgMF.RootDir)
+				}
+				if pkgDirectives != "" {
+					goModBuf.WriteString("\n")
+					goModBuf.WriteString(pkgDirectives)
+					goModBuf.WriteString("\n")
+				}
+			}
 		}
 	}
 
