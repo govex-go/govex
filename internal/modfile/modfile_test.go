@@ -202,9 +202,8 @@ func TestParsePkgAndMapBlocks(t *testing.T) {
 	}
 	src := `
 pkg {
-	name    -> "vex-toast"
-	version -> "0.1.0"
-	entry   -> "./index.gox"
+	name  -> "vex-toast"
+	entry -> "./index.gox"
 }
 
 map {
@@ -222,7 +221,7 @@ map {
 	if !mf.IsPackage() {
 		t.Fatal("expected IsPackage() == true")
 	}
-	if mf.Pkg.Name != "vex-toast" || mf.Pkg.Version != "0.1.0" || mf.Pkg.Entry != "./index.gox" {
+	if mf.Pkg.Name != "vex-toast" || mf.Pkg.Entry != "./index.gox" {
 		t.Fatalf("unexpected PkgMeta: %+v", mf.Pkg)
 	}
 	if want := filepath.Join(dir, "index.gox"); mf.EntryPath() != want {

@@ -64,9 +64,8 @@ func TestParsePackageTarget(t *testing.T) {
 func TestRunAddAndInstallFromHTTPArchive(t *testing.T) {
 	archiveBytes := buildTestTarGz(t, map[string]string{
 		"vex-toast-0.1.0/_mod.gox": `pkg {
-    name    -> "vex-toast"
-    version -> "0.1.0"
-    entry   -> "./index.gox"
+    name  -> "vex-toast"
+    entry -> "./index.gox"
 }
 map {
     components -> "./src/components/"
@@ -201,9 +200,8 @@ func buildTestTarGz(t *testing.T, files map[string]string) []byte {
 func TestRunAddTransitiveDependenciesDeduplicated(t *testing.T) {
 	badgeArchive := buildTestTarGz(t, map[string]string{
 		"vex-badge-0.1.0/_mod.gox": `pkg {
-    name    -> "badge"
-    version -> "0.1.0"
-    entry   -> "./index.gox"
+    name  -> "badge"
+    entry -> "./index.gox"
 }
 map {
     components -> "./src/components/"
@@ -240,9 +238,8 @@ export component Badge(label string) {
 
 	cardArchive = buildTestTarGz(t, map[string]string{
 		"vex-card-0.1.0/_mod.gox": `pkg {
-    name    -> "card"
-    version -> "0.1.0"
-    entry   -> "./index.gox"
+    name  -> "card"
+    entry -> "./index.gox"
 }
 map {
     components -> "./src/components/"

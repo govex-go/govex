@@ -54,9 +54,8 @@ export component App() {
 		t.Fatal(err)
 	}
 	pkgMod := `pkg {
-    name    -> "vex-toast"
-    version -> "0.1.0"
-    entry   -> "./index.gox"
+    name  -> "vex-toast"
+    entry -> "./index.gox"
 }
 map {
     components -> "./src/components/"
@@ -139,9 +138,8 @@ export component App() {
 	}
 
 	pkgMod := `pkg {
-    name    -> "icons"
-    version -> "0.1.0"
-    entry   -> "./index.gox"
+    name  -> "icons"
+    entry -> "./index.gox"
 }
 map {
     icons_check  -> "./icons_check/"
@@ -229,9 +227,8 @@ export component App() {
 	}
 
 	pkgMod := `pkg {
-    name    -> "icons"
-    version -> "0.1.0"
-    entry   -> "./index.gox"
+    name  -> "icons"
+    entry -> "./index.gox"
 }
 map {
     svg -> "./src/icons/"

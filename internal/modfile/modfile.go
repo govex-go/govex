@@ -33,7 +33,6 @@ type Entry struct {
 // PkgMeta holds metadata for a reusable GoVex package declared via `pkg { ... }`.
 type PkgMeta struct {
 	Name     string
-	Version  string
 	Entry    string
 	Line     int
 	EntryCol int

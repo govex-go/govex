@@ -164,8 +164,6 @@ func (p *modParser) parsePkgBlock(mf *ModFile, blockLine int, errs *diag.List) e
 		switch key {
 		case "name":
 			meta.Name = val
-		case "version":
-			meta.Version = val
 		case "entry":
 			meta.Entry = val
 			meta.EntryCol = valCol
@@ -176,7 +174,7 @@ func (p *modParser) parsePkgBlock(mf *ModFile, blockLine int, errs *diag.List) e
 				Col:      keyCol,
 				Code:     "E015",
 				Severity: diag.Error,
-				Message:  fmt.Sprintf("unknown pkg field %q (allowed: name, version, entry)", key),
+				Message:  fmt.Sprintf("unknown pkg field %q (allowed: name, entry)", key),
 			})
 		}
 	}

@@ -115,7 +115,6 @@ from "css" export "toast.css"
 	}
 	pkgMod := `pkg {
 	name -> "vex-toast"
-	version -> "0.1.0"
 	entry -> "./index.gox"
 }
 map {
