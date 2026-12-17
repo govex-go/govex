@@ -1649,3 +1649,18 @@ export component App() {
 		}
 	}
 }
+
+func TestUnknownComponentReportsE037(t *testing.T) {
+	src := `mod pages
+
+export component Home() {
+	return <div><Activity /></div>
+}
+`
+	opts := DefaultOptions()
+	opts.GenModule = "__gox_internal__"
+	_, err := CompileSource(src, opts)
+	if err == nil || !strings.Contains(err.Error(), "E037") || !strings.Contains(err.Error(), `"Activity"`) {
+		t.Fatalf("expected E037 unknown component error for Activity, got: %v", err)
+	}
+}

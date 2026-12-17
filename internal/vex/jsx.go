@@ -304,6 +304,17 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 		return nil
 	}
 
+	if c.opts.ModFile != nil || c.opts.GenModule != "" {
+		return diag.Diagnostic{
+			File:     c.diagFile(),
+			Line:     el.Line,
+			Code:     "E037",
+			Severity: diag.Error,
+			Message:  fmt.Sprintf("unknown component %q", el.Tag),
+			Hints:    []string{fmt.Sprintf("define component %s in this module or import it with `from \"...\" use { %s }`", el.Tag, el.Tag)},
+		}
+	}
+
 	fmt.Fprintf(w, "\t\tif _, err := io.WriteString(w, %q); err != nil { return err }\n", fmt.Sprintf(`<div data-gox-component=%q`, el.Tag))
 	for _, attr := range el.Attrs {
 		if err := c.emitAttr(w, attr); err != nil {
