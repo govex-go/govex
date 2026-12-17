@@ -98,6 +98,32 @@ func (m *ModFile) ValidatePaths() diag.List {
 		return out
 	}
 
+	if m.Pkg != nil && m.Pkg.Entry != "" {
+		if filepath.IsAbs(m.Pkg.Entry) {
+			out = append(out, diag.Diagnostic{
+				File:     m.FileName,
+				Line:     m.Pkg.Line,
+				Col:      m.Pkg.EntryCol,
+				Code:     "E021",
+				Severity: diag.Error,
+				Message:  fmt.Sprintf("absolute path is forbidden for pkg entry: %s", m.Pkg.Entry),
+			})
+		} else {
+			entryAbs := filepath.Clean(filepath.Join(absRoot, filepath.FromSlash(m.Pkg.Entry)))
+			info, statErr := os.Stat(entryAbs)
+			if statErr != nil || info.IsDir() {
+				out = append(out, diag.Diagnostic{
+					File:     m.FileName,
+					Line:     m.Pkg.Line,
+					Col:      m.Pkg.EntryCol,
+					Code:     "E020",
+					Severity: diag.Error,
+					Message:  fmt.Sprintf("pkg entry file not found: %s", m.Pkg.Entry),
+				})
+			}
+		}
+	}
+
 	seenTargets := make(map[string]string) // clean abs target -> first alias
 	type validDirEntry struct {
 		entry   Entry

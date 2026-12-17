@@ -191,3 +191,128 @@ func TestParseRejectsUnterminatedBlockComment(t *testing.T) {
 		t.Errorf("Parse with terminated comments: %v", err)
 	}
 }
+
+func TestParsePkgAndMapBlocks(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.gox"), []byte("mod vex_toast\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "src", "components"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := `
+pkg {
+	name    -> "vex-toast"
+	version -> "0.1.0"
+	entry   -> "./index.gox"
+}
+
+map {
+	components -> "./src/components/"
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mf, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if !mf.IsPackage() {
+		t.Fatal("expected IsPackage() == true")
+	}
+	if mf.Pkg.Name != "vex-toast" || mf.Pkg.Version != "0.1.0" || mf.Pkg.Entry != "./index.gox" {
+		t.Fatalf("unexpected PkgMeta: %+v", mf.Pkg)
+	}
+	if want := filepath.Join(dir, "index.gox"); mf.EntryPath() != want {
+		t.Fatalf("EntryPath() = %q, want %q", mf.EntryPath(), want)
+	}
+	if mf.Aliases["components"] != "./src/components/" {
+		t.Fatalf("unexpected alias: %+v", mf.Aliases)
+	}
+}
+
+func TestPkgValidationCodes(t *testing.T) {
+	cases := []struct {
+		name     string
+		src      string
+		wantCode string
+	}{
+		{
+			name:     "missing entry",
+			src:      `pkg { name -> "vex-toast" }`,
+			wantCode: "E016",
+		},
+		{
+			name:     "unknown field",
+			src:      `pkg { entry -> "./index.gox", foo -> "bar" }`,
+			wantCode: "E015",
+		},
+		{
+			name:     "duplicate field",
+			src:      `pkg { entry -> "./index.gox", entry -> "./other.gox" }`,
+			wantCode: "E014",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse(tc.src)
+			if err == nil || !strings.Contains(err.Error(), tc.wantCode) {
+				t.Fatalf("expected code %s, got %v", tc.wantCode, err)
+			}
+		})
+	}
+
+	dir := t.TempDir()
+	mf, err := Parse(`pkg { entry -> "./missing.gox" }`)
+	if err != nil {
+		t.Fatalf("unexpected parse error: %v", err)
+	}
+	mf.RootDir = dir
+	if diags := mf.ValidatePaths(); !strings.Contains(diags.Error(), "E020") {
+		t.Fatalf("expected E020 for missing entry file, got %v", diags)
+	}
+
+	mfAbs, err := Parse(`pkg { entry -> "/etc/passwd" }`)
+	if err != nil {
+		t.Fatalf("unexpected parse error: %v", err)
+	}
+	mfAbs.RootDir = dir
+	if diags := mfAbs.ValidatePaths(); !strings.Contains(diags.Error(), "E021") {
+		t.Fatalf("expected E021 for absolute entry path, got %v", diags)
+	}
+}
+
+func TestLockFileRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+
+	lf, err := LoadLock(dir)
+	if err != nil {
+		t.Fatalf("LoadLock missing failed: %v", err)
+	}
+	if lf.Version != 1 || len(lf.Packages) != 0 {
+		t.Fatalf("unexpected empty lockfile: %+v", lf)
+	}
+
+	lf.Packages["toast"] = LockedPackage{
+		Source:    "github.com/acme/vex-toast",
+		Version:   "v0.1.0",
+		Commit:    "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+		Integrity: "sha256-abc123",
+		Path:      ".gox/pkg/vex-toast-a3f9c12b@v0.1.0",
+	}
+	if err := SaveLock(dir, lf); err != nil {
+		t.Fatalf("SaveLock failed: %v", err)
+	}
+
+	loaded, err := LoadLock(dir)
+	if err != nil {
+		t.Fatalf("LoadLock reload failed: %v", err)
+	}
+	got, ok := loaded.Packages["toast"]
+	if !ok || got != lf.Packages["toast"] {
+		t.Fatalf("reloaded package = %+v, want %+v", got, lf.Packages["toast"])
+	}
+}

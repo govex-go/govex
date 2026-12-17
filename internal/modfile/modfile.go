@@ -30,13 +30,39 @@ type Entry struct {
 	TargetCol int
 }
 
+// PkgMeta holds metadata for a reusable GoVex package declared via `pkg { ... }`.
+type PkgMeta struct {
+	Name     string
+	Version  string
+	Entry    string
+	Line     int
+	EntryCol int
+}
+
 // ModFile represents a parsed _mod.gox / _mods.gox configuration file.
 type ModFile struct {
 	FileName string
 	RootDir  string
+	Pkg      *PkgMeta
 	Aliases  map[string]string
 	Entries  []Entry
 	Warnings diag.List
+}
+
+// IsPackage reports whether this _mod.gox declares a reusable package with an entry point.
+func (m *ModFile) IsPackage() bool {
+	return m != nil && m.Pkg != nil && m.Pkg.Entry != ""
+}
+
+// EntryPath returns the resolved filesystem path to the package entry file, or "" if none.
+func (m *ModFile) EntryPath() string {
+	if !m.IsPackage() {
+		return ""
+	}
+	if m.RootDir != "" {
+		return filepath.Join(m.RootDir, filepath.FromSlash(m.Pkg.Entry))
+	}
+	return filepath.Clean(m.Pkg.Entry)
 }
 
 // Load reads, parses, and validates _mod.gox (or _mods.gox) from the given directory.

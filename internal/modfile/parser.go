@@ -21,66 +21,112 @@ func ParseWithName(fileName, src string) (*ModFile, error) {
 		Aliases:  make(map[string]string),
 	}
 
-	if err := p.skipWhitespaceAndComments(); err != nil {
-		return nil, err
-	}
-	if p.eof() {
-		return mf, nil
-	}
-
-	kw := p.readIdent()
-	if kw != "map" {
-		return nil, p.errf("expected 'map' block, got %q", kw)
-	}
-	if err := p.skipWhitespaceAndComments(); err != nil {
-		return nil, err
-	}
-	if !p.consume('{') {
-		return nil, p.errf("expected '{' after 'map'")
-	}
-
 	var errs diag.List
-	definedLine := make(map[string]int)
+	var seenMap, seenPkg bool
 
 	for {
 		if err := p.skipWhitespaceAndComments(); err != nil {
 			return nil, err
 		}
 		if p.eof() {
-			return nil, p.errf("unterminated 'map' block: missing '}'")
-		}
-		if p.consume('}') {
 			break
 		}
 
-		aliasLine, aliasCol := p.line, p.col
-		alias := p.readIdent()
-		if alias == "" {
-			return nil, p.errf("expected alias identifier in map block")
+		blockLine := p.line
+		kw := p.readIdent()
+		if kw != "map" && kw != "pkg" {
+			return nil, p.errf("expected 'map' or 'pkg' block, got %q", kw)
 		}
-		if err := p.skipWhitespaceAndComments(); err != nil {
-			return nil, err
-		}
-		if !p.consumeString("->") {
-			return nil, p.errf("expected '->' after alias %q", alias)
-		}
-		if err := p.skipWhitespaceAndComments(); err != nil {
-			return nil, err
-		}
-		targetCol := p.col
-		target, err := p.readQuotedString()
-		if err != nil {
-			return nil, err
+		if kw == "map" {
+			if seenMap {
+				return nil, p.errf("duplicate 'map' block")
+			}
+			seenMap = true
+		} else {
+			if seenPkg {
+				return nil, p.errf("duplicate 'pkg' block")
+			}
+			seenPkg = true
 		}
 
-		// Rule 2: Key validation (E010, E011, E012, E013)
-		if d := validateAliasKey(fileName, alias, aliasLine, aliasCol, definedLine); d != nil {
-			errs = append(errs, *d)
+		if err := p.skipWhitespaceAndComments(); err != nil {
+			return nil, err
+		}
+		if !p.consume('{') {
+			return nil, p.errf("expected '{' after %q", kw)
+		}
+
+		if kw == "map" {
+			if err := p.parseMapBlock(mf, &errs); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := p.parsePkgBlock(mf, blockLine, &errs); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if errs.HasErrors() {
+		return nil, errs
+	}
+	return mf, nil
+}
+
+func (p *modParser) parseBlockEntry(blockName string) (key string, line, col int, val string, valCol int, done bool, err error) {
+	if err := p.skipWhitespaceAndComments(); err != nil {
+		return "", 0, 0, "", 0, false, err
+	}
+	if p.eof() {
+		return "", 0, 0, "", 0, false, p.errf("unterminated %q block: missing '}'", blockName)
+	}
+	if p.consume('}') {
+		return "", 0, 0, "", 0, true, nil
+	}
+
+	line, col = p.line, p.col
+	key = p.readIdent()
+	if key == "" {
+		return "", 0, 0, "", 0, false, p.errf("expected identifier in %s block", blockName)
+	}
+	if err := p.skipWhitespaceAndComments(); err != nil {
+		return "", 0, 0, "", 0, false, err
+	}
+	if !p.consumeString("->") {
+		return "", 0, 0, "", 0, false, p.errf("expected '->' after %q", key)
+	}
+	if err := p.skipWhitespaceAndComments(); err != nil {
+		return "", 0, 0, "", 0, false, err
+	}
+	valCol = p.col
+	val, err = p.readQuotedString()
+	if err != nil {
+		return "", 0, 0, "", 0, false, err
+	}
+	if err := p.skipWhitespaceAndComments(); err != nil {
+		return "", 0, 0, "", 0, false, err
+	}
+	p.consume(',')
+	p.consume(';')
+	return key, line, col, val, valCol, false, nil
+}
+
+func (p *modParser) parseMapBlock(mf *ModFile, errs *diag.List) error {
+	definedLine := make(map[string]int)
+	for {
+		alias, aliasLine, aliasCol, target, targetCol, done, err := p.parseBlockEntry("map")
+		if err != nil {
+			return err
+		}
+		if done {
+			return nil
+		}
+		if d := validateAliasKey(mf.FileName, alias, aliasLine, aliasCol, definedLine); d != nil {
+			*errs = append(*errs, *d)
 		} else {
 			definedLine[alias] = aliasLine
 			mf.Aliases[alias] = target
 		}
-
 		mf.Entries = append(mf.Entries, Entry{
 			Alias:     alias,
 			Target:    target,
@@ -88,25 +134,65 @@ func ParseWithName(fileName, src string) (*ModFile, error) {
 			Col:       aliasCol,
 			TargetCol: targetCol,
 		})
+	}
+}
 
-		if err := p.skipWhitespaceAndComments(); err != nil {
-			return nil, err
+func (p *modParser) parsePkgBlock(mf *ModFile, blockLine int, errs *diag.List) error {
+	meta := &PkgMeta{Line: blockLine}
+	seenKeys := make(map[string]int)
+
+	for {
+		key, keyLine, keyCol, val, valCol, done, err := p.parseBlockEntry("pkg")
+		if err != nil {
+			return err
 		}
-		p.consume(',')
-		p.consume(';')
+		if done {
+			break
+		}
+		if prev, dup := seenKeys[key]; dup {
+			*errs = append(*errs, diag.Diagnostic{
+				File:     mf.FileName,
+				Line:     keyLine,
+				Col:      keyCol,
+				Code:     "E014",
+				Severity: diag.Error,
+				Message:  fmt.Sprintf("duplicate pkg field %q (already defined at line %d)", key, prev),
+			})
+			continue
+		}
+		seenKeys[key] = keyLine
+		switch key {
+		case "name":
+			meta.Name = val
+		case "version":
+			meta.Version = val
+		case "entry":
+			meta.Entry = val
+			meta.EntryCol = valCol
+		default:
+			*errs = append(*errs, diag.Diagnostic{
+				File:     mf.FileName,
+				Line:     keyLine,
+				Col:      keyCol,
+				Code:     "E015",
+				Severity: diag.Error,
+				Message:  fmt.Sprintf("unknown pkg field %q (allowed: name, version, entry)", key),
+			})
+		}
 	}
 
-	if err := p.skipWhitespaceAndComments(); err != nil {
-		return nil, err
+	if strings.TrimSpace(meta.Entry) == "" {
+		*errs = append(*errs, diag.Diagnostic{
+			File:     mf.FileName,
+			Line:     blockLine,
+			Col:      1,
+			Code:     "E016",
+			Severity: diag.Error,
+			Message:  "pkg block requires an 'entry' field (e.g. entry -> \"./index.gox\")",
+		})
 	}
-	if !p.eof() {
-		return nil, p.errf("unexpected trailing content after 'map' block")
-	}
-
-	if errs.HasErrors() {
-		return nil, errs
-	}
-	return mf, nil
+	mf.Pkg = meta
+	return nil
 }
 
 type modParser struct {
