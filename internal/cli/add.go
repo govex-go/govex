@@ -54,7 +54,7 @@ func RunAdd(args []string) error {
 	if !hasModFile(absDir) {
 		return fmt.Errorf("no _mod.gox found in %s (run inside a GoVex project)", absDir)
 	}
-	mf, err := modfile.Load(absDir)
+	mf, err := loadRawModFile(absDir)
 	if err != nil {
 		return err
 	}
