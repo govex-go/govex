@@ -168,3 +168,37 @@ func assertDefinition(t *testing.T, loc any, wantPath string, wantLine int) {
 		t.Fatalf("definition line = %d, want %d", r.Start.Line, wantLine)
 	}
 }
+
+func TestPackageReexportDefinitionAndCompletion(t *testing.T) {
+	dir := t.TempDir()
+	pkgDir := filepath.Join(dir, ".gox", "pkg", "govex-icons-12345678@v0.1.0")
+	svgDir := filepath.Join(pkgDir, "src", "icons")
+	if err := os.MkdirAll(svgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "_mod.gox"), []byte("pkg {\n  name -> \"icons\"\n  entry -> \"./index.gox\"\n}\nmap {\n  svg -> \"./src/icons/\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "index.gox"), []byte("mod icons\n\nfrom \"svg\" export *\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	checkPath := filepath.Join(svgDir, "Check.gox")
+	if err := os.WriteFile(checkPath, []byte("mod svg\n\nexport component Check(size int = 24) {\n  return <svg width={size}></svg>\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	loc := findComponentDeclInPath(pkgDir, "Check")
+	assertDefinition(t, loc, checkPath, 2)
+
+	items := exportedComponentsInDir(pkgDir)
+	found := false
+	for _, it := range items {
+		if it.Label == "Check" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected Check in exportedComponentsInDir(%s), got %+v", pkgDir, items)
+	}
+}

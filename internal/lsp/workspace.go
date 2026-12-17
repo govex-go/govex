@@ -61,6 +61,9 @@ func modulesInDir(dir string) []completionItem {
 }
 
 func cssFilesInDir(dir string) []string {
+	if pkgMF, ok := loadPackageMod(dir); ok {
+		return packageExportedCSS(pkgMF)
+	}
 	info, err := os.Stat(dir)
 	if err != nil {
 		return nil
@@ -86,6 +89,9 @@ func cssFilesInDir(dir string) []string {
 }
 
 func exportedComponentsInDir(dir string) []completionItem {
+	if pkgMF, ok := loadPackageMod(dir); ok {
+		return packageExportedComponents(pkgMF)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -169,4 +175,112 @@ func uriToPathForOS(uri, goos string) string {
 		}
 	}
 	return uri
+}
+
+func loadPackageMod(dir string) (*modfile.ModFile, bool) {
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return nil, false
+	}
+	mf, err := modfile.Load(dir)
+	if err != nil || !mf.IsPackage() {
+		return nil, false
+	}
+	return mf, true
+}
+
+func packageExportedCSS(pkgMF *modfile.ModFile) []string {
+	data, err := os.ReadFile(pkgMF.EntryPath())
+	if err != nil {
+		return nil
+	}
+	f, err := parser.Parse(string(data))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool)
+	for _, imp := range f.GoxImports {
+		if !imp.IsExport || !imp.IsCSS {
+			continue
+		}
+		for _, fn := range imp.Files {
+			if !seen[fn] {
+				seen[fn] = true
+				out = append(out, fn)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func packageExportedComponents(pkgMF *modfile.ModFile) []completionItem {
+	entryPath := pkgMF.EntryPath()
+	data, err := os.ReadFile(entryPath)
+	if err != nil {
+		return nil
+	}
+	entryAST, err := parser.Parse(string(data))
+	if err != nil {
+		return nil
+	}
+
+	var items []completionItem
+	seen := make(map[string]bool)
+	addItem := func(item completionItem) {
+		if !seen[item.Label] {
+			seen[item.Label] = true
+			items = append(items, item)
+		}
+	}
+
+	for _, c := range entryAST.Components {
+		if c.Exported {
+			addItem(completionItem{
+				Label:  c.Name,
+				Kind:   7,
+				Detail: fmt.Sprintf("component from %s (mod %s)", filepath.Base(entryPath), entryAST.Module),
+			})
+		}
+	}
+	for _, rb := range entryAST.Routes {
+		if rb.Exported {
+			addItem(completionItem{
+				Label:  rb.Name,
+				Kind:   7,
+				Detail: fmt.Sprintf("routes from %s (mod %s)", filepath.Base(entryPath), entryAST.Module),
+			})
+		}
+	}
+
+	for _, imp := range entryAST.GoxImports {
+		if !imp.IsExport || imp.IsCSS {
+			continue
+		}
+		targetDir, rErr := pkgMF.Resolve(imp.From)
+		if rErr != nil {
+			continue
+		}
+		subItems := exportedComponentsInDir(targetDir)
+		if imp.IsWildcard {
+			for _, it := range subItems {
+				addItem(it)
+			}
+			continue
+		}
+		byName := make(map[string]completionItem, len(subItems))
+		for _, it := range subItems {
+			byName[it.Label] = it
+		}
+		for _, req := range imp.Items {
+			if it, ok := byName[req.Name]; ok {
+				if req.Alias != "" {
+					it.Label = req.Alias
+				}
+				addItem(it)
+			}
+		}
+	}
+	return items
 }

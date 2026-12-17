@@ -416,6 +416,9 @@ func resolveCSSPathInTarget(targetPath, fileName string) (string, bool) {
 }
 
 func findComponentDeclInPath(target, compName string) map[string]any {
+	if pkgMF, ok := loadPackageMod(target); ok {
+		return findComponentDeclInPackage(pkgMF, compName)
+	}
 	info, err := os.Stat(target)
 	if err != nil {
 		return nil
@@ -436,6 +439,48 @@ func findComponentDeclInPath(target, compName string) map[string]any {
 		}
 		if loc := findComponentDeclInFile(filepath.Join(target, e.Name()), compName); loc != nil {
 			return loc
+		}
+	}
+	return nil
+}
+
+func findComponentDeclInPackage(pkgMF *modfile.ModFile, compName string) map[string]any {
+	entryPath := pkgMF.EntryPath()
+	if loc := findComponentDeclInFile(entryPath, compName); loc != nil {
+		return loc
+	}
+	data, err := os.ReadFile(entryPath)
+	if err != nil {
+		return nil
+	}
+	entryAST, err := parser.Parse(string(data))
+	if err != nil {
+		return nil
+	}
+	for _, imp := range entryAST.GoxImports {
+		if !imp.IsExport || imp.IsCSS {
+			continue
+		}
+		targetDir, rErr := pkgMF.Resolve(imp.From)
+		if rErr != nil {
+			continue
+		}
+		if imp.IsWildcard {
+			if loc := findComponentDeclInPath(targetDir, compName); loc != nil {
+				return loc
+			}
+			continue
+		}
+		for _, item := range imp.Items {
+			exposed := item.Name
+			if item.Alias != "" {
+				exposed = item.Alias
+			}
+			if exposed == compName {
+				if loc := findComponentDeclInPath(targetDir, item.Name); loc != nil {
+					return loc
+				}
+			}
 		}
 	}
 	return nil
