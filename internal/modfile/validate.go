@@ -167,7 +167,7 @@ func (m *ModFile) ValidatePaths() diag.List {
 				Message:  fmt.Sprintf("path escapes project root: %s", e.Target),
 			})
 			continue
-			
+
 		}
 
 		// E020: Target must exist
