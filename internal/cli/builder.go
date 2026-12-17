@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -415,6 +416,7 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 		return false
 	}
 
+	var appFiles []string
 	if err := filepath.WalkDir(b.ProjectDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -433,6 +435,7 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 			return nil
 		}
 
+		appFiles = append(appFiles, path)
 		opts := vex.DefaultOptions()
 		opts.ModFile = mf
 		opts.GenModule = genMod
@@ -444,39 +447,207 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 		return err
 	}
 
-	// Also visit `.gox/pkg/...` or `pkg`-enabled external packages referenced in `_mod.gox`.
-	for _, pkgMF := range collectExternalPackages(mf) {
-		pkgUserMod := ""
-		if pkgModBytes, readErr := os.ReadFile(filepath.Join(pkgMF.RootDir, "go.mod")); readErr == nil {
-			pkgUserMod, _, _ = parseUserGoMod(string(pkgModBytes))
+	// Visit only the `.gox/pkg/...` or `pkg`-enabled external package files actually reachable
+	// from the app's imports (import-level tree-shaking).
+	pkgModCache := make(map[string]string)
+	for _, ef := range collectReachableExternalFiles(appFiles, mf) {
+		pkgMF := ef.modFile
+		pkgUserMod, ok := pkgModCache[pkgMF.RootDir]
+		if !ok {
+			if pkgModBytes, readErr := os.ReadFile(filepath.Join(pkgMF.RootDir, "go.mod")); readErr == nil {
+				pkgUserMod, _, _ = parseUserGoMod(string(pkgModBytes))
+			}
+			pkgModCache[pkgMF.RootDir] = pkgUserMod
 		}
-		pkgPrefix := vex.PackageGenPrefix(pkgMF.RootDir)
-		if err := filepath.WalkDir(pkgMF.RootDir, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if d.IsDir() {
-				name := d.Name()
-				if name == ".git" || name == ".gox" || name == "node_modules" || name == "dist" || name == "gen" {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(d.Name(), ".gox") || modfile.IsModFile(d.Name()) {
-				return nil
-			}
-			opts := vex.DefaultOptions()
-			opts.ModFile = pkgMF
-			opts.GenModule = genMod
-			opts.GenPrefix = pkgPrefix
-			opts.UserModule = pkgUserMod
-			opts.ProjectDir = pkgMF.RootDir
-			return visit(path, opts)
-		}); err != nil {
+		opts := vex.DefaultOptions()
+		opts.ModFile = pkgMF
+		opts.GenModule = genMod
+		opts.GenPrefix = vex.PackageGenPrefix(pkgMF.RootDir)
+		opts.UserModule = pkgUserMod
+		opts.ProjectDir = pkgMF.RootDir
+		if err := visit(ef.path, opts); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type externalGoxFile struct {
+	path    string
+	modFile *modfile.ModFile
+}
+
+func collectReachableExternalFiles(appFiles []string, rootMF *modfile.ModFile) []externalGoxFile {
+	if rootMF == nil || len(appFiles) == 0 {
+		return nil
+	}
+
+	type queueItem struct {
+		path    string
+		modFile *modfile.ModFile
+		isApp   bool
+	}
+
+	var queue []queueItem
+	for _, f := range appFiles {
+		queue = append(queue, queueItem{path: filepath.Clean(f), modFile: rootMF, isApp: true})
+	}
+
+	visitedFiles := make(map[string]bool)
+	visitedTargetDirs := make(map[string]bool)
+	var out []externalGoxFile
+
+	enqueueFile := func(filePath string, mf *modfile.ModFile) {
+		clean := filepath.Clean(filePath)
+		if visitedFiles[clean] {
+			return
+		}
+		visitedFiles[clean] = true
+		out = append(out, externalGoxFile{path: clean, modFile: mf})
+		queue = append(queue, queueItem{path: clean, modFile: mf})
+	}
+
+	enqueueTarget := func(targetPath string, mf *modfile.ModFile) {
+		cleanTarget := filepath.Clean(targetPath)
+		key := filepath.Clean(mf.RootDir) + "::" + cleanTarget
+		if visitedTargetDirs[key] {
+			return
+		}
+		visitedTargetDirs[key] = true
+
+		info, err := os.Stat(cleanTarget)
+		if err != nil {
+			return
+		}
+		if !info.IsDir() {
+			if strings.HasSuffix(cleanTarget, ".gox") && !modfile.IsModFile(filepath.Base(cleanTarget)) {
+				enqueueFile(cleanTarget, mf)
+			}
+			return
+		}
+		entries, err := os.ReadDir(cleanTarget)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".gox") && !modfile.IsModFile(e.Name()) {
+				enqueueFile(filepath.Join(cleanTarget, e.Name()), mf)
+			}
+		}
+	}
+
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+
+		raw, err := os.ReadFile(cur.path)
+		if err != nil {
+			continue
+		}
+		astFile, err := parser.Parse(string(raw))
+		if err != nil {
+			continue
+		}
+
+		isEntry := cur.modFile.IsPackage() && filepath.Clean(cur.path) == filepath.Clean(cur.modFile.EntryPath())
+		for _, imp := range astFile.GoxImports {
+			if imp.IsCSS {
+				continue
+			}
+			// Re-exports in a package entry file are selectively enqueued via
+			// enqueueMatchingEntryExports when a consumer actually imports them.
+			if imp.IsExport && isEntry {
+				continue
+			}
+			target, err := cur.modFile.Resolve(imp.From)
+			if err != nil {
+				continue
+			}
+			cleanTarget := filepath.Clean(target)
+
+			if extMF, isExt := loadExternalPackageMod(cleanTarget); isExt {
+				if extMF.IsPackage() {
+					entryPath := filepath.Clean(extMF.EntryPath())
+					enqueueFile(entryPath, extMF)
+					enqueueMatchingEntryExports(entryPath, extMF, imp, enqueueTarget)
+				} else {
+					enqueueTarget(cleanTarget, extMF)
+				}
+				continue
+			}
+
+			if !cur.isApp {
+				enqueueTarget(cleanTarget, cur.modFile)
+			}
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].path < out[j].path
+	})
+	return out
+}
+
+func loadExternalPackageMod(dir string) (*modfile.ModFile, bool) {
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return nil, false
+	}
+	pkgMF, err := modfile.Load(dir)
+	if err != nil {
+		return nil, false
+	}
+	if !pkgMF.IsPackage() && !strings.Contains(filepath.ToSlash(filepath.Clean(dir)), "/.gox/pkg/") {
+		return nil, false
+	}
+	return pkgMF, true
+}
+
+func enqueueMatchingEntryExports(
+	entryPath string,
+	extMF *modfile.ModFile,
+	callerImp parser.GoxImport,
+	enqueueTarget func(targetPath string, mf *modfile.ModFile),
+) {
+	raw, err := os.ReadFile(entryPath)
+	if err != nil {
+		return
+	}
+	entryAST, err := parser.Parse(string(raw))
+	if err != nil {
+		return
+	}
+
+	wanted := make(map[string]bool)
+	if callerImp.IsNamed {
+		for _, it := range callerImp.Items {
+			wanted[it.Name] = true
+		}
+	}
+
+	for _, eImp := range entryAST.GoxImports {
+		if eImp.IsCSS {
+			continue
+		}
+		target, err := extMF.Resolve(eImp.From)
+		if err != nil {
+			continue
+		}
+		if !eImp.IsExport || !callerImp.IsNamed || eImp.IsWildcard {
+			enqueueTarget(target, extMF)
+			continue
+		}
+		for _, exported := range eImp.Items {
+			exposedName := exported.Name
+			if exported.Alias != "" {
+				exposedName = exported.Alias
+			}
+			if wanted[exposedName] {
+				enqueueTarget(target, extMF)
+				break
+			}
+		}
+	}
 }
 
 func collectExternalPackages(mf *modfile.ModFile) []*modfile.ModFile {
