@@ -533,6 +533,9 @@ func (af *ActionFlow[S, A]) Subscribe(ctx *goxrt.Context, fn func(prev, next S))
 
 // use Subscribe to will make persistence, telemetry, and side effects seamless when a flow's state changes.
 func (f *Flow[S]) Subscribe(ctx *goxrt.Context, fn func(prev, next S)) func() {
+	if fn == nil {
+		return func() {}
+	}
 	f.mu.Lock()
 	if f.callbacks == nil {
 		f.callbacks = make(map[uint64]effectSubscription[S])

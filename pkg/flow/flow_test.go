@@ -604,7 +604,23 @@ func TestFlowSubscribe(t *testing.T) {
 		t.Fatalf("expected no callback after unsubscribe, got %d total calls", calls)
 	}
 }
+func TestFlowSubscribeNilCallback(t *testing.T) {
+	counter := Define("counter-nil", 0)
+	ctx := goxrt.NewContext()
+	handle := counter.Use(ctx)
 
+	unsubscribe := counter.Subscribe(ctx, nil)
+	if unsubscribe == nil {
+		t.Fatal("expected non-nil unsubscribe func")
+	}
+
+	handle.Ctrl.Set(1)
+	handle.Ctrl.Mutate(func(v *int) { *v++ })
+	handle.Ctrl.Set(3)
+
+	unsubscribe()
+	handle.Ctrl.Set(4)
+}
 func benchmarkSharedSet(b *testing.B, store *Flow[int]) {
 	h := store.Use(goxrt.NewContext())
 	for i := 0; i < 8; i++ {
