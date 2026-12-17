@@ -99,7 +99,7 @@ func (m *ModFile) ValidatePaths() diag.List {
 	}
 
 	if m.Pkg != nil && m.Pkg.Entry != "" {
-		if filepath.IsAbs(m.Pkg.Entry) {
+		if filepath.IsAbs(m.Pkg.Entry) || strings.HasPrefix(m.Pkg.Entry, "/") || strings.HasPrefix(m.Pkg.Entry, `\`) {
 			out = append(out, diag.Diagnostic{
 				File:     m.FileName,
 				Line:     m.Pkg.Line,
@@ -110,8 +110,17 @@ func (m *ModFile) ValidatePaths() diag.List {
 			})
 		} else {
 			entryAbs := filepath.Clean(filepath.Join(absRoot, filepath.FromSlash(m.Pkg.Entry)))
-			info, statErr := os.Stat(entryAbs)
-			if statErr != nil || info.IsDir() {
+			rel, relErr := filepath.Rel(absRoot, entryAbs)
+			if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				out = append(out, diag.Diagnostic{
+					File:     m.FileName,
+					Line:     m.Pkg.Line,
+					Col:      m.Pkg.EntryCol,
+					Code:     "E021",
+					Severity: diag.Error,
+					Message:  fmt.Sprintf("pkg entry path escapes project root: %s", m.Pkg.Entry),
+				})
+			} else if info, statErr := os.Stat(entryAbs); statErr != nil || info.IsDir() {
 				out = append(out, diag.Diagnostic{
 					File:     m.FileName,
 					Line:     m.Pkg.Line,
@@ -158,6 +167,7 @@ func (m *ModFile) ValidatePaths() diag.List {
 				Message:  fmt.Sprintf("path escapes project root: %s", e.Target),
 			})
 			continue
+			
 		}
 
 		// E020: Target must exist
