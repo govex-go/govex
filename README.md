@@ -53,6 +53,10 @@ Open http://localhost:3000 and edit `core/pages/Home.gox`. Each save rebuilds th
 
 ![Editing App.gox while the page is open. The heading changes after a save, a wrong closing tag is reported with its line number, and the page returns after the fix.](docs/media/readme/live-reload.gif)
 
+![Pulse dashboard built with GoVex and govex-icons installed via govex add, shown side-by-side with its .gox source.](https://github.com/user-attachments/assets/e1fc8cfd-995b-4876-bdcb-023663dbcedc)
+
+_Pulse dashboard built with GoVex and [`govex-icons`](https://github.com/newoxanamerym/govex-icons) installed via `govex add`._
+
 When you are ready to ship:
 
 ```bash
