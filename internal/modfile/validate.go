@@ -156,18 +156,19 @@ func (m *ModFile) ValidatePaths() diag.List {
 
 		joined := filepath.Clean(filepath.Join(absRoot, e.Target))
 		rel, relErr := filepath.Rel(absRoot, joined)
-		// E021: Escapes project root
+		// E021: Escapes project root (allow sibling packages sharing the same `.gox/pkg/` store).
 		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			out = append(out, diag.Diagnostic{
-				File:     m.FileName,
-				Line:     e.Line,
-				Col:      e.TargetCol,
-				Code:     "E021",
-				Severity: diag.Error,
-				Message:  fmt.Sprintf("path escapes project root: %s", e.Target),
-			})
-			continue
-
+			if !sameGoxPkgStore(absRoot, joined) {
+				out = append(out, diag.Diagnostic{
+					File:     m.FileName,
+					Line:     e.Line,
+					Col:      e.TargetCol,
+					Code:     "E021",
+					Severity: diag.Error,
+					Message:  fmt.Sprintf("path escapes project root: %s", e.Target),
+				})
+				continue
+			}
 		}
 
 		// E020: Target must exist
@@ -237,6 +238,18 @@ func (m *ModFile) ValidatePaths() diag.List {
 	}
 
 	return out
+}
+
+func sameGoxPkgStore(pkgRoot, target string) bool {
+	marker := "/.gox/pkg/"
+	p1 := filepath.ToSlash(filepath.Clean(pkgRoot))
+	p2 := filepath.ToSlash(filepath.Clean(target))
+	i1 := strings.Index(p1, marker)
+	i2 := strings.Index(p2, marker)
+	if i1 < 0 || i2 < 0 || i1 != i2 {
+		return false
+	}
+	return p1[:i1+len(marker)] == p2[:i2+len(marker)]
 }
 
 func isNestedSubdir(parentAbs, childAbs string) bool {

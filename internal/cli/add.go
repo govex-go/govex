@@ -69,28 +69,113 @@ func RunAdd(args []string) error {
 		return err
 	}
 
-	tmpDir, err := os.MkdirTemp(filepath.Join(absDir, ".gox"), "tmp-pkg-*")
+	lf, err := modfile.LoadLock(absDir)
 	if err != nil {
 		return err
+	}
+
+	visiting := make(map[string]bool)
+	installed, err := addPackageRecursive(absDir, mf, pt, opts.Alias, false, lf, visiting)
+	if err != nil {
+		return err
+	}
+
+	if err := modfile.SaveLock(absDir, lf); err != nil {
+		return err
+	}
+
+	fmt.Printf("  %s Added %s (%s) -> %s\n", Green("✓"), Bold(installed.alias), installed.version, installed.relPath)
+	if pkgGoMod, err := os.ReadFile(filepath.Join(absDir, filepath.FromSlash(installed.relPath), "go.mod")); err == nil {
+		_, directives, _ := parseUserGoMod(string(pkgGoMod))
+		if strings.TrimSpace(directives) != "" {
+			fmt.Printf("  %s Go dependencies declared by %s:\n%s\n", Cyan("ℹ"), installed.alias, directives)
+		}
+	}
+	return nil
+}
+
+type installedPkgInfo struct {
+	alias   string
+	dirName string
+	relPath string
+	version string
+}
+
+func addPackageRecursive(
+	absDir string,
+	rootMF *modfile.ModFile,
+	pt parsedTarget,
+	explicitAlias string,
+	transitive bool,
+	lf *modfile.LockFile,
+	visiting map[string]bool,
+) (installedPkgInfo, error) {
+	visitKey := pt.Source + "//" + pt.Subpath + "@" + pt.Version
+	if visiting[visitKey] {
+		return installedPkgInfo{}, fmt.Errorf("transitive package cycle detected involving %s", pt.Source)
+	}
+	visiting[visitKey] = true
+	defer delete(visiting, visitKey)
+
+	// Deduplicate: if this exact source+subpath+version is already locked & present on disk, reuse it.
+	if pt.Version != "" {
+		candidateDir := packageDirName(pt.Source, pt.Subpath, pt.Version)
+		candidateRel := filepath.ToSlash(filepath.Join(".gox", "pkg", candidateDir))
+		candidateAbs := filepath.Join(absDir, filepath.FromSlash(candidateRel))
+		if existingAlias, existingLP, ok := findLockedByPath(lf, candidateRel); ok {
+			if info, statErr := os.Stat(candidateAbs); statErr == nil && info.IsDir() {
+				if pkgMF, loadErr := loadRawModFile(candidateAbs); loadErr == nil && pkgMF.IsPackage() {
+					alias := existingAlias
+					if !transitive {
+						alias = choosePackageAlias(explicitAlias, pkgMF.Pkg.Name, pt)
+						if err := bindRootAlias(absDir, rootMF, alias, candidateRel); err != nil {
+							return installedPkgInfo{}, err
+						}
+						if existingLP.Transitive {
+							existingLP.Transitive = false
+							delete(lf.Packages, existingAlias)
+							lf.Packages[alias] = existingLP
+						}
+					}
+					return installedPkgInfo{
+						alias:   alias,
+						dirName: candidateDir,
+						relPath: candidateRel,
+						version: existingLP.Version,
+					}, nil
+				}
+			}
+		}
+	}
+
+	tmpDir, err := os.MkdirTemp(filepath.Join(absDir, ".gox"), "tmp-pkg-*")
+	if err != nil {
+		return installedPkgInfo{}, err
 	}
 	defer os.RemoveAll(tmpDir)
 
 	resolvedVer, commitSHA, err := fetchPackageToDir(pt, tmpDir)
 	if err != nil {
-		return err
+		return installedPkgInfo{}, err
 	}
 
-	pkgMF, err := modfile.Load(tmpDir)
+	pkgMF, err := loadRawModFile(tmpDir)
 	if err != nil {
-		return fmt.Errorf("invalid GoVex package (%s): %w", opts.Target, err)
+		return installedPkgInfo{}, fmt.Errorf("invalid GoVex package (%s): %w", pt.Source, err)
 	}
 	if !pkgMF.IsPackage() {
-		return fmt.Errorf("repository %q is not a GoVex package (missing pkg { entry -> ... } in _mod.gox)", opts.Target)
+		return installedPkgInfo{}, fmt.Errorf("repository %q is not a GoVex package (missing pkg { entry -> ... } in _mod.gox)", pt.Source)
 	}
 
 	integrity, err := hashDirSHA256(tmpDir)
 	if err != nil {
-		return err
+		return installedPkgInfo{}, err
+	}
+
+	// Resolve any transitive GoVex dependencies declared in the package's `_mod.lock`
+	// into the shared root `.gox/pkg/` store and rewrite their aliases to sibling `../<dir>/` paths.
+	if err := resolveTransitiveDeps(absDir, rootMF, tmpDir, pkgMF, lf, visiting); err != nil {
+		return installedPkgInfo{}, err
 	}
 
 	dirName := packageDirName(pt.Source, pt.Subpath, resolvedVer)
@@ -98,48 +183,136 @@ func RunAdd(args []string) error {
 	finalAbsPath := filepath.Join(absDir, filepath.FromSlash(finalRelPath))
 
 	if err := os.RemoveAll(finalAbsPath); err != nil {
-		return err
+		return installedPkgInfo{}, err
 	}
 	if err := os.Rename(tmpDir, finalAbsPath); err != nil {
-		return err
+		return installedPkgInfo{}, err
 	}
 
-	alias := choosePackageAlias(opts.Alias, pkgMF.Pkg.Name, pt)
-	if existingTarget, exists := mf.Aliases[alias]; exists {
-		cleanExisting := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(existingTarget)), "/")
-		if !strings.HasPrefix(cleanExisting, ".gox/pkg/") && !strings.HasPrefix(cleanExisting, "./.gox/pkg/") {
-			return fmt.Errorf("alias %q already exists in %s (%s); pass --as <alias> to choose another", alias, mf.FileName, existingTarget)
+	if _, err := modfile.Load(finalAbsPath); err != nil {
+		return installedPkgInfo{}, fmt.Errorf("invalid GoVex package (%s): %w", pt.Source, err)
+	}
+
+	alias := choosePackageAlias(explicitAlias, pkgMF.Pkg.Name, pt)
+	if !transitive {
+		if err := bindRootAlias(absDir, rootMF, alias, finalRelPath); err != nil {
+			return installedPkgInfo{}, err
 		}
 	}
 
-	if err := upsertModAlias(filepath.Join(absDir, mf.FileName), alias, "./"+finalRelPath+"/"); err != nil {
-		return err
+	lockKey := alias
+	if transitive {
+		if existing, exists := lf.Packages[lockKey]; exists && existing.Path != finalRelPath {
+			lockKey = dirName
+		}
+	}
+	prev, hadPrev := lf.Packages[lockKey]
+	lf.Packages[lockKey] = modfile.LockedPackage{
+		Source:     pt.Source,
+		Subpath:    pt.Subpath,
+		Version:    resolvedVer,
+		Commit:     commitSHA,
+		Integrity:  integrity,
+		Path:       finalRelPath,
+		Transitive: transitive && !(hadPrev && !prev.Transitive),
 	}
 
-	lf, err := modfile.LoadLock(absDir)
-	if err != nil {
-		return err
-	}
-	lf.Packages[alias] = modfile.LockedPackage{
-		Source:    pt.Source,
-		Subpath:   pt.Subpath,
-		Version:   resolvedVer,
-		Commit:    commitSHA,
-		Integrity: integrity,
-		Path:      finalRelPath,
-	}
-	if err := modfile.SaveLock(absDir, lf); err != nil {
-		return err
-	}
+	return installedPkgInfo{
+		alias:   alias,
+		dirName: dirName,
+		relPath: finalRelPath,
+		version: resolvedVer,
+	}, nil
+}
 
-	fmt.Printf("  %s Added %s (%s) -> %s\n", Green("✓"), Bold(alias), resolvedVer, finalRelPath)
-	if pkgGoMod, err := os.ReadFile(filepath.Join(finalAbsPath, "go.mod")); err == nil {
-		_, directives, _ := parseUserGoMod(string(pkgGoMod))
-		if strings.TrimSpace(directives) != "" {
-			fmt.Printf("  %s Go dependencies declared by %s:\n%s\n", Cyan("ℹ"), alias, directives)
+func resolveTransitiveDeps(
+	absDir string,
+	rootMF *modfile.ModFile,
+	pkgDir string,
+	pkgMF *modfile.ModFile,
+	lf *modfile.LockFile,
+	visiting map[string]bool,
+) error {
+	childLock, err := modfile.LoadLock(pkgDir)
+	if err != nil || len(childLock.Packages) == 0 {
+		return err
+	}
+	childAliases := make([]string, 0, len(childLock.Packages))
+	for a := range childLock.Packages {
+		childAliases = append(childAliases, a)
+	}
+	sort.Strings(childAliases)
+
+	for _, childAlias := range childAliases {
+		childLP := childLock.Packages[childAlias]
+		childTarget := lockedPackageToTarget(childLP)
+		childPT, err := parsePackageTarget(childTarget)
+		if err != nil {
+			return fmt.Errorf("transitive dependency %q: %w", childAlias, err)
+		}
+		if childLP.Version != "" {
+			childPT.Version = childLP.Version
+		}
+		info, err := addPackageRecursive(absDir, rootMF, childPT, "", true, lf, visiting)
+		if err != nil {
+			return err
+		}
+		if _, hasAlias := pkgMF.Aliases[childAlias]; hasAlias {
+			if err := upsertModAlias(filepath.Join(pkgDir, pkgMF.FileName), childAlias, "../"+info.dirName+"/"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func lockedPackageToTarget(lp modfile.LockedPackage) string {
+	raw := lp.Source
+	if lp.Subpath != "" {
+		raw += "//" + lp.Subpath
+	}
+	if lp.Version != "" && !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+		raw += "@" + lp.Version
+	}
+	return raw
+}
+
+func findLockedByPath(lf *modfile.LockFile, relPath string) (string, modfile.LockedPackage, bool) {
+	for alias, lp := range lf.Packages {
+		if lp.Path == relPath {
+			return alias, lp, true
+		}
+	}
+	return "", modfile.LockedPackage{}, false
+}
+
+func bindRootAlias(absDir string, rootMF *modfile.ModFile, alias, finalRelPath string) error {
+	if existingTarget, exists := rootMF.Aliases[alias]; exists {
+		cleanExisting := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(existingTarget)), "/")
+		if !strings.HasPrefix(cleanExisting, ".gox/pkg/") && !strings.HasPrefix(cleanExisting, "./.gox/pkg/") {
+			return fmt.Errorf("alias %q already exists in %s (%s); pass --as <alias> to choose another", alias, rootMF.FileName, existingTarget)
+		}
+	}
+	if err := upsertModAlias(filepath.Join(absDir, rootMF.FileName), alias, "./"+finalRelPath+"/"); err != nil {
+		return err
+	}
+	rootMF.Aliases[alias] = "./" + finalRelPath + "/"
+	return nil
+}
+
+func loadRawModFile(dir string) (*modfile.ModFile, error) {
+	for _, name := range []string{modfile.FileName, modfile.AltFileName} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err == nil {
+			mf, parseErr := modfile.ParseWithName(name, string(data))
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			mf.RootDir = dir
+			return mf, nil
+		}
+	}
+	return nil, fmt.Errorf("no %s found in %s", modfile.FileName, dir)
 }
 
 // RunInstall implements `govex install [dir]`, restoring `.gox/pkg/` from `_mod.lock`.

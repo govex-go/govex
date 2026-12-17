@@ -101,6 +101,12 @@ func (opts Options) detectImportCycle(rootFile *parser.File) []string {
 			depsCache[alias] = nil
 			return nil
 		}
+		if _, isPkg := loadPackageModFile(target); isPkg {
+			// Encapsulated packages have their own scoped _mod.gox; their internal
+			// aliases (e.g. "components") are distinct from the caller's aliases.
+			depsCache[alias] = nil
+			return nil
+		}
 		var deps []string
 		seen := make(map[string]bool)
 		addFromFile := func(fp string) {

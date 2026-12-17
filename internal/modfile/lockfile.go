@@ -12,12 +12,13 @@ const LockFileName = "_mod.lock"
 
 // LockedPackage records the pinned source, version, commit, and integrity hash for an installed package.
 type LockedPackage struct {
-	Source    string `json:"source"`
-	Subpath   string `json:"subpath,omitempty"`
-	Version   string `json:"version"`
-	Commit    string `json:"commit,omitempty"`
-	Integrity string `json:"integrity"`
-	Path      string `json:"path"`
+	Source     string `json:"source"`
+	Subpath    string `json:"subpath,omitempty"`
+	Version    string `json:"version"`
+	Commit     string `json:"commit,omitempty"`
+	Integrity  string `json:"integrity"`
+	Path       string `json:"path"`
+	Transitive bool   `json:"transitive,omitempty"`
 }
 
 // LockFile represents the _mod.lock manifest at the root of a GoVex project.

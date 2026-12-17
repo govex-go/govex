@@ -485,28 +485,35 @@ func collectExternalPackages(mf *modfile.ModFile) []*modfile.ModFile {
 	}
 	var out []*modfile.ModFile
 	seen := make(map[string]bool)
-	for _, entry := range mf.Entries {
-		target, err := mf.Resolve(entry.Alias)
-		if err != nil {
-			continue
+	queue := []*modfile.ModFile{mf}
+
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, entry := range cur.Entries {
+			target, err := cur.Resolve(entry.Alias)
+			if err != nil {
+				continue
+			}
+			cleanTarget := filepath.Clean(target)
+			if seen[cleanTarget] {
+				continue
+			}
+			info, statErr := os.Stat(cleanTarget)
+			if statErr != nil || !info.IsDir() {
+				continue
+			}
+			pkgMF, loadErr := modfile.Load(cleanTarget)
+			if loadErr != nil {
+				continue
+			}
+			if !pkgMF.IsPackage() && !strings.Contains(filepath.ToSlash(cleanTarget), "/.gox/pkg/") {
+				continue
+			}
+			seen[cleanTarget] = true
+			out = append(out, pkgMF)
+			queue = append(queue, pkgMF)
 		}
-		cleanTarget := filepath.Clean(target)
-		if seen[cleanTarget] {
-			continue
-		}
-		info, statErr := os.Stat(cleanTarget)
-		if statErr != nil || !info.IsDir() {
-			continue
-		}
-		pkgMF, loadErr := modfile.Load(cleanTarget)
-		if loadErr != nil {
-			continue
-		}
-		if !pkgMF.IsPackage() && !strings.Contains(filepath.ToSlash(cleanTarget), "/.gox/pkg/") {
-			continue
-		}
-		seen[cleanTarget] = true
-		out = append(out, pkgMF)
 	}
 	return out
 }

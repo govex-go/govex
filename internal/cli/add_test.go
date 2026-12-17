@@ -197,3 +197,161 @@ func buildTestTarGz(t *testing.T, files map[string]string) []byte {
 	}
 	return buf.Bytes()
 }
+
+func TestRunAddTransitiveDependenciesDeduplicated(t *testing.T) {
+	badgeArchive := buildTestTarGz(t, map[string]string{
+		"vex-badge-0.1.0/_mod.gox": `pkg {
+    name    -> "badge"
+    version -> "0.1.0"
+    entry   -> "./index.gox"
+}
+map {
+    components -> "./src/components/"
+}
+`,
+		"vex-badge-0.1.0/index.gox": `mod vex_badge
+
+from "components" export { Badge }
+`,
+		"vex-badge-0.1.0/src/components/Badge.gox": `mod components
+
+export component Badge(label string) {
+    return <span>{label}</span>
+}
+`,
+	})
+
+	var cardArchive []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/gzip")
+		switch r.URL.Path {
+		case "/vex-badge-0.1.0.tar.gz":
+			_, _ = w.Write(badgeArchive)
+		case "/vex-card-0.1.0.tar.gz":
+			_, _ = w.Write(cardArchive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	badgeURL := srv.URL + "/vex-badge-0.1.0.tar.gz"
+	cardURL := srv.URL + "/vex-card-0.1.0.tar.gz"
+
+	cardArchive = buildTestTarGz(t, map[string]string{
+		"vex-card-0.1.0/_mod.gox": `pkg {
+    name    -> "card"
+    version -> "0.1.0"
+    entry   -> "./index.gox"
+}
+map {
+    components -> "./src/components/"
+    badge      -> "./.gox/pkg/placeholder/"
+}
+`,
+		"vex-card-0.1.0/_mod.lock": `{
+  "version": 1,
+  "packages": {
+    "badge": {
+      "source": "` + badgeURL + `",
+      "version": "archive",
+      "integrity": "",
+      "path": ".gox/pkg/placeholder"
+    }
+  }
+}
+`,
+		"vex-card-0.1.0/index.gox": `mod vex_card
+
+from "components" export { Card }
+`,
+		"vex-card-0.1.0/src/components/Card.gox": `mod components
+
+from "badge" use { Badge }
+
+export component Card(title string) {
+    return (
+        <section>
+            <h2>{title}</h2>
+            <Badge label="new" />
+        </section>
+    )
+}
+`,
+	})
+
+	projDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(projDir, "go.mod"), []byte("module example.com/transitive\n\ngo 1.24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projDir, "_mod.gox"), []byte("map {\n    root -> \"./core/App.gox\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(projDir, "core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	appGox := `mod app
+
+from "card" use { Card }
+
+export component App() {
+    return <Card title="Transitive" />
+}
+`
+	if err := os.WriteFile(filepath.Join(projDir, "core", "App.gox"), []byte(appGox), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RunAdd([]string{cardURL, "--as", "card", projDir}); err != nil {
+		t.Fatalf("RunAdd(card) failed: %v", err)
+	}
+
+	// Root _mod.gox should only have `root` and `card` (no transitive `badge` leak).
+	rootMF, err := modfile.Load(projDir)
+	if err != nil {
+		t.Fatalf("modfile.Load(root) failed: %v", err)
+	}
+	if _, leaked := rootMF.Aliases["badge"]; leaked {
+		t.Fatalf("transitive alias 'badge' should not leak into root _mod.gox: %+v", rootMF.Aliases)
+	}
+
+	// Root _mod.lock should have both `card` (direct) and `badge` (transitive).
+	lf, err := modfile.LoadLock(projDir)
+	if err != nil {
+		t.Fatalf("modfile.LoadLock failed: %v", err)
+	}
+	if !lf.Packages["badge"].Transitive || lf.Packages["card"].Transitive {
+		t.Fatalf("unexpected transitive flags in _mod.lock: %+v", lf.Packages)
+	}
+
+	// Adding `badge` directly should reuse the same directory without duplicating `.gox/pkg/`.
+	if err := RunAdd([]string{badgeURL, "--as", "badge", projDir}); err != nil {
+		t.Fatalf("RunAdd(badge) failed: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(projDir, ".gox", "pkg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("expected exactly 2 deduplicated package dirs in .gox/pkg/, got %d", len(entries))
+	}
+	lf, err = modfile.LoadLock(projDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lf.Packages["badge"].Transitive {
+		t.Fatalf("expected direct RunAdd(badge) to promote badge to non-transitive: %+v", lf.Packages["badge"])
+	}
+
+	// End-to-end Check + Build with transitive dependency.
+	b, err := NewBuilder(projDir)
+	if err != nil {
+		t.Fatalf("NewBuilder failed: %v", err)
+	}
+	if _, err := b.Check(); err != nil {
+		t.Fatalf("Check failed: %v", err)
+	}
+	if _, err := b.Build(filepath.Join(projDir, "app-bin"), false); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+}
