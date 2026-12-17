@@ -1,0 +1,774 @@
+package cli
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/newoxanamerym/GoVex/internal/modfile"
+)
+
+const maxArchiveBytes = 100 << 20 // 100 MiB
+
+type addOptions struct {
+	ProjectDir string
+	Target     string
+	Alias      string
+}
+
+type parsedTarget struct {
+	Kind            string // "forge", "archive", "git"
+	Source          string // canonical source without version
+	Host            string
+	RepoPath        string
+	Subpath         string
+	Version         string
+	ArchiveDownload string
+}
+
+// RunAdd implements `govex add <target> [--as <alias>] [dir]`.
+func RunAdd(args []string) error {
+	opts, err := parseAddArgs(args)
+	if err != nil {
+		return err
+	}
+	absDir, err := filepath.Abs(opts.ProjectDir)
+	if err != nil {
+		return err
+	}
+	if !hasModFile(absDir) {
+		return fmt.Errorf("no _mod.gox found in %s (run inside a GoVex project)", absDir)
+	}
+	mf, err := modfile.Load(absDir)
+	if err != nil {
+		return err
+	}
+
+	pt, err := parsePackageTarget(opts.Target)
+	if err != nil {
+		return err
+	}
+
+	workPkgRoot := filepath.Join(absDir, ".gox", "pkg")
+	if err := os.MkdirAll(workPkgRoot, 0o755); err != nil {
+		return err
+	}
+
+	tmpDir, err := os.MkdirTemp(filepath.Join(absDir, ".gox"), "tmp-pkg-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	resolvedVer, commitSHA, err := fetchPackageToDir(pt, tmpDir)
+	if err != nil {
+		return err
+	}
+
+	pkgMF, err := modfile.Load(tmpDir)
+	if err != nil {
+		return fmt.Errorf("invalid GoVex package (%s): %w", opts.Target, err)
+	}
+	if !pkgMF.IsPackage() {
+		return fmt.Errorf("repository %q is not a GoVex package (missing pkg { entry -> ... } in _mod.gox)", opts.Target)
+	}
+
+	integrity, err := hashDirSHA256(tmpDir)
+	if err != nil {
+		return err
+	}
+
+	dirName := packageDirName(pt.Source, pt.Subpath, resolvedVer)
+	finalRelPath := filepath.ToSlash(filepath.Join(".gox", "pkg", dirName))
+	finalAbsPath := filepath.Join(absDir, filepath.FromSlash(finalRelPath))
+
+	if err := os.RemoveAll(finalAbsPath); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpDir, finalAbsPath); err != nil {
+		return err
+	}
+
+	alias := choosePackageAlias(opts.Alias, pkgMF.Pkg.Name, pt)
+	if existingTarget, exists := mf.Aliases[alias]; exists {
+		cleanExisting := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(existingTarget)), "/")
+		if !strings.HasPrefix(cleanExisting, ".gox/pkg/") && !strings.HasPrefix(cleanExisting, "./.gox/pkg/") {
+			return fmt.Errorf("alias %q already exists in %s (%s); pass --as <alias> to choose another", alias, mf.FileName, existingTarget)
+		}
+	}
+
+	if err := upsertModAlias(filepath.Join(absDir, mf.FileName), alias, "./"+finalRelPath+"/"); err != nil {
+		return err
+	}
+
+	lf, err := modfile.LoadLock(absDir)
+	if err != nil {
+		return err
+	}
+	lf.Packages[alias] = modfile.LockedPackage{
+		Source:    pt.Source,
+		Subpath:   pt.Subpath,
+		Version:   resolvedVer,
+		Commit:    commitSHA,
+		Integrity: integrity,
+		Path:      finalRelPath,
+	}
+	if err := modfile.SaveLock(absDir, lf); err != nil {
+		return err
+	}
+
+	fmt.Printf("  %s Added %s (%s) -> %s\n", Green("✓"), Bold(alias), resolvedVer, finalRelPath)
+	if pkgGoMod, err := os.ReadFile(filepath.Join(finalAbsPath, "go.mod")); err == nil {
+		_, directives, _ := parseUserGoMod(string(pkgGoMod))
+		if strings.TrimSpace(directives) != "" {
+			fmt.Printf("  %s Go dependencies declared by %s:\n%s\n", Cyan("ℹ"), alias, directives)
+		}
+	}
+	return nil
+}
+
+// RunInstall implements `govex install [dir]`, restoring `.gox/pkg/` from `_mod.lock`.
+func RunInstall(args []string) error {
+	dir := "."
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		dir = args[0]
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	lf, err := modfile.LoadLock(absDir)
+	if err != nil {
+		return err
+	}
+	if len(lf.Packages) == 0 {
+		fmt.Println("No packages in _mod.lock.")
+		return nil
+	}
+
+	aliases := make([]string, 0, len(lf.Packages))
+	for a := range lf.Packages {
+		aliases = append(aliases, a)
+	}
+	sort.Strings(aliases)
+
+	if err := os.MkdirAll(filepath.Join(absDir, ".gox", "pkg"), 0o755); err != nil {
+		return err
+	}
+
+	restored := 0
+	for _, alias := range aliases {
+		lp := lf.Packages[alias]
+		destAbs := filepath.Join(absDir, filepath.FromSlash(lp.Path))
+		if info, statErr := os.Stat(destAbs); statErr == nil && info.IsDir() {
+			if gotHash, err := hashDirSHA256(destAbs); err == nil && gotHash == lp.Integrity {
+				continue
+			}
+		}
+
+		rawTarget := lp.Source
+		if lp.Subpath != "" {
+			rawTarget += "//" + lp.Subpath
+		}
+		if lp.Version != "" && !strings.HasPrefix(rawTarget, "http://") && !strings.HasPrefix(rawTarget, "https://") {
+			rawTarget += "@" + lp.Version
+		}
+		pt, err := parsePackageTarget(rawTarget)
+		if err != nil {
+			return fmt.Errorf("install %s: %w", alias, err)
+		}
+		if lp.Version != "" {
+			pt.Version = lp.Version
+		}
+
+		tmpDir, err := os.MkdirTemp(filepath.Join(absDir, ".gox"), "tmp-install-*")
+		if err != nil {
+			return err
+		}
+		if _, _, err := fetchPackageToDir(pt, tmpDir); err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return fmt.Errorf("install %s: %w", alias, err)
+		}
+		gotHash, err := hashDirSHA256(tmpDir)
+		if err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return err
+		}
+		if lp.Integrity != "" && gotHash != lp.Integrity {
+			_ = os.RemoveAll(tmpDir)
+			return fmt.Errorf("integrity mismatch for %s: got %s, want %s", alias, gotHash, lp.Integrity)
+		}
+		if err := os.MkdirAll(filepath.Dir(destAbs), 0o755); err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return err
+		}
+		_ = os.RemoveAll(destAbs)
+		if err := os.Rename(tmpDir, destAbs); err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return err
+		}
+		restored++
+		fmt.Printf("  %s Installed %s (%s)\n", Green("✓"), Bold(alias), lp.Version)
+	}
+	if restored == 0 {
+		fmt.Println("All locked packages are already up to date.")
+	}
+	return nil
+}
+
+func parseAddArgs(args []string) (addOptions, error) {
+	opts := addOptions{ProjectDir: "."}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch arg {
+		case "--as":
+			if i+1 >= len(args) {
+				return opts, fmt.Errorf("govex add: --as requires an alias name")
+			}
+			i++
+			opts.Alias = args[i]
+		default:
+			if strings.HasPrefix(arg, "-") {
+				return opts, fmt.Errorf("govex add: unknown flag %q", arg)
+			}
+			if opts.Target == "" {
+				opts.Target = arg
+			} else {
+				opts.ProjectDir = arg
+			}
+		}
+	}
+	if opts.Target == "" {
+		return opts, fmt.Errorf("usage: govex add <url-or-repo[@version]> [--as <alias>] [dir]")
+	}
+	return opts, nil
+}
+
+func parsePackageTarget(raw string) (parsedTarget, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return parsedTarget{}, fmt.Errorf("empty package target")
+	}
+
+	// Direct HTTP(S) archive URL (.tar.gz, .tgz, .zip)
+	lower := strings.ToLower(raw)
+	if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) &&
+		(strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz") || strings.HasSuffix(lower, ".zip")) {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return parsedTarget{}, err
+		}
+		return parsedTarget{
+			Kind:            "archive",
+			Source:          raw,
+			Host:            u.Host,
+			RepoPath:        strings.TrimPrefix(u.Path, "/"),
+			Version:         "archive",
+			ArchiveDownload: raw,
+		}, nil
+	}
+
+	// SSH / explicit git protocol
+	if strings.HasPrefix(raw, "git@") || strings.HasPrefix(raw, "ssh://") || strings.HasSuffix(strings.Split(raw, "@")[0], ".git") {
+		src, ver := splitVersionSuffix(raw)
+		return parsedTarget{
+			Kind:    "git",
+			Source:  src,
+			Version: ver,
+		}, nil
+	}
+
+	cleaned := strings.TrimPrefix(raw, "https://")
+	cleaned = strings.TrimPrefix(cleaned, "http://")
+	srcAndSub, ver := splitVersionSuffix(cleaned)
+
+	src := srcAndSub
+	subpath := ""
+	if idx := strings.Index(srcAndSub, "//"); idx != -1 {
+		src = srcAndSub[:idx]
+		subpath = strings.Trim(srcAndSub[idx+2:], "/")
+	}
+	src = strings.TrimSuffix(strings.TrimSuffix(src, "/"), ".git")
+
+	parts := strings.SplitN(src, "/", 2)
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return parsedTarget{}, fmt.Errorf("invalid package target %q (expected host/owner/repo[@version] or archive URL)", raw)
+	}
+	host := strings.ToLower(parts[0])
+	repoPath := parts[1]
+
+	kind := "git"
+	if host == "github.com" || host == "gitlab.com" || host == "codeberg.org" {
+		kind = "forge"
+	}
+	return parsedTarget{
+		Kind:     kind,
+		Source:   host + "/" + repoPath,
+		Host:     host,
+		RepoPath: repoPath,
+		Subpath:  subpath,
+		Version:  ver,
+	}, nil
+}
+
+func splitVersionSuffix(s string) (string, string) {
+	// Only treat `@` after the first `/` (or after `git@host:path`) as a version separator.
+	slash := strings.IndexByte(s, '/')
+	at := strings.LastIndexByte(s, '@')
+	if at > slash && at != -1 {
+		return s[:at], s[at+1:]
+	}
+	return s, ""
+}
+
+func packageDirName(source, subpath, version string) string {
+	canon := source
+	if subpath != "" {
+		canon += "//" + subpath
+	}
+	sum := sha256.Sum256([]byte(canon))
+	hash8 := hex.EncodeToString(sum[:4])
+
+	base := filepath.Base(source)
+	if subpath != "" {
+		base = filepath.Base(subpath)
+	}
+	base = strings.TrimSuffix(base, ".tar.gz")
+	base = strings.TrimSuffix(base, ".tgz")
+	base = strings.TrimSuffix(base, ".zip")
+	slug := sanitizeSlug(base)
+	if version == "" {
+		version = "latest"
+	}
+	return fmt.Sprintf("%s-%s@%s", slug, hash8, sanitizeVersion(version))
+}
+
+func sanitizeSlug(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	out := strings.Trim(b.String(), "-_")
+	if out == "" {
+		return "pkg"
+	}
+	return out
+}
+
+func sanitizeVersion(v string) string {
+	v = strings.ReplaceAll(v, "/", "_")
+	v = strings.ReplaceAll(v, "\\", "_")
+	return v
+}
+
+func choosePackageAlias(explicit, pkgName string, pt parsedTarget) string {
+	if explicit != "" {
+		return sanitizeSlug(explicit)
+	}
+	if pkgName != "" {
+		return strings.ReplaceAll(sanitizeSlug(pkgName), "-", "_")
+	}
+	base := filepath.Base(pt.Source)
+	if pt.Subpath != "" {
+		base = filepath.Base(pt.Subpath)
+	}
+	return strings.ReplaceAll(sanitizeSlug(base), "-", "_")
+}
+
+func fetchPackageToDir(pt parsedTarget, destDir string) (resolvedVersion, commitSHA string, err error) {
+	if pt.Kind == "archive" {
+		if err := downloadAndExtractArchive(pt.ArchiveDownload, pt.Subpath, destDir); err != nil {
+			return "", "", err
+		}
+		return pt.Version, "", nil
+	}
+
+	if pt.Kind == "forge" {
+		ver := pt.Version
+		if ver == "" {
+			ver = resolveForgeLatestVersion(pt)
+		}
+		for _, urlCandidate := range forgeArchiveURLs(pt, ver) {
+			if dlErr := downloadAndExtractArchive(urlCandidate, pt.Subpath, destDir); dlErr == nil {
+				return ver, "", nil
+			}
+		}
+	}
+
+	// Fallback to `git` if installed (for SSH/private repos or custom git hosts).
+	gitURL := pt.Source
+	if pt.Kind != "git" || (!strings.HasPrefix(gitURL, "git@") && !strings.HasPrefix(gitURL, "ssh://") && !strings.HasPrefix(gitURL, "http://") && !strings.HasPrefix(gitURL, "https://")) {
+		gitURL = "https://" + gitURL
+	}
+	if _, lookErr := exec.LookPath("git"); lookErr != nil {
+		return "", "", fmt.Errorf("failed to fetch %q via HTTP archive and 'git' is not installed (git is required for SSH/private repositories)", pt.Source)
+	}
+	return cloneGitSubpath(gitURL, pt.Version, pt.Subpath, destDir)
+}
+
+func resolveForgeLatestVersion(pt parsedTarget) string {
+	if pt.Host == "github.com" {
+		apiURL := fmt.Sprintf("https://api.github.com/repos/%s/tags?per_page=1", pt.RepoPath)
+		client := &http.Client{Timeout: 10 * time.Second}
+		resp, err := client.Get(apiURL)
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var tags []struct {
+					Name string `json:"name"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&tags) == nil && len(tags) > 0 && tags[0].Name != "" {
+					return tags[0].Name
+				}
+			}
+		}
+	}
+	return "HEAD"
+}
+
+func forgeArchiveURLs(pt parsedTarget, ver string) []string {
+	switch pt.Host {
+	case "github.com":
+		if ver == "HEAD" {
+			return []string{fmt.Sprintf("https://github.com/%s/archive/HEAD.tar.gz", pt.RepoPath)}
+		}
+		return []string{
+			fmt.Sprintf("https://github.com/%s/archive/refs/tags/%s.tar.gz", pt.RepoPath, url.PathEscape(ver)),
+			fmt.Sprintf("https://github.com/%s/archive/refs/heads/%s.tar.gz", pt.RepoPath, url.PathEscape(ver)),
+		}
+	case "gitlab.com":
+		ref := ver
+		if ref == "HEAD" {
+			ref = "main"
+		}
+		repo := filepath.Base(pt.RepoPath)
+		return []string{
+			fmt.Sprintf("https://gitlab.com/%s/-/archive/%s/%s-%s.tar.gz", pt.RepoPath, url.PathEscape(ref), repo, url.PathEscape(ref)),
+		}
+	case "codeberg.org":
+		ref := ver
+		if ref == "HEAD" {
+			ref = "main"
+		}
+		return []string{
+			fmt.Sprintf("https://codeberg.org/%s/archive/%s.tar.gz", pt.RepoPath, url.PathEscape(ref)),
+		}
+	}
+	return nil
+}
+
+func downloadAndExtractArchive(archiveURL, subpath, destDir string) error {
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Get(archiveURL)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, archiveURL)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxArchiveBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxArchiveBytes {
+		return fmt.Errorf("archive exceeds %d MiB limit", maxArchiveBytes>>20)
+	}
+
+	stageDir, err := os.MkdirTemp(filepath.Dir(destDir), "stage-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+
+	if strings.HasSuffix(strings.ToLower(archiveURL), ".zip") {
+		if err := extractZipBytes(data, stageDir); err != nil {
+			return err
+		}
+	} else {
+		if err := extractTarGzBytes(data, stageDir); err != nil {
+			return err
+		}
+	}
+
+	// Unwrap single top-level wrapper directory (standard for GitHub/GitLab/Codeberg tarballs).
+	root := stageDir
+	if entries, err := os.ReadDir(stageDir); err == nil && len(entries) == 1 && entries[0].IsDir() {
+		root = filepath.Join(stageDir, entries[0].Name())
+	}
+	if subpath != "" {
+		root = filepath.Join(root, filepath.FromSlash(subpath))
+		info, statErr := os.Stat(root)
+		if statErr != nil || !info.IsDir() {
+			return fmt.Errorf("subpath %q not found in archive", subpath)
+		}
+	}
+	return copyDirContents(root, destDir)
+}
+
+func extractTarGzBytes(data []byte, destDir string) error {
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if hdr.Typeflag == tar.TypeXGlobalHeader || hdr.Typeflag == tar.TypeXHeader {
+			continue
+		}
+		target, err := safeJoin(destDir, hdr.Name)
+		if err != nil {
+			return err
+		}
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(hdr.Mode)&0o755|0o644)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(f, tr)
+			closeErr := f.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+		}
+	}
+}
+
+func extractZipBytes(data []byte, destDir string) error {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return err
+	}
+	for _, f := range zr.File {
+		target, err := safeJoin(destDir, f.Name)
+		if err != nil {
+			return err
+		}
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, rc)
+		rc.Close()
+		outCloseErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if outCloseErr != nil {
+			return outCloseErr
+		}
+	}
+	return nil
+}
+
+func safeJoin(baseDir, rel string) (string, error) {
+	cleanRel := filepath.Clean(filepath.FromSlash(rel))
+	if filepath.IsAbs(cleanRel) || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("unsafe archive entry path: %q", rel)
+	}
+	return filepath.Join(baseDir, cleanRel), nil
+}
+
+func cloneGitSubpath(gitURL, version, subpath, destDir string) (resolvedVer, commitSHA string, err error) {
+	cloneDir, err := os.MkdirTemp(filepath.Dir(destDir), "git-clone-*")
+	if err != nil {
+		return "", "", err
+	}
+	defer os.RemoveAll(cloneDir)
+
+	args := []string{"clone", "--depth", "1"}
+	if version != "" && version != "HEAD" {
+		args = append(args, "--branch", version)
+	}
+	args = append(args, gitURL, cloneDir)
+	cmd := exec.Command("git", args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", "", fmt.Errorf("git clone %s: %w (%s)", gitURL, err, strings.TrimSpace(string(out)))
+	}
+
+	shaCmd := exec.Command("git", "-C", cloneDir, "rev-parse", "HEAD")
+	if shaOut, err := shaCmd.Output(); err == nil {
+		commitSHA = strings.TrimSpace(string(shaOut))
+	}
+	if version == "" || version == "HEAD" {
+		if len(commitSHA) >= 12 {
+			resolvedVer = commitSHA[:12]
+		} else {
+			resolvedVer = "HEAD"
+		}
+	} else {
+		resolvedVer = version
+	}
+
+	_ = os.RemoveAll(filepath.Join(cloneDir, ".git"))
+	srcRoot := cloneDir
+	if subpath != "" {
+		srcRoot = filepath.Join(cloneDir, filepath.FromSlash(subpath))
+		info, statErr := os.Stat(srcRoot)
+		if statErr != nil || !info.IsDir() {
+			return "", "", fmt.Errorf("subpath %q not found in %s", subpath, gitURL)
+		}
+	}
+	if err := copyDirContents(srcRoot, destDir); err != nil {
+		return "", "", err
+	}
+	return resolvedVer, commitSHA, nil
+}
+
+func copyDirContents(srcDir, dstDir string) error {
+	return filepath.WalkDir(srcDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(srcDir, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		target := filepath.Join(dstDir, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+}
+
+func hashDirSHA256(dir string) (string, error) {
+	var files []string
+	if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if d.Type().IsRegular() {
+			rel, err := filepath.Rel(dir, path)
+			if err != nil {
+				return err
+			}
+			files = append(files, filepath.ToSlash(rel))
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	sort.Strings(files)
+
+	h := sha256.New()
+	for _, rel := range files {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s:%d\n", rel, len(data))
+		h.Write(data)
+	}
+	return "sha256-" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func upsertModAlias(modFilePath, alias, target string) error {
+	raw, err := os.ReadFile(modFilePath)
+	if err != nil {
+		return err
+	}
+	src := string(raw)
+	lines := strings.Split(src, "\n")
+	newEntry := fmt.Sprintf("    %s -> %q", alias, target)
+
+	inMap := false
+	mapEndIdx := -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inMap && (trimmed == "map {" || strings.HasPrefix(trimmed, "map{")) {
+			inMap = true
+			continue
+		}
+		if inMap {
+			if trimmed == "}" {
+				mapEndIdx = i
+				break
+			}
+			if strings.HasPrefix(trimmed, alias+" ") || strings.HasPrefix(trimmed, alias+"->") {
+				lines[i] = newEntry
+				return os.WriteFile(modFilePath, []byte(strings.Join(lines, "\n")), 0o644)
+			}
+		}
+	}
+
+	if mapEndIdx != -1 {
+		updated := make([]string, 0, len(lines)+1)
+		updated = append(updated, lines[:mapEndIdx]...)
+		updated = append(updated, newEntry)
+		updated = append(updated, lines[mapEndIdx:]...)
+		return os.WriteFile(modFilePath, []byte(strings.Join(updated, "\n")), 0o644)
+	}
+
+	// No map block yet: append one cleanly.
+	if !strings.HasSuffix(src, "\n") {
+		src += "\n"
+	}
+	src += fmt.Sprintf("\nmap {\n%s\n}\n", newEntry)
+	return os.WriteFile(modFilePath, []byte(src), 0o644)
+}

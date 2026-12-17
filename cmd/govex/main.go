@@ -85,6 +85,18 @@ func run(args []string) int {
 			return 1
 		}
 
+	case "add":
+		if err := cli.RunAdd(args[1:]); err != nil {
+			cli.PrintBuildError("Add Error", err)
+			return 1
+		}
+
+	case "install":
+		if err := cli.RunInstall(args[1:]); err != nil {
+			cli.PrintBuildError("Install Error", err)
+			return 1
+		}
+
 	case "lsp":
 		if err := lsp.NewServer(os.Stdin, os.Stdout).Serve(); err != nil {
 			fmt.Fprintf(os.Stderr, "govex lsp error: %v\n", err)
@@ -149,6 +161,8 @@ Usage:
   govex doctor [dir]                               Diagnose local environment and project setup
   govex build [dir] [-o <binary>] [--port 3000] [--client-js] Compile .gox files with Vex and build a single native binary
   govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force] Export the app's pages as a static site (GitHub Pages, Netlify, ...)
+  govex add <url[@version]> [--as <alias>] [dir]   Install a GoVex package into .gox/pkg/ and record it in _mod.gox / _mod.lock
+  govex install [dir]                              Restore packages from _mod.lock into .gox/pkg/
   govex lsp                                        Start the GoVex Language Server (LSP over stdio)
   govex parse <file.gox> [--json]                  Parse a .gox file and inspect its AST & resolved imports
   govex compile <file.gox> [--out <dir>] [--stdout] Compile a .gox file to Go using Vex
