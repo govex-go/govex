@@ -33,7 +33,15 @@ type listed struct {
 // TranslateDir translates every component Vex generated below genDir. dir is where the
 // go command runs, and env its environment (nil for the current one).
 func TranslateDir(dir, genDir string, env []string) ([]Package, error) {
-	cmd := exec.Command("go", "list", "-deps", "-json=ImportPath,Dir,Name,GoFiles,ImportMap", "./...")
+	listArgs := []string{"list", "-deps", "-json=ImportPath,Dir,Name,GoFiles,ImportMap"}
+	if filepath.Base(filepath.Clean(dir)) == ".gox" {
+		// Scope to `.` and `./gen/...` so `.gox/pkg/...` (which may contain non-module
+		// scripts or unreferenced Go files) is never walked by `go list ./...`.
+		listArgs = append(listArgs, ".", "./gen/...")
+	} else {
+		listArgs = append(listArgs, "./...")
+	}
+	cmd := exec.Command("go", listArgs...)
 	cmd.Dir, cmd.Env = dir, env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
