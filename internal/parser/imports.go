@@ -2,6 +2,9 @@ package parser
 
 // from "ui" use { Card, Button, Badge }
 // from "ui/forms" use Input as TextInput
+// from "components" export { Toast, ToastGroup }
+// from "components" export *
+// from "styles" export "toast.css"
 func (p *parser) parseGoxImport() (GoxImport, error) {
 	line := p.line
 	p.readIdent() // consume "from"
@@ -13,8 +16,14 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 	}
 
 	p.skipWhitespaceAndComments()
-	if p.readIdent() != "use" {
-		return GoxImport{}, p.errf("expected 'use' in from-import")
+	action := p.readIdent()
+	isExport := false
+	switch action {
+	case "use":
+	case "export":
+		isExport = true
+	default:
+		return GoxImport{}, p.errf("expected 'use' or 'export' in from-import")
 	}
 	p.skipWhitespaceAndComments()
 
@@ -22,7 +31,17 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 	var files []string
 	isNamed := false
 	isCSS := false
-	if p.consume('{') {
+	isWildcard := false
+	if p.consume('*') {
+		if !isExport {
+			return GoxImport{}, p.errf("wildcard '*' is only supported with 'export'")
+		}
+		p.skipHorizontalSpace()
+		if p.peekIdent() == "as" {
+			return GoxImport{}, p.errf("wildcard export '*' cannot have an 'as' alias")
+		}
+		isWildcard = true
+	} else if p.consume('{') {
 		isNamed = true
 		p.skipWhitespaceAndComments()
 		if p.peek() == '"' {
@@ -67,6 +86,9 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 				}
 			}
 		}
+		if isExport && len(items) == 0 && len(files) == 0 {
+			return GoxImport{}, p.errf("expected at least one symbol or CSS file in export list")
+		}
 	} else if p.peek() == '"' {
 		isCSS = true
 		f, err := p.readQuotedString()
@@ -74,6 +96,8 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 			return GoxImport{}, err
 		}
 		files = append(files, f)
+	} else if isExport {
+		return GoxImport{}, p.errf("expected '*', '{', or quoted CSS path after 'export'")
 	} else {
 		item, err := p.parseImportItem()
 		if err != nil {
@@ -83,12 +107,14 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 	}
 
 	return GoxImport{
-		From:    fromPath,
-		IsNamed: isNamed,
-		IsCSS:   isCSS,
-		Items:   items,
-		Files:   files,
-		Line:    line,
+		From:       fromPath,
+		IsExport:   isExport,
+		IsWildcard: isWildcard,
+		IsNamed:    isNamed,
+		IsCSS:      isCSS,
+		Items:      items,
+		Files:      files,
+		Line:       line,
 	}, nil
 }
 

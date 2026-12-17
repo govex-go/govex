@@ -78,20 +78,27 @@ type StyleBlock struct {
 
 // GoxImport represents:
 //
-//	from "ui" use { Card, Button, Badge }  (IsNamed: true)
-//	from "ui" use ui                       (IsNamed: false -> imports `mod ui` namespace)
-//	from "css" use "app.css"               (IsCSS: true, Files: ["app.css"])
-//	from "css" use { "a.css", "b.css" }    (IsNamed: true, IsCSS: true, Files: ["a.css", "b.css"])
+//	from "ui" use { Card, Button, Badge }            (IsNamed: true)
+//	from "ui" use ui                                 (IsNamed: false -> imports `mod ui` namespace)
+//	from "css" use "app.css"                         (IsCSS: true, Files: ["app.css"])
+//	from "css" use { "a.css", "b.css" }              (IsNamed: true, IsCSS: true, Files: ["a.css", "b.css"])
+//	from "components" export { Toast, ToastGroup }   (IsExport: true, IsNamed: true)
+//	from "components" export { Toast as AlertToast } (IsExport: true, IsNamed: true)
+//	from "components" export *                       (IsExport: true, IsWildcard: true)
+//	from "styles" export "toast.css"                 (IsExport: true, IsCSS: true, Files: ["toast.css"])
+//	from "styles" export { "a.css", "b.css" }        (IsExport: true, IsNamed: true, IsCSS: true, Files: ["a.css", "b.css"])
 type GoxImport struct {
-	From    string
-	IsNamed bool
-	IsCSS   bool
-	Items   []ImportItem
-	Files   []string
-	Line    int
+	From       string
+	IsExport   bool
+	IsWildcard bool
+	IsNamed    bool
+	IsCSS      bool
+	Items      []ImportItem
+	Files      []string
+	Line       int
 }
 
-// ImportItem is a single imported symbol with an optional alias.
+// ImportItem is a single imported or re-exported symbol with an optional alias.
 type ImportItem struct {
 	Name  string
 	Alias string

@@ -178,6 +178,13 @@ func (c *compiler) validateAndResolveImports() error {
 			continue
 		}
 
+		if imp.IsExport {
+			// Re-export resolution and package entry encapsulation are handled
+			// separately; do not treat re-exports as local `use` imports or
+			// dispatch wildcard `export *` (empty Items) to namespace resolution.
+			continue
+		}
+
 		if imp.IsCSS {
 			c.resolveCSSImport(imp, targetPath, &errs)
 			continue

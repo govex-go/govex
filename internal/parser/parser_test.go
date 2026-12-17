@@ -441,3 +441,199 @@ export component App() {
 		t.Fatal("expected error for 'server component'")
 	}
 }
+
+func TestParseFromReExports(t *testing.T) {
+	src := `mod vex_toast
+
+from "components" use { InternalWrapper }
+from "components" export { Toast, ToastGroup }
+from "components" export { Toast as AlertToast }
+from "components" export *
+from "styles" export "toast.css"
+from "styles" export { "a.css", "b.css", }
+from "components" /* c1 */ export /* c2 */ { /* c3 */ Badge, }
+
+export component Banner() {
+	return <div />
+}
+
+export routes Main {
+	"/" -> Banner
+}
+`
+	f, err := Parse(src)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+
+	want := []GoxImport{
+		{
+			From:    "components",
+			IsNamed: true,
+			Items:   []ImportItem{{Name: "InternalWrapper"}},
+			Line:    3,
+		},
+		{
+			From:     "components",
+			IsExport: true,
+			IsNamed:  true,
+			Items:    []ImportItem{{Name: "Toast"}, {Name: "ToastGroup"}},
+			Line:     4,
+		},
+		{
+			From:     "components",
+			IsExport: true,
+			IsNamed:  true,
+			Items:    []ImportItem{{Name: "Toast", Alias: "AlertToast"}},
+			Line:     5,
+		},
+		{
+			From:       "components",
+			IsExport:   true,
+			IsWildcard: true,
+			Line:       6,
+		},
+		{
+			From:     "styles",
+			IsExport: true,
+			IsCSS:    true,
+			Files:    []string{"toast.css"},
+			Line:     7,
+		},
+		{
+			From:     "styles",
+			IsExport: true,
+			IsNamed:  true,
+			IsCSS:    true,
+			Files:    []string{"a.css", "b.css"},
+			Line:     8,
+		},
+		{
+			From:     "components",
+			IsExport: true,
+			IsNamed:  true,
+			Items:    []ImportItem{{Name: "Badge"}},
+			Line:     9,
+		},
+	}
+
+	if !reflect.DeepEqual(f.GoxImports, want) {
+		t.Fatalf("GoxImports mismatch:\ngot:  %+v\nwant: %+v", f.GoxImports, want)
+	}
+	if len(f.Components) != 1 || !f.Components[0].Exported || f.Components[0].Name != "Banner" {
+		t.Fatalf("unexpected Components after from-export: %+v", f.Components)
+	}
+	if len(f.Routes) != 1 || !f.Routes[0].Exported || f.Routes[0].Name != "Main" {
+		t.Fatalf("unexpected Routes after from-export: %+v", f.Routes)
+	}
+
+	eofFile, err := Parse("mod vex_toast\nfrom \"components\" export *")
+	if err != nil {
+		t.Fatalf("Parse wildcard at EOF failed: %v", err)
+	}
+	wantEOF := []GoxImport{{
+		From:       "components",
+		IsExport:   true,
+		IsWildcard: true,
+		Line:       2,
+	}}
+	if !reflect.DeepEqual(eofFile.GoxImports, wantEOF) {
+		t.Fatalf("EOF wildcard mismatch:\ngot:  %+v\nwant: %+v", eofFile.GoxImports, wantEOF)
+	}
+}
+
+func TestParseFromReExportsErrors(t *testing.T) {
+	cases := []struct {
+		name    string
+		src     string
+		wantErr string
+	}{
+		{
+			name:    "wildcard_with_use",
+			src:     "mod app\nfrom \"components\" use *\n",
+			wantErr: "wildcard '*' is only supported with 'export'",
+		},
+		{
+			name:    "invalid_keyword",
+			src:     "mod app\nfrom \"components\" share { Toast }\n",
+			wantErr: "expected 'use' or 'export' in from-import",
+		},
+		{
+			name:    "eof_after_path",
+			src:     "mod app\nfrom \"components\"",
+			wantErr: "expected 'use' or 'export' in from-import",
+		},
+		{
+			name:    "star_without_keyword",
+			src:     "mod app\nfrom \"components\" *\n",
+			wantErr: "expected 'use' or 'export' in from-import",
+		},
+		{
+			name:    "wildcard_in_braces",
+			src:     "mod app\nfrom \"components\" export { * }\n",
+			wantErr: "expected imported symbol name",
+		},
+		{
+			name:    "wildcard_with_alias",
+			src:     "mod app\nfrom \"components\" export * as All\n",
+			wantErr: "wildcard export '*' cannot have an 'as' alias",
+		},
+		{
+			name:    "bare_ident_with_export",
+			src:     "mod app\nfrom \"components\" export Toast\n",
+			wantErr: "expected '*', '{', or quoted CSS path after 'export'",
+		},
+		{
+			name:    "missing_target_before_export_component",
+			src:     "mod app\nfrom \"components\" export\nexport component App() { return <div /> }\n",
+			wantErr: "expected '*', '{', or quoted CSS path after 'export'",
+		},
+		{
+			name:    "eof_after_export",
+			src:     "mod app\nfrom \"components\" export",
+			wantErr: "expected '*', '{', or quoted CSS path after 'export'",
+		},
+		{
+			name:    "invalid_token_after_export",
+			src:     "mod app\nfrom \"components\" export 123\n",
+			wantErr: "expected '*', '{', or quoted CSS path after 'export'",
+		},
+		{
+			name:    "empty_export_braces",
+			src:     "mod app\nfrom \"components\" export {}\n",
+			wantErr: "expected at least one symbol or CSS file in export list",
+		},
+		{
+			name:    "empty_export_braces_with_comment",
+			src:     "mod app\nfrom \"components\" export { /* empty */ }\n",
+			wantErr: "expected at least one symbol or CSS file in export list",
+		},
+		{
+			name:    "unterminated_export_braces",
+			src:     "mod app\nfrom \"components\" export { Toast\n",
+			wantErr: "expected ',' or '}' in import list",
+		},
+		{
+			name:    "export_after_decl",
+			src:     "mod app\nexport component App() { return <div /> }\nfrom \"components\" export *\n",
+			wantErr: "must appear before top-level",
+		},
+		{
+			name:    "reversed_export_from",
+			src:     "mod app\nexport from \"components\" { Toast }\n",
+			wantErr: "expected 'component' or 'routes' after 'export'",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse(tc.src)
+			if err == nil {
+				t.Fatalf("expected parse error %q for %s, got nil", tc.wantErr, tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("unexpected error for %s: got %q, want substring %q", tc.name, err.Error(), tc.wantErr)
+			}
+		})
+	}
+}

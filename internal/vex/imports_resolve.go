@@ -183,6 +183,9 @@ func (c *compiler) resolveNamespaceGoxImport(
 	modules map[string]*scannedGoxModule,
 	errs *diag.List,
 ) {
+	if len(imp.Items) == 0 {
+		return
+	}
 	item := imp.Items[0]
 	modInfo, ok := modules[item.Name]
 	if !ok {
