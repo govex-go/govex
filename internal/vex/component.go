@@ -124,12 +124,18 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	}
 
 	for _, d := range comp.Derived {
+		names := d.AllNames()
+		lhs := strings.Join(names, ", ")
 		if d.Type != "" {
-			fmt.Fprintf(&c.buf, "\tvar %s %s = %s\n", d.Name, d.Type, d.Expr)
+			fmt.Fprintf(&c.buf, "\tvar %s %s = %s\n", lhs, d.Type, d.Expr)
 		} else {
-			fmt.Fprintf(&c.buf, "\t%s := %s\n", d.Name, d.Expr)
+			fmt.Fprintf(&c.buf, "\t%s := %s\n", lhs, d.Expr)
 		}
-		fmt.Fprintf(&c.buf, "\t_ = %s\n", d.Name)
+		for _, n := range names {
+			if n != "_" {
+				fmt.Fprintf(&c.buf, "\t_ = %s\n", n)
+			}
+		}
 	}
 	if len(comp.Derived) > 0 {
 		c.buf.WriteByte('\n')
@@ -155,7 +161,7 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 		}
 	}
 	for _, d := range comp.Derived {
-		fmt.Fprintf(&c.buf, "\t\t%s = %s\n", d.Name, d.Expr)
+		fmt.Fprintf(&c.buf, "\t\t%s = %s\n", strings.Join(d.AllNames(), ", "), d.Expr)
 	}
 	if c.childCounter > 0 {
 		c.buf.WriteString("\t\t__childSeq := 0\n")
@@ -273,7 +279,11 @@ func splitLogicForStates(goLogic string, states []parser.StateDecl, derived []pa
 		reactiveNames[st.Name] = true
 	}
 	for _, d := range derived {
-		reactiveNames[d.Name] = true
+		for _, n := range d.AllNames() {
+			if n != "_" {
+				reactiveNames[n] = true
+			}
+		}
 	}
 	for _, fl := range flows {
 		reactiveNames[fl.Name] = true
