@@ -1,0 +1,14 @@
+mod __app__
+
+from "pages" use { EchoPage }
+
+app {
+    lang  = "en"
+    title = "Server function example"
+    src   = "./core"
+}
+
+routes {
+    "/" -> EchoPage
+    _   -> EchoPage
+}

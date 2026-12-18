@@ -1,0 +1,21 @@
+mod pages
+
+server func Echo(msg string) (string, error) {
+    return "echo:" + msg, nil
+}
+
+component EchoButton() {
+    state text = "hi"
+    helper := func() {
+        result, err := Echo("hi")
+        if err == nil {
+            text = result
+        }
+    }
+    click := func() { helper() }
+    return (<button type="button" onClick={click}>{text}</button>)
+}
+
+export component EchoPage() {
+    return (<main><EchoButton /></main>)
+}

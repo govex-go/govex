@@ -1,0 +1,4 @@
+map {
+    root  -> "./_app.gox"
+    pages -> "./core/pages/"
+}

@@ -168,6 +168,12 @@ from "css" use { "reset.css", "theme.css" }
 
 ---
 
+## Call a server function from an event handler
+
+Declare a top-level `server func` when browser events need to run Go code on the server. In a client-compiled component, a call from an event handler is asynchronous and uses `/_gox/rpc`. Put the call in the handler, not in the component's render path; a render-time call prevents the component from being client-compiled.
+
+A server function takes JSON-serializable arguments. It cannot have a receiver, type parameters, or variadic parameters. It may return nothing, a single value (including `error`), or `(T, error)`. Check the returned error before updating state. Try `govex build examples/rpc-echo --client-js`. The example uses only a fixed demonstration string and has no external dependencies.
+
 ## The Three `@` Bridges
 
 | Directive | Purpose | Example |
