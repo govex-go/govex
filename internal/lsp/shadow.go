@@ -2,6 +2,8 @@ package lsp
 
 import (
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"regexp"
 	"strings"
 )
@@ -16,8 +18,7 @@ type shadowDoc struct {
 
 var (
 	reModDecl         = regexp.MustCompile(`^(\s*)mod(\s+)([a-zA-Z_][a-zA-Z0-9_]*)`)
-	reExportComp      = regexp.MustCompile(`^(\s*)export\s+component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
-	reLocalComp       = regexp.MustCompile(`^(\s*)component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
+	reComponent       = regexp.MustCompile(`^(\s*)(?:export\s+)?component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
 	reServerFunc      = regexp.MustCompile(`^(\s*)server\s+(func\s.*)$`)
 	reAppBlockStart   = regexp.MustCompile(`^\s*app\s*\{`)
 	reRoutesStart     = regexp.MustCompile(`^\s*(?:export\s+)?routes(?:\s+([a-zA-Z_][a-zA-Z0-9_]*))?\s*\{`)
@@ -52,6 +53,7 @@ func buildShadowGo(goxText string) shadowDoc {
 	htmlParenDepth := 0
 	inGoBlock := false
 	goBlockParenDepth := 0
+	importDepth := 0
 	inComponent := false
 	compBraceDepth := 0
 	inAppBlock := false
@@ -59,8 +61,13 @@ func buildShadowGo(goxText string) shadowDoc {
 	inRoutesBlock := false
 	routesBraceDepth := 0
 
-	for i, raw := range lines {
-		line := raw
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if importDepth > 0 {
+			importDepth += countBraceDelta(line)
+			out[i] = "// " + line
+			continue
+		}
 
 		// 0a. Inside `app { ... }` manifest block -> keep line count identical as comments
 		if inAppBlock {
@@ -201,8 +208,9 @@ func buildShadowGo(goxText string) shadowDoc {
 			continue
 		}
 
-		// 4. `from "..." use ...` -> comment (resolved by Vex)
+		// 4. Vex resolves from-imports, including grouped use and export lists.
 		if reFromImport.MatchString(line) {
+			importDepth = countBraceDelta(line)
 			out[i] = "// " + line
 			continue
 		}
@@ -229,20 +237,19 @@ func buildShadowGo(goxText string) shadowDoc {
 		}
 
 		// 7. Track component scope (`export component Name(...) {` / `component Name(...) {`) -> `func Name(...) {`
-		if m := reExportComp.FindStringSubmatch(line); m != nil {
-			inComponent = true
-			compBraceDepth = countBraceDelta(line)
-			newLine := m[1] + "func" + m[2] + m[3] + "(" + m[4]
-			deltas[i] = len(newLine) - len(line)
-			out[i] = newLine
-			continue
-		}
-		if m := reLocalComp.FindStringSubmatch(line); m != nil {
-			inComponent = true
-			compBraceDepth = countBraceDelta(line)
-			newLine := m[1] + "func" + m[2] + m[3] + "(" + m[4]
-			deltas[i] = len(newLine) - len(line)
-			out[i] = newLine
+		if m := reComponent.FindStringSubmatch(line); m != nil {
+			start := i
+			prefix := m[1] + "func" + m[2] + m[3] + "("
+			deltas[i] = len(prefix) - (len(line) - len(m[4]))
+			for depth := countParenDelta(line); depth > 0 && i+1 < len(lines); {
+				i++
+				depth += countParenDelta(lines[i])
+			}
+			sig := strings.Join(lines[start:i+1], "\n")
+			params := sig[len(line)-len(m[4]):]
+			copy(out[start:i+1], strings.Split(prefix+shadowParams(params), "\n"))
+			compBraceDepth = countBraceDelta(out[i])
+			inComponent = compBraceDepth > 0
 			continue
 		}
 
@@ -329,6 +336,61 @@ func buildShadowGo(goxText string) shadowDoc {
 		Module:    modName,
 		Code:      strings.Join(out, "\n"),
 		ColDeltas: deltas,
+	}
+}
+
+// shadowParams receives the text after the opening parenthesis. Blank default
+// expressions in place so a later parameter still maps to its original LSP column.
+func shadowParams(src string) string {
+	if !strings.Contains(src, "=") {
+		return src
+	}
+	var scan scanner.Scanner
+	file := token.NewFileSet().AddFile("", -1, len(src))
+	scan.Init(file, []byte(src), func(token.Position, string) {}, 0)
+	var out strings.Builder
+	depth, start, last := 0, -1, 0
+	for {
+		pos, tok, _ := scan.Scan()
+		if depth == 0 && start >= 0 && (tok == token.COMMA || tok == token.RPAREN || tok == token.EOF) {
+			end := file.Offset(pos)
+			out.WriteString(src[last:start])
+			// A multiline default needs a comma before the first newline
+			// to prevent Go from inserting a semicolon after the type.
+			if strings.Contains(src[start:end], "\n") {
+				out.WriteByte(',')
+				start++
+				if tok == token.COMMA {
+					end++
+				}
+			}
+			for _, r := range src[start:end] {
+				switch {
+				case r == '\n':
+					out.WriteByte('\n')
+				case r > 0xffff:
+					out.WriteString("  ") // two UTF-16 code units
+				default:
+					out.WriteByte(' ')
+				}
+			}
+			last, start = end, -1
+		}
+		switch tok {
+		case token.EOF:
+			return out.String() + src[last:]
+		case token.ASSIGN:
+			if depth == 0 && start < 0 {
+				start = file.Offset(pos)
+			}
+		case token.LPAREN, token.LBRACE, token.LBRACK:
+			depth++
+		case token.RPAREN, token.RBRACE, token.RBRACK:
+			if depth == 0 {
+				return out.String() + src[last:]
+			}
+			depth--
+		}
 	}
 }
 
