@@ -416,11 +416,20 @@ func (p *parser) parseStateDecl() (StateDecl, error) {
 func (p *parser) parseDerivedDecl() (DerivedDecl, error) {
 	line := p.line
 	p.skipHorizontalSpace()
-	name := p.readIdent()
-	if name == "" {
-		return DerivedDecl{}, p.errf("expected variable name after 'derived'")
+
+	var names []string
+	for {
+		name := p.readIdent()
+		if name == "" {
+			return DerivedDecl{}, p.errf("expected variable name after 'derived'")
+		}
+		names = append(names, name)
+		p.skipHorizontalSpace()
+		if !p.consume(',') {
+			break
+		}
+		p.skipHorizontalSpace()
 	}
-	p.skipHorizontalSpace()
 
 	// Optional type before '='
 	var typ strings.Builder
@@ -428,7 +437,7 @@ func (p *parser) parseDerivedDecl() (DerivedDecl, error) {
 		typ.WriteByte(p.advance())
 	}
 	if !p.consume('=') {
-		return DerivedDecl{}, p.errf("expected '=' in derived declaration %q", name)
+		return DerivedDecl{}, p.errf("expected '=' in derived declaration %q", names[0])
 	}
 	p.skipHorizontalSpace()
 
@@ -438,13 +447,14 @@ func (p *parser) parseDerivedDecl() (DerivedDecl, error) {
 	}
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
-		return DerivedDecl{}, p.errf("expected expression after '=' in derived declaration %q", name)
+		return DerivedDecl{}, p.errf("expected expression after '=' in derived declaration %q", names[0])
 	}
 	return DerivedDecl{
-		Name: name,
-		Type: strings.TrimSpace(typ.String()),
-		Expr: expr,
-		Line: line,
+		Name:  names[0],
+		Names: names,
+		Type:  strings.TrimSpace(typ.String()),
+		Expr:  expr,
+		Line:  line,
 	}, nil
 }
 

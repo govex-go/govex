@@ -668,3 +668,26 @@ export component Bad(size int =) { return <div /> }
 		t.Fatal("expected parse error for missing default expression after '='")
 	}
 }
+
+func TestParseMultiValueDerived(t *testing.T) {
+	src := `mod app
+
+func pair() (string, bool) { return "ok", true }
+
+export component App() {
+	derived val, ok = pair()
+	return <div>{val}</div>
+}
+`
+	f, err := Parse(src)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if len(f.Components) != 1 || len(f.Components[0].Derived) != 1 {
+		t.Fatalf("expected 1 derived decl, got %+v", f.Components)
+	}
+	d := f.Components[0].Derived[0]
+	if d.Name != "val" || !reflect.DeepEqual(d.Names, []string{"val", "ok"}) || d.Expr != "pair()" {
+		t.Fatalf("unexpected DerivedDecl: %+v", d)
+	}
+}

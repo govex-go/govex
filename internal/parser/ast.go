@@ -146,13 +146,25 @@ type StateDecl struct {
 	Line int
 }
 
-// DerivedDecl represents `derived selectedProject = projects[selected]` or `derived label string = ...`.
+// DerivedDecl represents `derived selectedProject = projects[selected]` or `derived a, b = fn()`.
 // Derived values are initialized once at mount and automatically recomputed at the start of every render.
 type DerivedDecl struct {
-	Name string
-	Type string // Optional explicit type
-	Expr string // Go expression recomputed on every render
-	Line int
+	Name  string   // Primary variable name (first in Names)
+	Names []string // All declared variable names for multi-value derived declarations
+	Type  string   // Optional explicit type
+	Expr  string   // Go expression recomputed on every render
+	Line  int
+}
+
+// AllNames returns all variable names declared by d.
+func (d DerivedDecl) AllNames() []string {
+	if len(d.Names) > 0 {
+		return d.Names
+	}
+	if d.Name != "" {
+		return []string{d.Name}
+	}
+	return nil
 }
 
 // FlowDecl represents `flow cart = store.Cart` or `derived flow count = store.CartCount`.

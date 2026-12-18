@@ -3,6 +3,9 @@ package vex
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,6 +27,9 @@ func (c *compiler) emitView(w *bytes.Buffer, node parser.Node) error {
 		fmt.Fprintf(w, "\t\tif err := goxrt.WriteEscaped(w, %s); err != nil { return err }\n", expr)
 		return nil
 	case *parser.GoBlockNode:
+		if err := c.validateGoBlock(n); err != nil {
+			return err
+		}
 		for _, seg := range n.Segments {
 			if seg.Element != nil {
 				if err := c.emitElement(w, seg.Element); err != nil {
@@ -40,6 +46,54 @@ func (c *compiler) emitView(w *bytes.Buffer, node parser.Node) error {
 	default:
 		return fmt.Errorf("vex: unsupported AST node %T", node)
 	}
+}
+
+func (c *compiler) validateGoBlock(gb *parser.GoBlockNode) error {
+	var src strings.Builder
+	src.WriteString("package p\nfunc _() {\n")
+	for _, seg := range gb.Segments {
+		if seg.Element != nil {
+			src.WriteString("_ = 0;\n")
+		} else {
+			src.WriteString(seg.Code)
+			if !strings.HasSuffix(seg.Code, "\n") {
+				src.WriteByte('\n')
+			}
+		}
+	}
+	src.WriteString("}\n")
+
+	fset := token.NewFileSet()
+	f, err := goparser.ParseFile(fset, "", src.String(), 0)
+	if err != nil {
+		return nil // Let Go compiler report syntax errors if malformed
+	}
+	var bad bool
+	ast.Inspect(f, func(n ast.Node) bool {
+		if bad {
+			return false
+		}
+		es, ok := n.(*ast.ExprStmt)
+		if !ok {
+			return true
+		}
+		if _, isCall := ast.Unparen(es.X).(*ast.CallExpr); !isCall {
+			bad = true
+			return false
+		}
+		return true
+	})
+	if bad {
+		return diag.Diagnostic{
+			File:     c.diagFile(),
+			Line:     gb.Line,
+			Code:     "E038",
+			Severity: diag.Error,
+			Message:  "bare text or {expr} inside @go(...) is not rendered",
+			Hints:    []string{"wrap it in an HTML element (e.g. <span>...</span>) or use {expr} outside @go(...)"},
+		}
+	}
+	return nil
 }
 
 func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {

@@ -5,6 +5,34 @@ import (
 	"strings"
 )
 
+// Cx joins non-empty CSS class names with a single space.
+func Cx(classes ...string) string {
+	var out []string
+	for _, c := range classes {
+		c = strings.TrimSpace(c)
+		if c != "" {
+			out = append(out, c)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// If returns cls when cond is true, or "" otherwise (for use with Cx).
+func If(cond bool, cls string) string {
+	if cond {
+		return cls
+	}
+	return ""
+}
+
+// IfElse returns whenTrue when cond is true, or whenFalse otherwise.
+func IfElse(cond bool, whenTrue, whenFalse string) string {
+	if cond {
+		return whenTrue
+	}
+	return whenFalse
+}
+
 // ReducedMotionNone returns a Style override disabling animations and transitions
 // for use in Style.ReducedMotion.
 func ReducedMotionNone() *Style {
