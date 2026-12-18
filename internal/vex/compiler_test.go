@@ -1664,3 +1664,47 @@ export component Home() {
 		t.Fatalf("expected E037 unknown component error for Activity, got: %v", err)
 	}
 }
+
+func TestCompileMultiValueDerived(t *testing.T) {
+	src := `mod app
+
+func pair() (string, bool) { return "ok", true }
+
+export component App() {
+	derived val, ok = pair()
+	return <div>{val}</div>
+}
+`
+	code, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatalf("CompileSource failed: %v", err)
+	}
+	out := string(code)
+	for _, want := range []string{
+		"val, ok := pair()",
+		"val, ok = pair()",
+		"_ = val",
+		"_ = ok",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in compiled code:\n%s", want, out)
+		}
+	}
+}
+
+func TestGoBlockBareExprReportsE038(t *testing.T) {
+	src := `mod app
+
+export component App(cond bool) {
+	return (
+		<div>
+			@go(if cond { "Anonymous" })
+		</div>
+	)
+}
+`
+	_, err := CompileSource(src, DefaultOptions())
+	if err == nil || !strings.Contains(err.Error(), "E038") {
+		t.Fatalf("expected E038 for bare literal in @go(...), got: %v", err)
+	}
+}

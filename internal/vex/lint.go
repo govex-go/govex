@@ -40,7 +40,11 @@ func lintStaleDerived(comp *parser.Component, fileName string) diag.List {
 		reactiveNames[st.Name] = true
 	}
 	for _, d := range comp.Derived {
-		reactiveNames[d.Name] = true
+		for _, n := range d.AllNames() {
+			if n != "_" {
+				reactiveNames[n] = true
+			}
+		}
 	}
 	for _, fl := range comp.Flows {
 		reactiveNames[fl.Name] = true
