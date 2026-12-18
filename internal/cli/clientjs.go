@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,11 @@ import (
 // translateClientJS translates the components to JavaScript and adds a file for each
 // one that the browser can run, so the binary serves it.
 func (b *Builder) translateClientJS() ([]clientjs.Package, error) {
+	// Remove any zz_client_*_gox.go from previous builds before `go list` runs,
+	// so stale or partially-pruned client wrappers never break incremental reloads.
+	if err := removeStaleClientJSFiles(b.GenDir); err != nil {
+		return nil, err
+	}
 	dir, env := b.ProjectDir, []string(nil)
 	if !b.HasCustomMain {
 		dir, env = b.WorkDir, append(os.Environ(), "GOWORK=off")
@@ -69,6 +75,27 @@ func (b *Builder) translateClientJS() ([]clientjs.Package, error) {
 		}
 	}
 	return pkgs, nil
+}
+
+func removeStaleClientJSFiles(genDir string) error {
+	return filepath.WalkDir(genDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, "zz_client_") && strings.HasSuffix(name, "_gox.go") {
+			if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+				return rmErr
+			}
+		}
+		return nil
+	})
 }
 
 // PrintClientJS lists which components run in the browser and why the others cannot.
