@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -410,7 +411,7 @@ func TestEnsureGoModPreservesMainModuleWithPlus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"require " + module + " ", "replace " + module + " => " + dir + "\n"} {
+	for _, want := range []string{"require " + module + " ", "replace " + module + " => " + strconv.Quote(filepath.ToSlash(dir)) + "\n"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("generated go.mod missing %q", want)
 		}
@@ -462,6 +463,61 @@ func TestEnsureGoModResolvesLocalModules(t *testing.T) {
 				cmd := exec.Command("go", "list", "-mod=mod", tc.imports)
 				cmd.Dir = cwd
 				if got, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(got)) != tc.imports {
+					t.Errorf("go list in %s: %v\n%s", cwd, err, got)
+				}
+			}
+		})
+	}
+}
+
+func TestEnsureGoModBridgesModulePathsWithSpaces(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	for _, tc := range []struct {
+		name, project, extension string
+	}{
+		{name: "root", project: "project with space"},
+		{name: "extension", project: "project", extension: "extension with space"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := filepath.Join(t.TempDir(), tc.project)
+			moduleDir := project
+			if tc.extension != "" {
+				moduleDir = filepath.Join(project, ".gox", "pkg", tc.extension)
+			}
+			if err := os.MkdirAll(moduleDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if tc.extension != "" {
+				manifest := "map {\n    ext -> \"./.gox/pkg/" + tc.extension + "/\"\n}\n"
+				if err := os.WriteFile(filepath.Join(project, "_mod.gox"), []byte(manifest), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(moduleDir, "_mod.gox"), []byte("pkg {\n    name -> \"ext\"\n    entry -> \"./index.gox\"\n}\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(moduleDir, "index.gox"), []byte("mod ext\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const module = "example.com/local"
+			if err := os.WriteFile(filepath.Join(moduleDir, "go.mod"), []byte("module "+module+"\n\ngo 1.22\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(moduleDir, "local.go"), []byte("package local\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			b, err := NewBuilder(project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.ForceEmbeddedSDK = true
+			if err := b.EnsureGoMod(); err != nil {
+				t.Fatal(err)
+			}
+			for _, cwd := range []string{moduleDir, b.AutoDir} {
+				cmd := exec.Command("go", "list", "-mod=mod", module)
+				cmd.Dir = cwd
+				if got, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(got)) != module {
 					t.Errorf("go list in %s: %v\n%s", cwd, err, got)
 				}
 			}
@@ -679,7 +735,7 @@ replace example.com/leaked2 => ./nope
 		if count := strings.Count(got, "/acme/ext-dup "); count != 2 {
 			t.Errorf("expected one local require and replace for github.com/acme/ext-dup, got:\n%s", got)
 		}
-		if want := "replace github.com/acme/ext-dup => " + extADir + "\n"; !strings.Contains(got, want) {
+		if want := "replace github.com/acme/ext-dup => " + strconv.Quote(filepath.ToSlash(extADir)) + "\n"; !strings.Contains(got, want) {
 			t.Errorf("expected the first extension to supply the canonical module path, got:\n%s", got)
 		}
 	})

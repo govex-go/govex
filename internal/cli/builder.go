@@ -963,7 +963,7 @@ func (b *Builder) EnsureGoMod() error {
 	fmt.Fprintf(&goModBuf, "require github.com/newoxanamerym/GoVex v0.0.0-00010101000000-000000000000\n")
 	sdkTargetForGovex := "../_sdk"
 	if !b.ForceEmbeddedSDK && localGoXRepoExists(goxRepoRoot) {
-		fmt.Fprintf(&goModBuf, "replace github.com/newoxanamerym/GoVex => %s\n", goxRepoRoot)
+		fmt.Fprintf(&goModBuf, "replace github.com/newoxanamerym/GoVex => %q\n", filepath.ToSlash(goxRepoRoot))
 		sdkTargetForGovex = goxRepoRoot
 	} else {
 		if err := b.extractEmbeddedSDK(); err != nil {
@@ -988,7 +988,7 @@ func (b *Builder) EnsureGoMod() error {
 	if userModErr == nil && userModName != "" && !localMods[userModName] {
 		localMods[userModName] = true
 		fmt.Fprintf(&goModBuf, "\nrequire %s %s\n", userModName, localGoModVersion(userModName))
-		fmt.Fprintf(&goModBuf, "replace %s => %s\n", userModName, b.ProjectDir)
+		fmt.Fprintf(&goModBuf, "replace %s => %q\n", userModName, filepath.ToSlash(b.ProjectDir))
 	}
 
 	// Bridge any external GoVex packages that bring their own `go.mod`, deduplicating module paths.
@@ -1000,7 +1000,7 @@ func (b *Builder) EnsureGoMod() error {
 		if pkgModName != "" && !localMods[pkgModName] {
 			localMods[pkgModName] = true
 			fmt.Fprintf(&goModBuf, "\nrequire %s %s\n", pkgModName, localGoModVersion(pkgModName))
-			fmt.Fprintf(&goModBuf, "replace %s => %s\n", pkgModName, ext.rootDir)
+			fmt.Fprintf(&goModBuf, "replace %s => %q\n", pkgModName, filepath.ToSlash(ext.rootDir))
 		}
 	}
 
@@ -1207,7 +1207,7 @@ func (b *Builder) extractGovexModule(sdkTarget, goVer string) error {
 	if err := os.MkdirAll(stylesDir, 0o755); err != nil {
 		return err
 	}
-	goMod := fmt.Sprintf("module govex\n\ngo %s\n\nrequire github.com/newoxanamerym/GoVex v0.0.0-00010101000000-000000000000\nreplace github.com/newoxanamerym/GoVex => %s\n", goVer, sdkTarget)
+	goMod := fmt.Sprintf("module govex\n\ngo %s\n\nrequire github.com/newoxanamerym/GoVex v0.0.0-00010101000000-000000000000\nreplace github.com/newoxanamerym/GoVex => %q\n", goVer, filepath.ToSlash(sdkTarget))
 	if err := writeIfChanged(filepath.Join(govexRoot, "go.mod"), []byte(goMod)); err != nil {
 		return err
 	}
