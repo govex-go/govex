@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -902,14 +904,48 @@ func (b *Builder) EnsureGoMod() error {
 
 	goxRepoRoot := detectGoXRepoRoot()
 	goVer := sdkMinGoVersion
-	var userModName, extraDirectives string
-	userModBytes, userModErr := os.ReadFile(filepath.Join(b.ProjectDir, "go.mod"))
+	var rootParsed parsedGoMod
+	var extraDirectives string
+	userModPath := filepath.Join(b.ProjectDir, "go.mod")
+	userModBytes, userModErr := os.ReadFile(userModPath)
 	if userModErr == nil {
-		var userGoVersion string
-		userModName, extraDirectives, userGoVersion = parseUserGoMod(string(userModBytes))
+		rootParsed = parseGoMod(string(userModBytes))
+		if err := rootParsed.validateTokens(); err != nil {
+			return fmt.Errorf("%s: %w", userModPath, err)
+		}
+		_, extraDirectives, _ = parseUserGoMod(string(userModBytes))
 		// The generated module cannot require less than its SDK dependency.
-		if version.Compare("go"+userGoVersion, "go"+sdkMinGoVersion) > 0 {
-			goVer = userGoVersion
+		if rootParsed.goVersion != "" && version.Compare("go"+rootParsed.goVersion, "go"+sdkMinGoVersion) > 0 {
+			goVer = rootParsed.goVersion
+		}
+	}
+	userModName := rootParsed.modName
+
+	// Collect external GoVex packages up front so their minimum Go version is
+	// reflected in the generated go.mod, _govex/go.mod, and go.work headers.
+	type extPkgGoMod struct {
+		rootDir string
+		parsed  parsedGoMod
+		hasMod  bool
+	}
+	var extPkgs []extPkgGoMod
+	if hasModFile(b.ProjectDir) {
+		if mf, mfErr := modfile.Load(b.ProjectDir); mfErr == nil {
+			for _, pkgMF := range collectExternalPackages(mf) {
+				entry := extPkgGoMod{rootDir: pkgMF.RootDir}
+				pkgModPath := filepath.Join(pkgMF.RootDir, "go.mod")
+				if pkgModBytes, err := os.ReadFile(pkgModPath); err == nil {
+					entry.parsed = parseGoMod(string(pkgModBytes))
+					if err := entry.parsed.validateTokens(); err != nil {
+						return fmt.Errorf("%s: %w", pkgModPath, err)
+					}
+					entry.hasMod = true
+					if entry.parsed.goVersion != "" && version.Compare("go"+entry.parsed.goVersion, "go"+goVer) > 0 {
+						goVer = entry.parsed.goVersion
+					}
+				}
+				extPkgs = append(extPkgs, entry)
+			}
 		}
 	}
 
@@ -940,46 +976,92 @@ func (b *Builder) EnsureGoMod() error {
 	fmt.Fprintf(&goModBuf, "require govex v0.0.0-00010101000000-000000000000\n")
 	fmt.Fprintf(&goModBuf, "replace govex => ../_govex\n")
 
+	localMods := map[string]bool{
+		"github.com/newoxanamerym/GoVex": true,
+		"govex":                          true,
+		"__gox_internal__":               true,
+	}
+
 	// If the user has an optional root `go.mod` (for local Go packages or third-party deps),
 	// inherit its module path, requires, replaces, and go.sum automatically.
-	if userModErr == nil {
-		if userModName != "" && userModName != "github.com/newoxanamerym/GoVex" && userModName != "__gox_internal__" {
-			fmt.Fprintf(&goModBuf, "\nrequire %s v0.0.0-00010101000000-000000000000\n", userModName)
-			fmt.Fprintf(&goModBuf, "replace %s => %s\n", userModName, b.ProjectDir)
+	if userModErr == nil && userModName != "" && !localMods[userModName] {
+		localMods[userModName] = true
+		fmt.Fprintf(&goModBuf, "\nrequire %s v0.0.0-00010101000000-000000000000\n", userModName)
+		fmt.Fprintf(&goModBuf, "replace %s => %s\n", userModName, b.ProjectDir)
+	}
+
+	// Bridge any external GoVex packages that bring their own `go.mod`, deduplicating module paths.
+	for _, ext := range extPkgs {
+		if !ext.hasMod {
+			continue
 		}
-		if extraDirectives != "" {
-			goModBuf.WriteString("\n")
-			goModBuf.WriteString(extraDirectives)
-			goModBuf.WriteString("\n")
-		}
-		if sumBytes, err := os.ReadFile(filepath.Join(b.ProjectDir, "go.sum")); err == nil {
-			_ = writeIfChanged(filepath.Join(b.AutoDir, "go.sum"), sumBytes)
+		pkgModName := ext.parsed.modName
+		if pkgModName != "" && !localMods[pkgModName] {
+			localMods[pkgModName] = true
+			fmt.Fprintf(&goModBuf, "\nrequire %s v0.0.0-00010101000000-000000000000\n", pkgModName)
+			fmt.Fprintf(&goModBuf, "replace %s => %s\n", pkgModName, ext.rootDir)
 		}
 	}
 
-	// Bridge any external GoVex packages that bring their own `go.mod`.
-	if hasModFile(b.ProjectDir) {
-		if mf, mfErr := modfile.Load(b.ProjectDir); mfErr == nil {
-			for _, pkgMF := range collectExternalPackages(mf) {
-				pkgModBytes, err := os.ReadFile(filepath.Join(pkgMF.RootDir, "go.mod"))
-				if err != nil {
-					continue
+	// Merge and deduplicate third-party require directives across root and extensions using MVS.
+	mergedReqs := make(map[string]goModRequire)
+	addRequires := func(reqs []goModRequire) {
+		for _, r := range reqs {
+			if r.path == "" || localMods[r.path] {
+				continue
+			}
+			if cur, exists := mergedReqs[r.path]; exists {
+				if compareGoModVersion(r.version, cur.version) > 0 {
+					cur.version = r.version
 				}
-				pkgModName, pkgDirectives, pkgGoVer := parseUserGoMod(string(pkgModBytes))
-				if pkgGoVer != "" && version.Compare("go"+pkgGoVer, "go"+goVer) > 0 {
-					goVer = pkgGoVer
-				}
-				if pkgModName != "" && pkgModName != userModName && pkgModName != "github.com/newoxanamerym/GoVex" && pkgModName != "__gox_internal__" {
-					fmt.Fprintf(&goModBuf, "\nrequire %s v0.0.0-00010101000000-000000000000\n", pkgModName)
-					fmt.Fprintf(&goModBuf, "replace %s => %s\n", pkgModName, pkgMF.RootDir)
-				}
-				if pkgDirectives != "" {
-					goModBuf.WriteString("\n")
-					goModBuf.WriteString(pkgDirectives)
-					goModBuf.WriteString("\n")
-				}
+				cur.indirect = cur.indirect && r.indirect
+				mergedReqs[r.path] = cur
+			} else {
+				mergedReqs[r.path] = r
 			}
 		}
+	}
+	if userModErr == nil {
+		addRequires(rootParsed.requires)
+	}
+	for _, ext := range extPkgs {
+		if ext.hasMod {
+			addRequires(ext.parsed.requires)
+		}
+	}
+	if len(mergedReqs) > 0 {
+		paths := make([]string, 0, len(mergedReqs))
+		for p := range mergedReqs {
+			paths = append(paths, p)
+		}
+		sort.Strings(paths)
+		goModBuf.WriteString("\nrequire (\n")
+		for _, p := range paths {
+			r := mergedReqs[p]
+			if r.indirect {
+				fmt.Fprintf(&goModBuf, "\t%s %s // indirect\n", r.path, r.version)
+			} else {
+				fmt.Fprintf(&goModBuf, "\t%s %s\n", r.path, r.version)
+			}
+		}
+		goModBuf.WriteString(")\n")
+	}
+
+	// Keep root `replace` directives, but never leak `replace` directives from extensions.
+	if userModErr == nil && len(rootParsed.replaces) > 0 {
+		goModBuf.WriteString("\n")
+		goModBuf.WriteString(strings.Join(rootParsed.replaces, "\n"))
+		goModBuf.WriteString("\n")
+	}
+
+	// Merge root and extension go.sum files beside the generated go.mod.
+	sumPaths := make([]string, 0, 1+len(extPkgs))
+	sumPaths = append(sumPaths, filepath.Join(b.ProjectDir, "go.sum"))
+	for _, ext := range extPkgs {
+		sumPaths = append(sumPaths, filepath.Join(ext.rootDir, "go.sum"))
+	}
+	if mergedSum := mergeGoSum(sumPaths...); mergedSum != "" {
+		_ = writeIfChanged(filepath.Join(b.AutoDir, "go.sum"), []byte(mergedSum))
 	}
 
 	goModPath := filepath.Join(b.AutoDir, "go.mod")
@@ -1532,4 +1614,263 @@ func parseUserGoMod(src string) (modName, directives, goVersion string) {
 		}
 	}
 	return modName, strings.Join(extra, "\n"), goVersion
+}
+
+type goModRequire struct {
+	path     string
+	version  string
+	indirect bool
+}
+
+type parsedGoMod struct {
+	modName   string
+	goVersion string
+	requires  []goModRequire
+	replaces  []string
+}
+
+func (mod parsedGoMod) validateTokens() error {
+	// Main modules may use the broader Go import-path character set.
+	const pathPunctuation = "/-._~+"
+	if mod.modName != "" && !isGoModToken(mod.modName, pathPunctuation) {
+		return fmt.Errorf("invalid module path %q", mod.modName)
+	}
+	for _, req := range mod.requires {
+		if !isGoModToken(req.path, pathPunctuation) {
+			return fmt.Errorf("invalid require path %q", req.path)
+		}
+		if !isGoModToken(req.version, ".-+") {
+			return fmt.Errorf("invalid require version %q for %q", req.version, req.path)
+		}
+	}
+	return nil
+}
+
+// Decoded values must remain single, unquoted tokens in the generated go.mod.
+func isGoModToken(value, punctuation string) bool {
+	if value == "" || strings.Contains(value, "//") {
+		return false
+	}
+	for _, r := range value {
+		if !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune(punctuation, r)) {
+			return false
+		}
+	}
+	return true
+}
+
+func parseGoMod(src string) parsedGoMod {
+	var out parsedGoMod
+	blockKind := "" // "", "require", "replace", or "other"
+	for _, rawLine := range strings.Split(src, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "//") {
+			continue
+		}
+		if blockKind != "" {
+			beforeComment, _, _ := strings.Cut(line, "//")
+			if strings.TrimSpace(beforeComment) == ")" {
+				if blockKind == "replace" {
+					out.replaces = append(out.replaces, rawLine)
+				}
+				blockKind = ""
+				continue
+			}
+			switch blockKind {
+			case "require":
+				if req, ok := parseGoModRequireSpec(line); ok {
+					out.requires = append(out.requires, req)
+				}
+			case "replace":
+				out.replaces = append(out.replaces, rawLine)
+			}
+			continue
+		}
+
+		if strings.HasPrefix(line, "module ") || strings.HasPrefix(line, "module\t") {
+			body, _, _ := strings.Cut(line, "//")
+			if fields := strings.Fields(body); len(fields) >= 2 {
+				out.modName = unquoteGoModToken(fields[1])
+			}
+			continue
+		}
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "go" {
+			ver, _, _ := strings.Cut(fields[1], "//")
+			out.goVersion = strings.TrimSpace(ver)
+			continue
+		}
+		if strings.HasPrefix(line, "toolchain ") || strings.HasPrefix(line, "toolchain\t") {
+			continue
+		}
+		if strings.HasPrefix(line, "require") && (len(line) == len("require") || line[len("require")] == ' ' || line[len("require")] == '\t' || line[len("require")] == '(') {
+			rest := strings.TrimSpace(strings.TrimPrefix(line, "require"))
+			body, _, _ := strings.Cut(rest, "//")
+			body = strings.TrimSpace(body)
+			if body == "(" {
+				blockKind = "require"
+				continue
+			}
+			if strings.HasPrefix(body, "(") && strings.HasSuffix(body, ")") {
+				inner := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(body, "("), ")"))
+				if idx := strings.Index(rest, "//"); idx >= 0 {
+					inner = inner + " " + rest[idx:]
+				}
+				if req, ok := parseGoModRequireSpec(inner); ok {
+					out.requires = append(out.requires, req)
+				}
+				continue
+			}
+			if req, ok := parseGoModRequireSpec(rest); ok {
+				out.requires = append(out.requires, req)
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "replace") && (len(line) == len("replace") || line[len("replace")] == ' ' || line[len("replace")] == '\t' || line[len("replace")] == '(') {
+			out.replaces = append(out.replaces, rawLine)
+			body, _, _ := strings.Cut(line, "//")
+			if strings.HasSuffix(strings.TrimSpace(body), "(") {
+				blockKind = "replace"
+			}
+			continue
+		}
+		body, _, _ := strings.Cut(line, "//")
+		if strings.HasSuffix(strings.TrimSpace(body), "(") {
+			blockKind = "other"
+		}
+	}
+	return out
+}
+
+func parseGoModRequireSpec(line string) (goModRequire, bool) {
+	body, comment, _ := strings.Cut(line, "//")
+	fields := strings.Fields(body)
+	if len(fields) < 2 {
+		return goModRequire{}, false
+	}
+	version := unquoteGoModToken(fields[1])
+	if strings.Count(version, ".") < 2 {
+		if numbers, _, ok := parseGoModVersion(version); ok {
+			version = "v" + strings.Join(numbers[:], ".")
+		}
+	}
+	// Match Go's indirect marker, including its optional explanation.
+	words := strings.Fields(comment)
+	indirect := (len(words) == 1 && words[0] == "indirect") ||
+		(len(words) > 1 && words[0] == "indirect;")
+	return goModRequire{
+		path:     unquoteGoModToken(fields[0]),
+		version:  version,
+		indirect: indirect,
+	}, true
+}
+
+func unquoteGoModToken(token string) string {
+	if strings.HasPrefix(token, `"`) {
+		if unquoted, err := strconv.Unquote(token); err == nil {
+			return unquoted
+		}
+	}
+	return token
+}
+
+func compareGoModVersion(a, b string) int {
+	if a == b {
+		return 0
+	}
+	numbersA, preA, okA := parseGoModVersion(a)
+	numbersB, preB, okB := parseGoModVersion(b)
+	if !okA || !okB {
+		return strings.Compare(a, b)
+	}
+	if order := slices.CompareFunc(numbersA[:], numbersB[:], compareVersionNumbers); order != 0 {
+		return order
+	}
+	if preA == preB {
+		return 0
+	}
+	if preA == "" {
+		return 1
+	}
+	if preB == "" {
+		return -1
+	}
+	return slices.CompareFunc(strings.Split(preA, "."), strings.Split(preB, "."), comparePrereleaseIdentifiers)
+}
+
+func parseGoModVersion(v string) ([3]string, string, bool) {
+	numbers := [3]string{"0", "0", "0"}
+	v, ok := strings.CutPrefix(v, "v")
+	if !ok {
+		return numbers, "", false
+	}
+	v, _, hasBuild := strings.Cut(v, "+")
+	core, prerelease, hasPrerelease := strings.Cut(v, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) > len(numbers) || (len(parts) < len(numbers) && (hasPrerelease || hasBuild)) {
+		return numbers, "", false
+	}
+	for i, part := range parts {
+		if !isVersionNumber(part) || (len(part) > 1 && part[0] == '0') {
+			return numbers, "", false
+		}
+		numbers[i] = part
+	}
+	return numbers, prerelease, true
+}
+
+func comparePrereleaseIdentifiers(a, b string) int {
+	numericA, numericB := isVersionNumber(a), isVersionNumber(b)
+	switch {
+	case numericA && numericB:
+		return compareVersionNumbers(a, b)
+	case numericA:
+		return -1
+	case numericB:
+		return 1
+	default:
+		return strings.Compare(a, b)
+	}
+}
+
+func isVersionNumber(part string) bool {
+	for _, r := range part {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return part != ""
+}
+
+func compareVersionNumbers(a, b string) int {
+	// SemVer places no size limit on numbers, which have no leading zeros.
+	if order := cmp.Compare(len(a), len(b)); order != 0 {
+		return order
+	}
+	return strings.Compare(a, b)
+}
+
+func mergeGoSum(paths ...string) string {
+	seen := make(map[string]struct{})
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		for _, rawLine := range strings.Split(string(data), "\n") {
+			line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
+			if line == "" {
+				continue
+			}
+			seen[line] = struct{}{}
+		}
+	}
+	if len(seen) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(seen))
+	for line := range seen {
+		lines = append(lines, line)
+	}
+	sort.Strings(lines)
+	return strings.Join(lines, "\n") + "\n"
 }

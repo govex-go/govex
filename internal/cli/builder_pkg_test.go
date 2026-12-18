@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -95,11 +97,11 @@ export component Toast(title string) {
 	}
 	goModBytes, err := os.ReadFile(filepath.Join(b.AutoDir, "go.mod"))
 	if err != nil {
-		t.Fatalf("read .gox/go.mod failed: %v", err)
+		t.Fatalf("read .gox/_auto/go.mod failed: %v", err)
 	}
 	goModStr := string(goModBytes)
 	if !strings.Contains(goModStr, "require github.com/acme/vex-toast") || !strings.Contains(goModStr, "replace github.com/acme/vex-toast =>") {
-		t.Fatalf("expected .gox/go.mod to bridge extension go.mod, got:\n%s", goModStr)
+		t.Fatalf("expected .gox/_auto/go.mod to bridge extension go.mod, got:\n%s", goModStr)
 	}
 	if _, err := b.Build(filepath.Join(dir, "app-bin"), false); err != nil {
 		t.Fatalf("Build failed: %v", err)
@@ -264,5 +266,419 @@ map {
 	}
 	if stats.GoxCompiled != 3 {
 		t.Fatalf("expected 3 compiled .gox files (file-level tree-shaken), got %d", stats.GoxCompiled)
+	}
+}
+
+func TestEnsureGoModBlockClosingComment(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	for _, tc := range []struct {
+		name  string
+		block string
+	}{
+		{"require", "require (\n\texample.com/one v1.0.0\n) // first block\n"},
+		{"replace", "replace (\n\texample.com/one => ../one\n) // first block\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			rootMod := filepath.Join(dir, "go.mod")
+			src := "module example.com/app\n\ngo 1.22\n\n" + tc.block +
+				"require example.com/two v1.0.0\nreplace example.com/two => ../example-dep\n" +
+				"exclude example.com/unused v1.0.0\n"
+			if err := os.WriteFile(rootMod, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command("go", "mod", "edit", "-json", rootMod).CombinedOutput(); err != nil {
+				t.Fatalf("Go cannot parse the fixture: %v\n%s", err, out)
+			}
+			b, err := NewBuilder(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.ForceEmbeddedSDK = true
+			if err := b.EnsureGoMod(); err != nil {
+				t.Fatal(err)
+			}
+			generatedMod := filepath.Join(b.AutoDir, "go.mod")
+			if out, err := exec.Command("go", "mod", "edit", "-json", generatedMod).CombinedOutput(); err != nil {
+				t.Fatalf("Go cannot parse the generated go.mod: %v\n%s", err, out)
+			}
+			got, err := os.ReadFile(generatedMod)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"example.com/two v1.0.0\n", "replace example.com/two => ../example-dep\n"} {
+				if !strings.Contains(string(got), want) {
+					t.Errorf("expected generated go.mod to contain %q, got:\n%s", want, got)
+				}
+			}
+			if strings.Contains(string(got), "exclude example.com/unused") {
+				t.Errorf("copied an unrelated exclude directive into generated go.mod:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestEnsureGoModPreservesRequireIndirectness(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	const path = "example.com/shared"
+	readIndirect := func(t *testing.T, modFile string) bool {
+		t.Helper()
+		out, err := exec.Command("go", "mod", "edit", "-json", modFile).Output()
+		if err != nil {
+			t.Fatalf("parse %s: %v", modFile, err)
+		}
+		var mod struct {
+			Require []struct {
+				Path     string
+				Indirect bool
+			}
+		}
+		if err := json.Unmarshal(out, &mod); err != nil {
+			t.Fatal(err)
+		}
+		for _, req := range mod.Require {
+			if req.Path == path {
+				return req.Indirect
+			}
+		}
+		t.Fatalf("%s missing require for %s", modFile, path)
+		return false
+	}
+
+	for _, tc := range []struct {
+		name, comment string
+		indirect      bool
+	}{
+		{"direct_with_comment", " // used directly but was indirect before", false},
+		{"indirect_with_explanation", " // indirect; from the other module", true},
+		{"indirect", " // indirect", true},
+		{"direct", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			rootMod := filepath.Join(dir, "go.mod")
+			src := "module example.com/app\n\ngo 1.22\n\nrequire " + path + " v1.0.0" + tc.comment + "\n"
+			if err := os.WriteFile(rootMod, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := readIndirect(t, rootMod); got != tc.indirect {
+				t.Fatalf("Go read the input as Indirect=%v, want %v", got, tc.indirect)
+			}
+			b, err := NewBuilder(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.ForceEmbeddedSDK = true
+			if err := b.EnsureGoMod(); err != nil {
+				t.Fatal(err)
+			}
+			if got := readIndirect(t, filepath.Join(b.AutoDir, "go.mod")); got != tc.indirect {
+				t.Errorf("generated require has Indirect=%v, want %v", got, tc.indirect)
+			}
+		})
+	}
+}
+
+func TestEnsureGoModPreservesMainModuleWithPlus(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	const module = "example.com/tool++"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+module+"\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tool.go"), []byte("package tool\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "list", ".")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != module {
+		t.Fatalf("Go did not resolve the input module: %v\n%s", err, out)
+	}
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ForceEmbeddedSDK = true
+	if err := b.EnsureGoMod(); err != nil {
+		t.Fatal(err)
+	}
+	modFile := filepath.Join(b.AutoDir, "go.mod")
+	if out, err := exec.Command("go", "mod", "edit", "-json", modFile).CombinedOutput(); err != nil {
+		t.Fatalf("Go cannot parse the generated module: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(modFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"require " + module + " ", "replace " + module + " => " + dir + "\n"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("generated go.mod missing %q", want)
+		}
+	}
+}
+
+func TestEnsureGoModRejectsInvalidModuleTokens(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	for _, tc := range []struct {
+		name, directive, wantError string
+		extension                  bool
+	}{
+		{"root_module", `module "example.com/invalid name"`, "invalid module path", false},
+		{"extension_module", `module "example.com/invalid\u0020name"`, "invalid module path", true},
+		{"require_path", `require "example.com/invalid name" v1.0.0`, "invalid require path", false},
+		{"require_version", `require example.com/dep "invalid version"`, "invalid require version", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write := func(path, content string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			modDir := dir
+			if tc.extension {
+				modDir = filepath.Join(dir, ".gox", "pkg", "ext")
+				if err := os.MkdirAll(modDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				write(filepath.Join(dir, "_mod.gox"), "map {\n    ext -> \"./.gox/pkg/ext/\"\n}\n")
+				write(filepath.Join(modDir, "_mod.gox"), "pkg {\n    name -> \"ext\"\n    entry -> \"./index.gox\"\n}\n")
+				write(filepath.Join(modDir, "index.gox"), "mod ext\n")
+			}
+			modFile := filepath.Join(modDir, "go.mod")
+			src := tc.directive + "\n"
+			if strings.HasPrefix(src, "require ") {
+				src = "module example.com/app\n" + src
+			}
+			write(modFile, src)
+			b, err := NewBuilder(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.ForceEmbeddedSDK = true
+			err = b.EnsureGoMod()
+			if err == nil || !strings.Contains(err.Error(), modFile) || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("EnsureGoMod() = %v, want %q in %s", err, tc.wantError, modFile)
+			}
+			if _, err := os.Stat(filepath.Join(b.AutoDir, "go.mod")); !os.IsNotExist(err) {
+				t.Fatalf("generated go.mod should be absent after validation failure, stat returned %v", err)
+			}
+		})
+	}
+}
+
+func TestCompareGoModVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name, lower, higher string
+	}{
+		{"large_numeric_prerelease", "v1.2.3-rc.9223372036854775808", "v1.2.3-rc.10000000000000000000"},
+		{"hyphenated_prerelease", "v1.2.3-rc.1", "v1.2.3-rc.-1"},
+		{"numeric_before_text", "v1.2.3-rc.10000000000000000000", "v1.2.3-rc.beta"},
+		{"large_numeric_minor", "v1.9223372036854775808.0", "v1.10000000000000000000.0"},
+		{"short_version", "v1.9.1", "v1.10"},
+		{"numeric_prerelease", "v1.2.3-rc.9", "v1.2.3-rc.10"},
+		{"longer_prerelease", "v1.2.3-rc", "v1.2.3-rc.1"},
+		{"release_after_prerelease", "v1.2.3-rc.1", "v1.2.3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := compareGoModVersion(tc.lower, tc.higher); got >= 0 {
+				t.Errorf("compareGoModVersion(%q, %q) = %d, want negative", tc.lower, tc.higher, got)
+			}
+			if got := compareGoModVersion(tc.higher, tc.lower); got <= 0 {
+				t.Errorf("compareGoModVersion(%q, %q) = %d, want positive", tc.higher, tc.lower, got)
+			}
+		})
+	}
+	if got := compareGoModVersion("v2.0.0", "v2.0.0+incompatible"); got != 0 {
+		t.Errorf("build metadata changed precedence: got %d, want 0", got)
+	}
+}
+
+func TestEnsureGoModExtensionDedupeReplaceGoVerAndSum(t *testing.T) {
+	dir := t.TempDir()
+
+	rootGoMod := `module example.com/app
+
+go 1.22
+
+require (
+	github.com/acme/shared v1.2.0
+	github.com/acme/root-high "\x761.10.0"
+	"\x67ithub.com/acme/path-high" v1.10.0
+	github.com/acme/short-high v1.10
+	github.com/acme/only-indirect v0.2.0 // indirect
+)
+
+replace example.com/rootlocal => /tmp/rootlocal
+`
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(rootGoMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rootSum := "github.com/acme/shared v1.1.0 h1:aaa=\ngithub.com/acme/common v1.0.0 h1:ccc=\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.sum"), []byte(rootSum), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "_mod.gox"), []byte("map {\n    root  -> \"./core/App.gox\"\n    ext_a -> \"./.gox/pkg/ext-a@v1.0.0/\"\n    ext_b -> \"./.gox/pkg/ext-b@v1.0.0/\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(dir, "core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "core", "App.gox"), []byte("mod app\n\nexport component App() {\n    return <div />\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	extADir := filepath.Join(dir, ".gox", "pkg", "ext-a@v1.0.0")
+	extBDir := filepath.Join(dir, ".gox", "pkg", "ext-b@v1.0.0")
+	for _, d := range []string{extADir, extBDir} {
+		if err := os.MkdirAll(filepath.Join(d, "src"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "_mod.gox"), []byte("pkg {\n    name  -> \"ext\"\n    entry -> \"./index.gox\"\n}\nmap {\n    src -> \"./src/\"\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "index.gox"), []byte("mod ext\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	extAGoMod := `module "\x67ithub.com/acme/ext-dup"
+
+go 1.24.3
+
+require (
+	github.com/acme/shared "v1.10.0" // indirect
+	github.com/acme/only-indirect v0.3.0 // indirect
+	github.com/newoxanamerym/GoVex v0.2.0
+)
+
+replace example.com/leaked => ../relative-bad
+
+replace (
+	github.com/newoxanamerym/GoVex => ../fake-govex
+)
+`
+	if err := os.WriteFile(filepath.Join(extADir, "go.mod"), []byte(extAGoMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	extASum := "github.com/acme/common v1.0.0 h1:ccc=\ngithub.com/acme/shared v1.10.0 h1:bbb=\n"
+	if err := os.WriteFile(filepath.Join(extADir, "go.sum"), []byte(extASum), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	extBGoMod := `module github.com/acme/ext-dup
+
+go 1.23.1
+
+require github.com/acme/shared v1.9.0
+require github.com/acme/root-high v1.9.0
+require github.com/acme/path-high v1.9.0
+require github.com/acme/short-high v1.9.1
+require github.com/acme/ext-b-only v0.9.0
+replace example.com/leaked2 => ./nope
+`
+	if err := os.WriteFile(filepath.Join(extBDir, "go.mod"), []byte(extBGoMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	extBSum := "github.com/acme/ext-b-only v0.9.0 h1:ddd=\n"
+	if err := os.WriteFile(filepath.Join(extBDir, "go.sum"), []byte(extBSum), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatalf("NewBuilder failed: %v", err)
+	}
+	b.ForceEmbeddedSDK = true
+	if err := b.EnsureGoMod(); err != nil {
+		t.Fatalf("EnsureGoMod failed: %v", err)
+	}
+
+	goModBytes, err := os.ReadFile(filepath.Join(b.AutoDir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(goModBytes)
+
+	// 1. Extension Go version must be applied to .gox/_auto/go.mod and .gox/_govex/go.mod.
+	if !strings.Contains(got, "\ngo 1.24.3\n") {
+		t.Errorf("expected .gox/_auto/go.mod to use extension go 1.24.3, got:\n%s", got)
+	}
+	govexModBytes, err := os.ReadFile(filepath.Join(b.WorkDir, "_govex", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(govexModBytes), "\ngo 1.24.3\n") {
+		t.Errorf("expected .gox/_govex/go.mod to use go 1.24.3, got:\n%s", string(govexModBytes))
+	}
+
+	// 2. Extension replace directives must be stripped; root replace must remain.
+	if strings.Contains(got, "example.com/leaked") || strings.Contains(got, "../fake-govex") {
+		t.Errorf("expected extension replace directives to be stripped, got:\n%s", got)
+	}
+	if !strings.Contains(got, "replace example.com/rootlocal => /tmp/rootlocal") {
+		t.Errorf("expected root replace directive to be preserved, got:\n%s", got)
+	}
+
+	// 3. Duplicate pkgModName, reserved GoVex require, and overlapping requires must be deduplicated (MVS highest version).
+	t.Run("escaped_extension_module_name", func(t *testing.T) {
+		if count := strings.Count(got, "/acme/ext-dup "); count != 2 {
+			t.Errorf("expected one local require and replace for github.com/acme/ext-dup, got:\n%s", got)
+		}
+		if want := "replace github.com/acme/ext-dup => " + extADir + "\n"; !strings.Contains(got, want) {
+			t.Errorf("expected the first extension to supply the canonical module path, got:\n%s", got)
+		}
+	})
+	if count := strings.Count(got, "require github.com/newoxanamerym/GoVex "); count != 1 {
+		t.Errorf("expected GoVex require once, got %d in:\n%s", count, got)
+	}
+	if count := strings.Count(got, "github.com/acme/shared "); count != 1 {
+		t.Errorf("expected github.com/acme/shared once, got %d in:\n%s", count, got)
+	}
+	t.Run("quoted_extension_version", func(t *testing.T) {
+		if !strings.Contains(got, "github.com/acme/shared v1.10.0\n") {
+			t.Errorf("expected highest direct require github.com/acme/shared v1.10.0, got:\n%s", got)
+		}
+	})
+	t.Run("quoted_root_version_with_escape", func(t *testing.T) {
+		if !strings.Contains(got, "github.com/acme/root-high v1.10.0\n") {
+			t.Errorf("expected highest direct require github.com/acme/root-high v1.10.0, got:\n%s", got)
+		}
+	})
+	t.Run("escaped_require_path", func(t *testing.T) {
+		if count := strings.Count(got, "/acme/path-high "); count != 1 ||
+			!strings.Contains(got, "\tgithub.com/acme/path-high v1.10.0\n") {
+			t.Errorf("expected only the canonical github.com/acme/path-high requirement, got:\n%s", got)
+		}
+	})
+	t.Run("canonical_short_version", func(t *testing.T) {
+		if !strings.Contains(got, "\tgithub.com/acme/short-high v1.10.0\n") {
+			t.Errorf("expected canonical v1.10.0 for github.com/acme/short-high, got:\n%s", got)
+		}
+	})
+	if !strings.Contains(got, "github.com/acme/only-indirect v0.3.0 // indirect\n") {
+		t.Errorf("expected highest indirect require github.com/acme/only-indirect v0.3.0 // indirect, got:\n%s", got)
+	}
+	if !strings.Contains(got, "github.com/acme/ext-b-only v0.9.0\n") {
+		t.Errorf("expected github.com/acme/ext-b-only v0.9.0, got:\n%s", got)
+	}
+
+	// 4. Merged go.sum must contain root + all extension entries deduplicated.
+	sumBytes, err := os.ReadFile(filepath.Join(b.AutoDir, "go.sum"))
+	if err != nil {
+		t.Fatalf("read .gox/_auto/go.sum failed: %v", err)
+	}
+	sumStr := string(sumBytes)
+	for _, wantLine := range []string{
+		"github.com/acme/common v1.0.0 h1:ccc=",
+		"github.com/acme/ext-b-only v0.9.0 h1:ddd=",
+		"github.com/acme/shared v1.1.0 h1:aaa=",
+		"github.com/acme/shared v1.10.0 h1:bbb=",
+	} {
+		if count := strings.Count(sumStr, wantLine); count != 1 {
+			t.Errorf("expected go.sum line %q once, got %d in:\n%s", wantLine, count, sumStr)
+		}
 	}
 }
