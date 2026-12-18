@@ -66,6 +66,7 @@ type Context struct {
 	vault       map[any]any
 	scope       string            // Absolute key of the component being constructed or rendered ("" at the root)
 	binderScope map[string]string // Scope that registered each binder, so it can be pruned with its component
+	mounted     map[string]bool   // Scopes whose OnMount callback has already fired
 	batchDepth  int
 	batchDirty  bool
 }
@@ -112,9 +113,32 @@ func (c *Context) EndRender() {
 	for k, entry := range c.children {
 		if !entry.seen {
 			delete(c.children, k)
+			delete(c.mounted, k)
 			c.dropBindersLocked(k)
 		}
 	}
+}
+
+// OnMount runs fn once when the current component scope mounts, and resets if the component unmounts.
+func (c *Context) OnMount(fn func()) {
+	if fn == nil {
+		return
+	}
+	if c == nil {
+		fn()
+		return
+	}
+	c.mu.Lock()
+	if c.mounted == nil {
+		c.mounted = make(map[string]bool)
+	}
+	if c.mounted[c.scope] {
+		c.mu.Unlock()
+		return
+	}
+	c.mounted[c.scope] = true
+	c.mu.Unlock()
+	fn()
 }
 
 // VaultGetOrCreate returns the per-session instance stored at key, initializing it with factory on first access.
