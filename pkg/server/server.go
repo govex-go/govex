@@ -36,7 +36,8 @@ type App struct {
 	MaxMessageBytes         int                        // Max incoming WebSocket message size in bytes (<= 0 uses the 256 KiB default)
 	WSCompression           bool                       // Negotiate RFC 7692 permessage-deflate on /_gox/ws when the browser offers it (off by default)
 	MaxSessions             int                        // Maximum concurrent WebSocket sessions (<= 0 means unlimited)
-	CSP                     string                     // Optional Content-Security-Policy response header
+	CSP                     string                     // Content-Security-Policy response header (New defaults to "frame-ancestors 'self'"; empty disables it)
+	XFrameOptions           string                     // X-Frame-Options response header (New defaults to "SAMEORIGIN"; empty or "-" disables it)
 	ReferrerPolicy          string                     // Referrer-Policy header value (New defaults it to strict-origin-when-cross-origin; empty disables it)
 	PermissionsPolicy       string                     // Permissions-Policy header value (New defaults it to camera=(), microphone=(), geolocation=(), payment=(); empty disables it)
 	CrossOriginOpenerPolicy string                     // Cross-Origin-Opener-Policy header value (New defaults it to same-origin; empty disables it)
@@ -77,6 +78,8 @@ const (
 	defaultEventRate   = 500
 	defaultEventBurst  = 1000
 
+	defaultCSP                     = "frame-ancestors 'self'"
+	defaultXFrameOptions           = "SAMEORIGIN"
 	defaultReferrerPolicy          = "strict-origin-when-cross-origin"
 	defaultPermissionsPolicy       = "camera=(), microphone=(), geolocation=(), payment=()"
 	defaultCrossOriginOpenerPolicy = "same-origin"
@@ -95,6 +98,8 @@ func New(title string, factory ComponentFactory) *App {
 		EventBurst:   defaultEventBurst,
 		MaxSessions:  defaultMaxSessions,
 
+		CSP:                     defaultCSP,
+		XFrameOptions:           defaultXFrameOptions,
 		ReferrerPolicy:          defaultReferrerPolicy,
 		PermissionsPolicy:       defaultPermissionsPolicy,
 		CrossOriginOpenerPolicy: defaultCrossOriginOpenerPolicy,
@@ -118,6 +123,8 @@ func NewWithRouter(title string, tree *goxrouter.Tree) *App {
 		EventBurst:   defaultEventBurst,
 		MaxSessions:  defaultMaxSessions,
 
+		CSP:                     defaultCSP,
+		XFrameOptions:           defaultXFrameOptions,
 		ReferrerPolicy:          defaultReferrerPolicy,
 		PermissionsPolicy:       defaultPermissionsPolicy,
 		CrossOriginOpenerPolicy: defaultCrossOriginOpenerPolicy,
@@ -191,14 +198,24 @@ func (a *App) applySecurityHeaders(w http.ResponseWriter, r *http.Request) {
 			h.Set(name, value)
 		}
 	}
+	setOptOut := func(name, value string) {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" || trimmed == "-" || h.Get(name) != "" {
+			return
+		}
+		h.Set(name, trimmed)
+	}
 	if a == nil {
 		set("X-Content-Type-Options", defaultXContentTypeOptions)
+		set("X-Frame-Options", defaultXFrameOptions)
 		set("Referrer-Policy", defaultReferrerPolicy)
 		set("Permissions-Policy", defaultPermissionsPolicy)
 		set("Cross-Origin-Opener-Policy", defaultCrossOriginOpenerPolicy)
+		set("Content-Security-Policy", defaultCSP)
 		return
 	}
 	set("X-Content-Type-Options", a.XContentTypeOptions)
+	setOptOut("X-Frame-Options", a.XFrameOptions)
 	set("Referrer-Policy", a.ReferrerPolicy)
 	set("Permissions-Policy", a.PermissionsPolicy)
 	set("Cross-Origin-Opener-Policy", a.CrossOriginOpenerPolicy)

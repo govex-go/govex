@@ -1311,10 +1311,11 @@ func TestSecurityHeadersDefaultsAndOverrides(t *testing.T) {
 	rec := serve(newApp(), "http://example.com/")
 	for name, want := range map[string]string{
 		"X-Content-Type-Options":     "nosniff",
+		"X-Frame-Options":            "SAMEORIGIN",
 		"Referrer-Policy":            "strict-origin-when-cross-origin",
 		"Permissions-Policy":         "camera=(), microphone=(), geolocation=(), payment=()",
 		"Cross-Origin-Opener-Policy": "same-origin",
-		"Content-Security-Policy":    "",
+		"Content-Security-Policy":    "frame-ancestors 'self'",
 		"Strict-Transport-Security":  "",
 	} {
 		if got := rec.Header().Get(name); got != want {
@@ -1328,19 +1329,23 @@ func TestSecurityHeadersDefaultsAndOverrides(t *testing.T) {
 		t.Errorf("HTTPS Strict-Transport-Security = %q, want default", got)
 	}
 
-	// Configured values win over the defaults, and empty disables a header.
+	// Configured values win over the defaults, and empty (or "-" for X-Frame-Options) disables a header.
 	custom := newApp()
+	custom.XFrameOptions = "DENY"
 	custom.ReferrerPolicy = "no-referrer"
 	custom.PermissionsPolicy = "camera=(self)"
 	custom.CrossOriginOpenerPolicy = "same-origin-allow-popups"
+	custom.CSP = "default-src 'self'"
 	custom.HSTS = "max-age=60"
 	custom.XContentTypeOptions = ""
 	recCustom := serve(custom, "https://example.com/")
 	for name, want := range map[string]string{
 		"X-Content-Type-Options":     "",
+		"X-Frame-Options":            "DENY",
 		"Referrer-Policy":            "no-referrer",
 		"Permissions-Policy":         "camera=(self)",
 		"Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+		"Content-Security-Policy":    "default-src 'self'",
 		"Strict-Transport-Security":  "max-age=60",
 	} {
 		if got := recCustom.Header().Get(name); got != want {
@@ -1349,15 +1354,18 @@ func TestSecurityHeadersDefaultsAndOverrides(t *testing.T) {
 	}
 
 	disabled := newApp()
+	disabled.XFrameOptions = "-"
 	disabled.ReferrerPolicy = ""
 	disabled.PermissionsPolicy = ""
 	disabled.CrossOriginOpenerPolicy = ""
+	disabled.CSP = ""
 	disabled.HSTS = ""
 	disabled.XContentTypeOptions = ""
 	recDisabled := serve(disabled, "https://example.com/")
 	for _, name := range []string{
-		"X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy",
-		"Cross-Origin-Opener-Policy", "Strict-Transport-Security",
+		"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
+		"Permissions-Policy", "Cross-Origin-Opener-Policy",
+		"Content-Security-Policy", "Strict-Transport-Security",
 	} {
 		if got := recDisabled.Header().Get(name); got != "" {
 			t.Errorf("disabled %s = %q, want empty", name, got)
@@ -1369,9 +1377,17 @@ func TestSecurityHeadersDefaultsAndOverrides(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
 	recPreset := httptest.NewRecorder()
 	recPreset.Header().Set("Permissions-Policy", "already-set")
+	recPreset.Header().Set("X-Frame-Options", "ALLOW-FROM https://example.org")
+	recPreset.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	app.applySecurityHeaders(recPreset, req)
-	if got := recPreset.Header().Get("Permissions-Policy"); got != "already-set" {
-		t.Errorf("preset Permissions-Policy overwritten: %q", got)
+	for name, want := range map[string]string{
+		"Permissions-Policy":      "already-set",
+		"X-Frame-Options":         "ALLOW-FROM https://example.org",
+		"Content-Security-Policy": "frame-ancestors 'none'",
+	} {
+		if got := recPreset.Header().Get(name); got != want {
+			t.Errorf("preset %s overwritten: got %q, want %q", name, got, want)
+		}
 	}
 }
 
