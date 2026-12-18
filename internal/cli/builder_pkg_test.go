@@ -306,7 +306,7 @@ func TestEnsureGoModBlockClosingComment(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{"example.com/two v1.0.0\n", "replace example.com/two => ../example-dep\n"} {
+			for _, want := range []string{"example.com/two v1.0.0\n", "replace example.com/two => \"" + filepath.ToSlash(filepath.Join(dir, "../example-dep")) + "\"\n"} {
 				if !strings.Contains(string(got), want) {
 					t.Errorf("expected generated go.mod to contain %q, got:\n%s", want, got)
 				}
@@ -414,6 +414,58 @@ func TestEnsureGoModPreservesMainModuleWithPlus(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("generated go.mod missing %q", want)
 		}
+	}
+}
+
+func TestEnsureGoModResolvesLocalModules(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	for _, tc := range []struct {
+		name    string
+		module  string
+		imports string
+	}{
+		{"relative replace", "example.com/app", "example.com/dep"},
+		{"versioned root", "example.com/app/v2", "example.com/app/v2"},
+		{"gopkg.in versioned root", "gopkg.in/example/app.v3", "gopkg.in/example/app.v3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			goMod := "module " + tc.module + "\n\ngo 1.22\n"
+			if tc.imports != tc.module {
+				goMod += "\nrequire example.com/dep v1.0.0\nreplace (\n\texample.com/dep => \"./local dep\" // local dependency\n)\n"
+				dep := filepath.Join(dir, "local dep")
+				if err := os.Mkdir(dep, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dep, "go.mod"), []byte("module example.com/dep\n\ngo 1.22\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dep, "dep.go"), []byte("package dep\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "app.go"), []byte("package app\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			b, err := NewBuilder(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.ForceEmbeddedSDK = true
+			if err := b.EnsureGoMod(); err != nil {
+				t.Fatal(err)
+			}
+			for _, cwd := range []string{dir, b.AutoDir} {
+				cmd := exec.Command("go", "list", "-mod=mod", tc.imports)
+				cmd.Dir = cwd
+				if got, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(got)) != tc.imports {
+					t.Errorf("go list in %s: %v\n%s", cwd, err, got)
+				}
+			}
+		})
 	}
 }
 

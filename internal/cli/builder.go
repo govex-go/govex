@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -986,7 +987,7 @@ func (b *Builder) EnsureGoMod() error {
 	// inherit its module path, requires, replaces, and go.sum automatically.
 	if userModErr == nil && userModName != "" && !localMods[userModName] {
 		localMods[userModName] = true
-		fmt.Fprintf(&goModBuf, "\nrequire %s v0.0.0-00010101000000-000000000000\n", userModName)
+		fmt.Fprintf(&goModBuf, "\nrequire %s %s\n", userModName, localGoModVersion(userModName))
 		fmt.Fprintf(&goModBuf, "replace %s => %s\n", userModName, b.ProjectDir)
 	}
 
@@ -998,7 +999,7 @@ func (b *Builder) EnsureGoMod() error {
 		pkgModName := ext.parsed.modName
 		if pkgModName != "" && !localMods[pkgModName] {
 			localMods[pkgModName] = true
-			fmt.Fprintf(&goModBuf, "\nrequire %s v0.0.0-00010101000000-000000000000\n", pkgModName)
+			fmt.Fprintf(&goModBuf, "\nrequire %s %s\n", pkgModName, localGoModVersion(pkgModName))
 			fmt.Fprintf(&goModBuf, "replace %s => %s\n", pkgModName, ext.rootDir)
 		}
 	}
@@ -1050,8 +1051,10 @@ func (b *Builder) EnsureGoMod() error {
 	// Keep root `replace` directives, but never leak `replace` directives from extensions.
 	if userModErr == nil && len(rootParsed.replaces) > 0 {
 		goModBuf.WriteString("\n")
-		goModBuf.WriteString(strings.Join(rootParsed.replaces, "\n"))
-		goModBuf.WriteString("\n")
+		for _, line := range rootParsed.replaces {
+			goModBuf.WriteString(rebaseRootReplace(line, b.ProjectDir))
+			goModBuf.WriteByte('\n')
+		}
 	}
 
 	// Merge root and extension go.sum files beside the generated go.mod.
@@ -1627,6 +1630,46 @@ type parsedGoMod struct {
 	goVersion string
 	requires  []goModRequire
 	replaces  []string
+}
+
+func localGoModVersion(modulePath string) string {
+	dir, suffix := path.Split(modulePath)
+	major := "0"
+	if strings.HasPrefix(modulePath, "gopkg.in/") {
+		if dot := strings.LastIndexByte(suffix, '.'); dot >= 0 {
+			suffix = strings.TrimSuffix(suffix[dot+1:], "-unstable")
+		}
+	}
+	if number, ok := strings.CutPrefix(suffix, "v"); dir != "" && ok && isVersionNumber(number) {
+		major = number
+	}
+	return "v" + major + ".0.0-00010101000000-000000000000"
+}
+
+var goModQuotedToken = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"`)
+
+// A relative replacement is relative to the go.mod that declares it.
+func rebaseRootReplace(line, projectDir string) string {
+	left, right, ok := strings.Cut(line, "=>")
+	if !ok || strings.Contains(left, "//") {
+		return line
+	}
+	value := strings.TrimLeft(right, " \t")
+	var token string
+	if strings.HasPrefix(value, `"`) {
+		token = goModQuotedToken.FindString(value)
+	} else {
+		body, _, _ := strings.Cut(value, "//")
+		if fields := strings.Fields(body); len(fields) == 1 {
+			token = fields[0]
+		}
+	}
+	dir := filepath.ToSlash(unquoteGoModToken(token))
+	if dir == "." || dir == ".." || strings.HasPrefix(dir, "./") || strings.HasPrefix(dir, "../") {
+		absolute := filepath.ToSlash(filepath.Join(projectDir, dir))
+		return left + "=>" + right[:len(right)-len(value)] + strconv.Quote(absolute) + value[len(token):]
+	}
+	return line
 }
 
 func (mod parsedGoMod) validateTokens() error {
