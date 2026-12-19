@@ -152,7 +152,7 @@ func typecheckGoInProject(filePath, goxText string) diag.List {
 	if !b.HasCustomMain {
 		// Ensure .gox/go.mod and .gox/main.go exist by running a dry build check
 		if _, err := b.Build(os.DevNull, true); err != nil {
-			return parseGoCompilerErrors(err.Error(), filePath, goxText, b.GenDir)
+			return parseGoCompilerErrors(err.Error(), filePath, goxText, b.GenDir, projDir)
 		}
 		return nil
 	}
@@ -163,7 +163,7 @@ func typecheckGoInProject(filePath, goxText string) diag.List {
 	if err == nil {
 		return nil
 	}
-	return parseGoCompilerErrors(string(out), filePath, goxText, b.GenDir)
+	return parseGoCompilerErrors(string(out), filePath, goxText, b.GenDir, projDir)
 }
 
 func findProjectRoot(startDir string) string {
@@ -195,46 +195,47 @@ func findProjectRoot(startDir string) string {
 	}
 }
 
-// parseGoCompilerErrors parses lines like `gen/App/app_gox.go:28:12: error.Sprintf undefined ...`
-// and maps the generated Go line back to the matching line in the user's .gox file.
-func parseGoCompilerErrors(output, goxFilePath, goxText, genDir string) diag.List {
+// parseGoCompilerErrors accepts project-relative .gox locations from Builder.Build
+// and maps generated Go locations from custom builds back to the open .gox file.
+func parseGoCompilerErrors(output, goxFilePath, goxText, genDir, projectDir string) diag.List {
 	stem := strings.TrimLeft(strings.TrimSuffix(filepath.Base(goxFilePath), ".gox"), "_")
 	if stem == "" {
 		stem = "app"
 	}
 	base := strings.ToLower(stem) + "_gox.go"
+	projectPath, _ := filepath.Rel(projectDir, goxFilePath)
 	goxLines := strings.Split(goxText, "\n")
 
 	var out diag.List
 	for _, rawLine := range strings.Split(output, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if !strings.Contains(line, base+":") {
-			continue
-		}
-		// Format: <relpath>:<line>:<col>: <message>
-		parts := strings.SplitN(line, ":", 4)
+		parts := strings.SplitN(strings.TrimSpace(rawLine), ":", 4)
 		if len(parts) < 4 {
 			continue
 		}
-		genLineNum, err := strconv.Atoi(parts[1])
-		if err != nil {
+		line, err := strconv.Atoi(parts[1])
+		if err != nil || line <= 0 {
 			continue
 		}
-		msg := strings.TrimSpace(parts[3])
 
-		// Try to read the generated file to locate the exact matching source line in .gox
-		genFile := filepath.Join(filepath.Dir(genDir), parts[0])
-		if _, statErr := os.Stat(genFile); statErr != nil {
-			genFile = filepath.Join(genDir, strings.TrimPrefix(parts[0], "gen/"))
+		path := filepath.FromSlash(parts[0])
+		if path != projectPath {
+			if filepath.Base(path) != base {
+				continue
+			}
+			// Custom Go builds still report generated paths.
+			genFile := filepath.Join(filepath.Dir(genDir), path)
+			if _, statErr := os.Stat(genFile); statErr != nil {
+				genFile = filepath.Join(genDir, strings.TrimPrefix(parts[0], "gen/"))
+			}
+			line = mapGenLineToGoxLine(genFile, line, goxLines)
 		}
-		mappedLine := mapGenLineToGoxLine(genFile, genLineNum, goxLines)
 		out = append(out, diag.Diagnostic{
 			File:     filepath.Base(goxFilePath),
-			Line:     mappedLine,
+			Line:     line,
 			Col:      1,
 			Code:     "GO",
 			Severity: diag.Error,
-			Message:  msg,
+			Message:  strings.TrimSpace(parts[3]),
 		})
 	}
 	return out

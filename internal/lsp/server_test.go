@@ -127,6 +127,18 @@ export component App() {
 	}
 }
 
+func TestParseRemappedGoCompilerErrors(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "core", "App.gox")
+	output := "other/App.gox:42:3: another file\n" +
+		"core/App.gox:6:12: undefined: thing\n"
+
+	diags := parseGoCompilerErrors(output, filePath, "", filepath.Join(dir, ".gox", "gen"), dir)
+	if len(diags) != 1 || diags[0].Line != 6 || diags[0].Message != "undefined: thing" {
+		t.Fatalf("expected only the diagnostic on line 6 of core/App.gox, got %+v", diags)
+	}
+}
+
 func TestBuildShadowGo(t *testing.T) {
 	goxSrc := `mod App
 
