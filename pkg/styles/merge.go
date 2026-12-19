@@ -123,8 +123,9 @@ func (s Style) Merge(override Style) Style {
 	if override.GridTemplateColumns != "" && override.GridCols == "" {
 		out.GridCols = ""
 	}
-	if len(s.Keyframes) > 0 || len(override.Keyframes) > 0 {
-		out.Keyframes = mergeKeyframes(s.Keyframes, override.Keyframes)
+	baseFrames, overrideFrames := s.keyframeRules(), override.keyframeRules()
+	if len(baseFrames) > 0 || len(overrideFrames) > 0 {
+		out.Keyframes = mergeKeyframes(baseFrames, overrideFrames)
 	}
 	if len(s.Rules) > 0 || len(override.Rules) > 0 {
 		out.Rules = make(map[string]*Style, len(s.Rules)+len(override.Rules))

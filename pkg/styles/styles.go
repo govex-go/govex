@@ -128,6 +128,8 @@ type Style struct {
 	// emitted as `.gx-xxxx<key>{...}` in CompileClass.
 	Rules map[string]*Style
 
+	// Keyframe attaches a single rule. It takes precedence over the same name in Keyframes.
+	Keyframe *Keyframes
 	// Keyframes attaches named CSS @keyframes rules required by this style.
 	Keyframes []Keyframes
 
@@ -309,5 +311,5 @@ func (s Style) HasRules() bool {
 	return s.Sm != nil || s.Md != nil || s.Lg != nil || s.Xl != nil ||
 		s.Hover != nil || s.Focus != nil || s.FocusVisible != nil || s.Active != nil ||
 		s.Disabled != nil || s.Dark != nil || s.ReducedMotion != nil ||
-		len(s.Rules) > 0 || len(s.Container) > 0 || len(s.Keyframes) > 0
+		len(s.Rules) > 0 || len(s.Container) > 0 || s.Keyframe != nil || len(s.Keyframes) > 0
 }

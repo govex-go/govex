@@ -174,6 +174,48 @@ func TestKeyframesAndReducedMotion(t *testing.T) {
 	}
 }
 
+func TestSingleKeyframe(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	s := Style{Keyframe: &fade}
+	if !s.HasRules() {
+		t.Fatal("a single keyframe requires stylesheet injection")
+	}
+	keys, rules := s.CompileAtRules()
+	if len(keys) != 1 || keys[0] != "@keyframes fade" || len(rules) != 1 || rules[0] != "@keyframes fade{to{opacity:1;}}\n" {
+		t.Fatalf("single keyframe: keys=%v rules=%v", keys, rules)
+	}
+	keys, rules = s.CompileAtRulesIfMissing(func(key string) bool { return key == "@keyframes fade" })
+	if len(keys) != 0 || len(rules) != 0 {
+		t.Fatalf("already emitted: keys=%v rules=%v", keys, rules)
+	}
+}
+
+func TestSingleKeyframeWithListAndMerge(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	replacement := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "0"}})
+	spin := DefineKeyframes("spin", map[string]Style{"to": {Transform: "rotate(360deg)"}})
+	list := Style{Keyframes: []Keyframes{fade, spin}}
+	single := Style{Keyframe: &replacement}
+
+	for _, tt := range []struct {
+		name  string
+		style Style
+		want  string
+	}{
+		{"both fields", Style{Keyframe: &replacement, Keyframes: list.Keyframes}, replacement.CSS()},
+		{"override with single", list.Merge(single), replacement.CSS()},
+		{"override with list", single.Merge(list), fade.CSS()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			keys, rules := tt.style.CompileAtRules()
+			if len(keys) != 2 || keys[0] != "@keyframes fade" || keys[1] != "@keyframes spin" ||
+				len(rules) != 2 || rules[0] != tt.want || rules[1] != spin.CSS() {
+				t.Fatalf("keys=%v rules=%v", keys, rules)
+			}
+		})
+	}
+}
+
 func TestStyleCSSSanitization(t *testing.T) {
 	malicious := Style{
 		Color: "red}body{display:none",

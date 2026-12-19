@@ -79,6 +79,7 @@ stickyHeader := styles.Style{
 | `Active *Style` | `.gx-...:active { ... }` |
 | `Dark *Style` | `body.dark .gx-... { ... }` |
 | `ReducedMotion *Style` | `@media (prefers-reduced-motion: reduce) { .gx-... { ... } }` |
+| `Keyframe *Keyframes` | One named `@keyframes` rule |
 | `Keyframes []Keyframes` | `@keyframes <name> { ... }` (deduplicated once per render pass) |
 | `Container map[string]*Style` | `@container (min-width: ...) { .gx-... { ... } }` |
 
@@ -131,7 +132,7 @@ layoutStyle := styles.Stack(styles.Px(16)) // column on mobile, row from md (768
 
 ## Animations (`@keyframes`) and Reduced Motion
 
-Attach `Keyframes` and `ReducedMotion` directly to any `styles.Style` so animation definitions live alongside your Go styles (no `@style(...)` block needed in `.gox` files). `pkg/runtime` deduplicates each `@keyframes` rule by name per render pass:
+For one animation, pass a pointer to the rule in `Keyframe`. The runtime emits each named rule once per render pass.
 
 ```go
 var RiseKeyframes = styles.DefineKeyframes("dm-rise", map[string]styles.Style{
@@ -142,10 +143,12 @@ var RiseKeyframes = styles.DefineKeyframes("dm-rise", map[string]styles.Style{
 var AnimatedCard = styles.Style{
     Padding:       styles.Px(20),
     Animation:     "dm-rise .4s ease both",
-    Keyframes:     []styles.Keyframes{RiseKeyframes},
+    Keyframe:      &RiseKeyframes,
     ReducedMotion: styles.ReducedMotionNone(),
 }
 ```
+
+For multiple rules, use the slice field, for example `Keyframes: []styles.Keyframes{RiseKeyframes, FadeKeyframes}`. If both fields define the same name, `Keyframe` wins. `base.Merge(override)` collects rules in the resulting `Keyframes` slice, with the override winning by name.
 
 ---
 

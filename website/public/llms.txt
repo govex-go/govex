@@ -167,7 +167,7 @@ var Card = styles.Style{
 - `Extra` example: `styles.Style{Extra: map[string]string{"max-width": "640px"}}`.
 - `style` and `activeStyle` props take a `styles.Style` value (import `govex/styles` in the file that names the type).
 - Compose with `base.Merge(styles.Style{...})`. Helpers: `styles.Col(gap)`, `styles.Row(gap)`, `styles.Stack(gap)`, `styles.AutoGrid("240px", gap)`, `styles.Px(16)`, `styles.Fluid(min, pref, max)`, `styles.Colors.Gray900`.
-- Keyframes: `styles.DefineKeyframes("name", map[string]styles.Style{"from": {...}, "to": {...}})`, attach via `Keyframes` + `Animation`, and add `ReducedMotion: styles.ReducedMotionNone()`.
+- Keyframes: `styles.DefineKeyframes("name", map[string]styles.Style{"from": {...}, "to": {...}})`, assign the result to `fade` and use `Keyframe: &fade` for one rule or `Keyframes: []styles.Keyframes{fade, spin}` for several. Set `Animation` and add `ReducedMotion: styles.ReducedMotionNone()`.
 - Styles that read state must be built from `derived` values (W033).
 - Put shared styles in a plain Go package (`core/theme/styles.go`), not inline in components. `<style>`/classes/external CSS (`from "css" use "app.css"`) also work.
 - Dark mode is a `body.dark` class; toggle with `@js(document.body.classList.toggle("dark"))`.

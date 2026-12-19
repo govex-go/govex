@@ -293,6 +293,24 @@ func (s Style) CompileClass() (string, string) {
 	return cls, cssStr
 }
 
+// keyframeRules gives compilation and merging the same view of both fields.
+func (s Style) keyframeRules() []Keyframes {
+	if s.Keyframe == nil {
+		return s.Keyframes
+	}
+	if len(s.Keyframes) == 0 {
+		return []Keyframes{*s.Keyframe}
+	}
+	all := make([]Keyframes, 0, len(s.Keyframes)+1)
+	all = append(all, *s.Keyframe)
+	for _, kf := range s.Keyframes {
+		if kf.Name != s.Keyframe.Name {
+			all = append(all, kf)
+		}
+	}
+	return all
+}
+
 // CompileAtRules compiles attached @keyframes rules into deduplicated (key, css) pairs.
 func (s Style) CompileAtRules() (keys []string, rules []string) {
 	return s.CompileAtRulesIfMissing(nil)
@@ -301,11 +319,12 @@ func (s Style) CompileAtRules() (keys []string, rules []string) {
 // CompileAtRulesIfMissing compiles attached @keyframes rules, skipping any rule
 // whose key ("@keyframes <name>") already satisfies has(key).
 func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string, rules []string) {
-	if len(s.Keyframes) == 0 {
+	frames := s.keyframeRules()
+	if len(frames) == 0 {
 		return nil, nil
 	}
-	if len(s.Keyframes) == 1 {
-		name := strings.TrimSpace(s.Keyframes[0].Name)
+	if len(frames) == 1 {
+		name := strings.TrimSpace(frames[0].Name)
 		if name == "" {
 			return nil, nil
 		}
@@ -313,14 +332,14 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 		if has != nil && has(key) {
 			return nil, nil
 		}
-		css := s.Keyframes[0].CSS()
+		css := frames[0].CSS()
 		if css == "" {
 			return nil, nil
 		}
 		return []string{key}, []string{css}
 	}
-	seen := make(map[string]bool, len(s.Keyframes))
-	for _, kf := range s.Keyframes {
+	seen := make(map[string]bool, len(frames))
+	for _, kf := range frames {
 		name := strings.TrimSpace(kf.Name)
 		if name == "" || seen[name] {
 			continue
