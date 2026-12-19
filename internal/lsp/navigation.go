@@ -23,10 +23,7 @@ func (s *Server) hover(uri string, line, char int) any {
 	if client == nil {
 		return nil
 	}
-	shadowCol := char + doc.ColDeltas[line]
-	if shadowCol < 0 {
-		shadowCol = 0
-	}
+	shadowCol := doc.shadowColumn(line, char)
 	res, err := client.Hover(shadowURI, line, shadowCol)
 	if err != nil {
 		return nil
@@ -49,10 +46,7 @@ func (s *Server) definition(uri string, line, char int) any {
 	if client == nil {
 		return nil
 	}
-	shadowCol := char + doc.ColDeltas[line]
-	if shadowCol < 0 {
-		shadowCol = 0
-	}
+	shadowCol := doc.shadowColumn(line, char)
 	res, err := client.Definition(shadowURI, line, shadowCol)
 	if err != nil {
 		return nil

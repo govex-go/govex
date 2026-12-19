@@ -19,7 +19,10 @@ to GoVex:
 go install golang.org/x/tools/gopls@latest
 ```
 
-Open a `.gox` file in a GoVex project to try the integration.
+Open a `.gox` file in a GoVex project to try the integration. Inside a component,
+type `ctx.` to complete methods such as `Update` and `Viewport`, or hover over
+`ctx` to see its type. The editor recognizes the implicit runtime context
+without an extra component parameter or import.
 
 ## Neovim 0.11+
 

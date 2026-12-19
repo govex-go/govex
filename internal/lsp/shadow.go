@@ -2,8 +2,10 @@ package lsp
 
 import (
 	"fmt"
+	"go/parser"
 	"go/scanner"
 	"go/token"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -11,9 +13,24 @@ import (
 // shadowDoc is a line-preserving Go translation of a .gox file so `gopls` can provide
 // live completion, hover, and go-to-definition even while the user is mid-typing incomplete Go code.
 type shadowDoc struct {
-	Module    string
-	Code      string
-	ColDeltas map[int]int // 0-based line -> column shift (shadowCol = goxCol + delta)
+	Module        string
+	Code          string
+	ColDeltas     map[int]int // 0-based line -> column shift after any inserted parameter
+	contextParams map[int]contextParam
+}
+
+type contextParam struct {
+	column int // original column just after the opening parenthesis
+	width  int
+}
+
+// Inserting ctx shifts the props but not the component name on the same line.
+func (d shadowDoc) shadowColumn(line, char int) int {
+	delta := d.ColDeltas[line]
+	if param, ok := d.contextParams[line]; ok && char < param.column {
+		delta -= param.width
+	}
+	return max(0, char+delta)
 }
 
 var (
@@ -41,7 +58,10 @@ func buildShadowGo(goxText string) shadowDoc {
 	lines := strings.Split(goxText, "\n")
 	out := make([]string, len(lines))
 	deltas := make(map[int]int)
+	contextParams := make(map[int]contextParam)
 	modName := "main"
+	modLine := -1
+	contextType := ""
 
 	inStyleBlock := false
 	styleParenDepth := 0
@@ -182,6 +202,7 @@ func buildShadowGo(goxText string) shadowDoc {
 		// 3. `mod <name>` -> `package <name>`
 		if m := reModDecl.FindStringSubmatch(line); m != nil {
 			modName = m[3]
+			modLine = i
 			pkgOut := m[3]
 			if pkgOut == "__app__" {
 				pkgOut = "main"
@@ -250,14 +271,26 @@ func buildShadowGo(goxText string) shadowDoc {
 		if m := reComponent.FindStringSubmatch(line); m != nil {
 			start := i
 			prefix := m[1] + "func" + m[2] + m[3] + "("
-			deltas[i] = len(prefix) - (len(line) - len(m[4]))
 			for depth := countParenDelta(line); depth > 0 && i+1 < len(lines); {
 				i++
 				depth += countParenDelta(lines[i])
 			}
 			sig := strings.Join(lines[start:i+1], "\n")
-			params := sig[len(line)-len(m[4]):]
-			copy(out[start:i+1], strings.Split(prefix+shadowParams(params), "\n"))
+			column := len(line) - len(m[4])
+			params, hasCtx := shadowParams(sig[column:])
+			if !hasCtx && modLine >= 0 {
+				if contextType == "" {
+					contextType = shadowContextType(out[:start], modLine)
+				}
+				before := len(prefix)
+				prefix += "ctx *" + contextType
+				if !strings.HasPrefix(strings.TrimLeft(params, " \t"), ")") {
+					prefix += ", "
+				}
+				contextParams[start] = contextParam{column: column, width: len(prefix) - before}
+			}
+			deltas[start] = len(prefix) - column
+			copy(out[start:i+1], strings.Split(prefix+params, "\n"))
 			compBraceDepth = countBraceDelta(out[i])
 			inComponent = compBraceDepth > 0
 			continue
@@ -345,25 +378,63 @@ func buildShadowGo(goxText string) shadowDoc {
 	}
 
 	return shadowDoc{
-		Module:    modName,
-		Code:      strings.Join(out, "\n"),
-		ColDeltas: deltas,
+		Module:        modName,
+		Code:          strings.Join(out, "\n"),
+		ColDeltas:     deltas,
+		contextParams: contextParams,
 	}
 }
 
-// shadowParams receives the text after the opening parenthesis. Blank default
+// Reuse the source's runtime import when present. Otherwise keep the synthetic
+// import on the package line so gopls positions still refer to the same lines.
+func shadowContextType(header []string, modLine int) string {
+	const runtimePath = "github.com/newoxanamerym/GoVex/pkg/runtime"
+	file, _ := parser.ParseFile(token.NewFileSet(), "", strings.Join(header, "\n"), parser.ImportsOnly)
+	alias := "goxrt"
+	if file != nil {
+		names := make(map[string]bool)
+		for _, imp := range file.Imports {
+			pkg := strings.Trim(imp.Path.Value, "\"`")
+			name := path.Base(pkg)
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+			if pkg == runtimePath && name != "_" {
+				if name == "." {
+					return "Context"
+				}
+				return name + ".Context"
+			}
+			names[name] = true
+		}
+		for names[alias] {
+			alias += "_"
+		}
+	}
+	header[modLine] += fmt.Sprintf("; import %s %q", alias, runtimePath)
+	return alias + ".Context"
+}
+
+// shadowParams checks for an explicit ctx at the component level. Blank default
 // expressions in place so a later parameter still maps to its original LSP column.
-func shadowParams(src string) string {
-	if !strings.Contains(src, "=") {
-		return src
+func shadowParams(src string) (params string, hasCtx bool) {
+	if !strings.Contains(src, "=") && !strings.Contains(src, "ctx") {
+		return src, false
 	}
 	var scan scanner.Scanner
 	file := token.NewFileSet().AddFile("", -1, len(src))
 	scan.Init(file, []byte(src), func(token.Position, string) {}, 0)
 	var out strings.Builder
 	depth, start, last := 0, -1, 0
+	atName := true
 	for {
-		pos, tok, _ := scan.Scan()
+		pos, tok, lit := scan.Scan()
+		if depth == 0 {
+			if atName && tok == token.IDENT && lit == "ctx" {
+				hasCtx = true
+			}
+			atName = tok == token.COMMA
+		}
 		if depth == 0 && start >= 0 && (tok == token.COMMA || tok == token.RPAREN || tok == token.EOF) {
 			end := file.Offset(pos)
 			out.WriteString(src[last:start])
@@ -390,7 +461,7 @@ func shadowParams(src string) string {
 		}
 		switch tok {
 		case token.EOF:
-			return out.String() + src[last:]
+			return out.String() + src[last:], hasCtx
 		case token.ASSIGN:
 			if depth == 0 && start < 0 {
 				start = file.Offset(pos)
@@ -399,7 +470,7 @@ func shadowParams(src string) string {
 			depth++
 		case token.RPAREN, token.RBRACE, token.RBRACK:
 			if depth == 0 {
-				return out.String() + src[last:]
+				return out.String() + src[last:], hasCtx
 			}
 			depth--
 		}

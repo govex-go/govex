@@ -285,7 +285,7 @@ export component App() {
 	}
 
 	// 2. Send didChange fixing line 8 so Go parser reaches lines 9-10 cleanly, then test `styles.Colors.` and Hover
-	appSrc2 := strings.Replace(appSrc, "msg := fmt.", `msg := fmt.Sprintf("hi")`, 1)
+	appSrc2 := strings.Replace(appSrc, "msg := fmt.", `msg := fmt.Sprint(ctx.Viewport())`, 1)
 	writeRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "textDocument/didChange",
@@ -323,6 +323,33 @@ export component App() {
 	hoverResp, _ := json.Marshal(waitResp(4))
 	if !strings.Contains(string(hoverResp), "Style") {
 		t.Errorf("expected hover info for `styles.Style` from gopls, got:\n%s", string(hoverResp))
+	}
+
+	// The component's implicit ctx must resolve even without a runtime import.
+	for _, tc := range []struct {
+		id     int
+		method string
+		line   int
+		column int
+		want   string
+	}{
+		{5, "completion", 8, len("    msg := fmt.Sprint(ctx."), `"Update"`},
+		{6, "hover", 8, len("    msg := fmt.Sprint(c"), "Context"},
+		{7, "hover", 7, len("export component A"), "func App("},
+	} {
+		writeRPC(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      tc.id,
+			"method":  "textDocument/" + tc.method,
+			"params": map[string]any{
+				"textDocument": map[string]any{"uri": appURI},
+				"position":     map[string]any{"line": tc.line, "character": tc.column},
+			},
+		})
+		got, _ := json.Marshal(waitResp(float64(tc.id)))
+		if !strings.Contains(string(got), tc.want) {
+			t.Errorf("%s at column %d: expected %s, got %s", tc.method, tc.column, tc.want, got)
+		}
 	}
 
 	writeRPC(map[string]any{"jsonrpc": "2.0", "method": "exit"})

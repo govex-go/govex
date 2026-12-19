@@ -42,6 +42,52 @@ component List(
 	}
 }
 
+func TestShadowComponentContext(t *testing.T) {
+	src := `mod ui
+import (
+    rt "govex/runtime"
+)
+component Card(
+    ctx *rt.Context,
+    title string = "title",
+) {
+    _ = ctx
+}
+export component List(callback func(ctx int)) {
+    _ = ctx.Viewport()
+}`
+	doc := buildShadowGo(src)
+	if _, err := parser.ParseFile(token.NewFileSet(), "shadow.go", doc.Code, parser.AllErrors); err != nil {
+		t.Fatalf("%v\n%s", err, doc.Code)
+	}
+	if strings.Count(doc.Code, "/pkg/runtime") != 1 || strings.Count(doc.Code, "ctx *rt.Context") != 2 {
+		t.Fatalf("expected a single runtime import and one context per component:\n%s", doc.Code)
+	}
+	if !strings.Contains(doc.Code, "func List(ctx *rt.Context, callback func(ctx int))") {
+		t.Fatalf("nested parameter hid the implicit context:\n%s", doc.Code)
+	}
+}
+
+func TestShadowContextImport(t *testing.T) {
+	src := `mod ui
+import goxrt "example.org/other"
+component Empty(
+) {
+    _ = ctx
+}
+component Next() {
+    _ = ctx
+}`
+	doc := buildShadowGo(src)
+	if _, err := parser.ParseFile(token.NewFileSet(), "shadow.go", doc.Code, parser.AllErrors); err != nil {
+		t.Fatalf("%v\n%s", err, doc.Code)
+	}
+	if strings.Count(doc.Code, "\n") != strings.Count(src, "\n") ||
+		strings.Count(doc.Code, "/pkg/runtime") != 1 || strings.Count(doc.Code, "ctx *goxrt_.Context") != 2 {
+		t.Fatalf("expected one non-conflicting import without shifting lines:\n%s", doc.Code)
+	}
+}
+
 func TestShadowFromGroups(t *testing.T) {
 	src := `mod ui
 from "buttons" use {

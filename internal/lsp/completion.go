@@ -159,10 +159,7 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 	// 4. Query `gopls` on the line-preserving shadow `.go` file
 	var items []completionItem
 	if client, shadowURI, doc := s.syncShadow(uri, text); client != nil {
-		shadowCol := char + doc.ColDeltas[line]
-		if shadowCol < 0 {
-			shadowCol = 0
-		}
+		shadowCol := doc.shadowColumn(line, char)
 		if goItems, err := client.Complete(shadowURI, line, shadowCol); err == nil {
 			items = append(items, goItems...)
 		}
