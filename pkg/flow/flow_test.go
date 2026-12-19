@@ -604,6 +604,7 @@ func TestFlowSubscribe(t *testing.T) {
 		t.Fatalf("expected no callback after unsubscribe, got %d total calls", calls)
 	}
 }
+
 func TestFlowSubscribeNilCallback(t *testing.T) {
 	counter := Define("counter-nil", 0)
 	ctx := goxrt.NewContext()
@@ -621,6 +622,7 @@ func TestFlowSubscribeNilCallback(t *testing.T) {
 	unsubscribe()
 	handle.Ctrl.Set(4)
 }
+
 func benchmarkSharedSet(b *testing.B, store *Flow[int]) {
 	h := store.Use(goxrt.NewContext())
 	for i := 0; i < 8; i++ {
@@ -858,5 +860,42 @@ func BenchmarkReferenceFlowSetOneSubscriber(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		h.Ctrl.Set(value)
+	}
+}
+
+func BenchmarkSharedSubscribeAlreadySubscribed(b *testing.B) {
+	store := DefineShared("bench-sub", 0)
+	ctx := goxrt.NewContext()
+	store.Use(ctx) // first subscription
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		store.subscribe(ctx) // fast path: already subscribed
+	}
+}
+
+func BenchmarkSharedReadFor(b *testing.B) {
+	store := DefineShared("bench-read", 0)
+	ctx := goxrt.NewContext()
+	store.Use(ctx)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = store.readFor(ctx)
+	}
+}
+
+func BenchmarkSharedNotifyShared(b *testing.B) {
+	store := DefineShared("bench-notify", 0)
+	main := goxrt.NewContext()
+	store.Use(main)
+	for i := 0; i < 8; i++ {
+		store.Use(goxrt.NewContext())
+	}
+	writer := goxrt.NewContext()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		store.notifyShared(writer)
 	}
 }
