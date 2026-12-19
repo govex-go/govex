@@ -82,6 +82,11 @@ func (s *Server) goxSymbolHover(uri, text string, line, char int) any {
 			}
 		}
 	}
+	if mf != nil {
+		if h := importedComponentHover(mf, text, lines, line, char); h != nil {
+			return h
+		}
+	}
 	if !strings.HasPrefix(curLine, `from "`) {
 		if h := goxBindingHover(text, line, char); h != nil {
 			return h
@@ -112,8 +117,12 @@ func (s *Server) goxSymbolHover(uri, text string, line, char int) any {
 	}
 	items := exportedComponentsInDir(resolved)
 	var names []string
-	for _, it := range items {
+	const maxExports = 12
+	for _, it := range items[:min(len(items), maxExports)] {
 		names = append(names, "`"+it.Label+"`")
+	}
+	if len(items) > maxExports {
+		names = append(names, fmt.Sprintf("… and %d more", len(items)-maxExports))
 	}
 	cssFiles := cssFilesInDir(resolved)
 	var cssNames []string
@@ -156,14 +165,8 @@ func (s *Server) goxComponentDefinition(uri, text string, line, char int) any {
 		return nil
 	}
 
-	var goxImports []parser.GoxImport
-	if astFile, err := parser.Parse(text); err == nil {
-		goxImports = astFile.GoxImports
-	} else {
-		goxImports = scanGoxImportsFallback(text)
-	}
 	quoted := quotedStringAt(rawLine, char)
-	for _, imp := range goxImports {
+	for _, imp := range navigationImports(text) {
 		targetDir, err := mf.Resolve(imp.From)
 		if err != nil {
 			continue
@@ -336,6 +339,102 @@ func findLinePrefixInFile(path, needle string) int {
 	return 0
 }
 
+func importedComponentHover(mf *modfile.ModFile, text string, lines []string, line, char int) any {
+	raw := lines[line]
+	qualifier, word := qualifiedWordAt(raw, char)
+	if word == "" || quotedStringAt(raw, char) != "" {
+		return nil
+	}
+
+	// Look up the name of a JSX tag, not its attributes or an unrelated Go identifier.
+	start := char
+	for start > 0 && isWordByte(raw[start-1]) {
+		start--
+	}
+	if qualifier != "" {
+		start -= len(qualifier) + 1
+	}
+	prefix := strings.TrimSuffix(raw[:start], "/")
+	tag := strings.HasSuffix(prefix, "<")
+	// For a multi-line use list, match only the import that opened the group.
+	header := line
+	if !tag && !strings.HasPrefix(strings.TrimSpace(raw), `from "`) {
+		for header > 0 {
+			header--
+			if strings.ContainsAny(lines[header], "{}") {
+				break
+			}
+		}
+		if !strings.HasPrefix(strings.TrimSpace(lines[header]), `from "`) ||
+			!strings.Contains(lines[header], "{") || strings.Contains(lines[header], "}") {
+			return nil
+		}
+	}
+	for _, imp := range navigationImports(text) {
+		if imp.IsCSS || (!tag && imp.Line != header+1) {
+			continue
+		}
+		for _, item := range imp.Items {
+			local := item.Name
+			if item.Alias != "" {
+				local = item.Alias
+			}
+			name := item.Name
+			if tag && qualifier != "" {
+				if imp.IsNamed || qualifier != local {
+					continue
+				}
+				name = word
+			} else if word != local && (tag || word != item.Name) {
+				continue
+			}
+			dir, err := mf.Resolve(imp.From)
+			if err != nil {
+				return nil
+			}
+			decl := lookupComponentDecl(dir, name)
+			if decl == nil || decl.component == nil {
+				return nil
+			}
+			return hoverMarkdown(decl.markdown())
+		}
+	}
+	return nil
+}
+
+func (d *componentDecl) markdown() string {
+	c := d.component
+	var params []string
+	for _, p := range c.Params {
+		param := p.Name + " " + p.Type
+		if p.Default != "" {
+			param += " = " + p.Default
+		}
+		params = append(params, param)
+	}
+	body := fmt.Sprintf("```gox\ncomponent %s(%s)\n```", c.Name, strings.Join(params, ", "))
+	lines := strings.Split(d.source, "\n")
+	end := c.Line - 1
+	start := end
+	for start > 0 && strings.HasPrefix(strings.TrimSpace(lines[start-1]), "//") {
+		start--
+	}
+	if start < end {
+		for i := start; i < end; i++ {
+			lines[i] = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines[i]), "//"))
+		}
+		body += "\n\n" + strings.Join(lines[start:end], "\n")
+	}
+	return body
+}
+
+func navigationImports(text string) []parser.GoxImport {
+	if f, err := parser.Parse(text); err == nil {
+		return f.GoxImports
+	}
+	return scanGoxImportsFallback(text)
+}
+
 func scanGoxImportsFallback(text string) []parser.GoxImport {
 	var imps []parser.GoxImport
 	for i, line := range strings.Split(text, "\n") {
@@ -409,7 +508,22 @@ func resolveCSSPathInTarget(targetPath, fileName string) (string, bool) {
 	return "", false
 }
 
+// Keep the parsed component and its source alongside the definition so a
+// hover can follow the same package re-exports without parsing the file twice.
+type componentDecl struct {
+	location  map[string]any
+	component *parser.Component
+	source    string
+}
+
 func findComponentDeclInPath(target, compName string) map[string]any {
+	if decl := lookupComponentDecl(target, compName); decl != nil {
+		return decl.location
+	}
+	return nil
+}
+
+func lookupComponentDecl(target, compName string) *componentDecl {
 	if pkgMF, ok := loadPackageMod(target); ok {
 		return findComponentDeclInPackage(pkgMF, compName)
 	}
@@ -438,7 +552,7 @@ func findComponentDeclInPath(target, compName string) map[string]any {
 	return nil
 }
 
-func findComponentDeclInPackage(pkgMF *modfile.ModFile, compName string) map[string]any {
+func findComponentDeclInPackage(pkgMF *modfile.ModFile, compName string) *componentDecl {
 	entryPath := pkgMF.EntryPath()
 	if loc := findComponentDeclInFile(entryPath, compName); loc != nil {
 		return loc
@@ -460,7 +574,7 @@ func findComponentDeclInPackage(pkgMF *modfile.ModFile, compName string) map[str
 			continue
 		}
 		if imp.IsWildcard {
-			if loc := findComponentDeclInPath(targetDir, compName); loc != nil {
+			if loc := lookupComponentDecl(targetDir, compName); loc != nil {
 				return loc
 			}
 			continue
@@ -471,7 +585,7 @@ func findComponentDeclInPackage(pkgMF *modfile.ModFile, compName string) map[str
 				exposed = item.Alias
 			}
 			if exposed == compName {
-				if loc := findComponentDeclInPath(targetDir, item.Name); loc != nil {
+				if loc := lookupComponentDecl(targetDir, item.Name); loc != nil {
 					return loc
 				}
 			}
@@ -480,23 +594,24 @@ func findComponentDeclInPackage(pkgMF *modfile.ModFile, compName string) map[str
 	return nil
 }
 
-func findComponentDeclInFile(fp, compName string) map[string]any {
+func findComponentDeclInFile(fp, compName string) *componentDecl {
 	data, err := os.ReadFile(fp)
 	if err != nil {
 		return nil
 	}
-	f, err := parser.Parse(string(data))
+	source := string(data)
+	f, err := parser.Parse(source)
 	if err != nil {
 		return nil
 	}
 	for _, c := range f.Components {
 		if c.Name == compName {
-			return declLocation(fp, c.Line, c.Name)
+			return &componentDecl{location: declLocation(fp, c.Line, c.Name), component: c, source: source}
 		}
 	}
 	for _, rb := range f.Routes {
 		if rb.Name == compName {
-			return declLocation(fp, rb.Line, rb.Name)
+			return &componentDecl{location: declLocation(fp, rb.Line, rb.Name)}
 		}
 	}
 	return nil

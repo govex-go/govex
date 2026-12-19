@@ -90,6 +90,65 @@ from "root" use { Main }
 	assertDefinition(t, srv.definition(appURI, 2, wordColumn(t, src, 2, "Main")), mainPath, 2)
 }
 
+func TestImportedComponentHover(t *testing.T) {
+	dir := t.TempDir()
+	icons := filepath.Join(dir, "icons")
+	if err := os.Mkdir(icons, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "_mod.gox"), []byte(`map { icons -> "./icons/" }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	source := `mod icons
+
+export component Activity() { return <svg /> }
+
+// AlarmClock displays the time.
+// The size is in pixels.
+export component AlarmClock(size int = 24) {
+	return <svg width={size} />
+}
+`
+	for _, suffix := range "ABCDEFGHIJKLM" {
+		source += "export component Icon" + string(suffix) + "() { return <svg /> }\n"
+	}
+	if err := os.WriteFile(filepath.Join(icons, "icons.gox"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	uri := pathToFileURI(filepath.Join(dir, "App.gox"))
+	srv := NewServer(bytes.NewBuffer(nil), io.Discard)
+	for _, tc := range []struct {
+		use, tag            string
+		importLine, tagLine int
+	}{
+		{"{ Activity, AlarmClock }", "AlarmClock", 1, 3},
+		{"{ AlarmClock as Clock }", "Clock", 1, 3},
+		{"{\n Activity,\n AlarmClock,\n}", "AlarmClock", 3, 6},
+		{"ui", "ui.AlarmClock", 0, 3},
+	} {
+		src := "mod app\nfrom \"icons\" use " + tc.use + "\nexport component App() {\n return <" + tc.tag + " />\n}"
+		check := func(line int, word string) {
+			t.Helper()
+			raw, _ := json.Marshal(srv.goxSymbolHover(uri, src, line, wordColumn(t, src, line, word)))
+			got := string(raw)
+			if !strings.Contains(got, "component AlarmClock(size int = 24)") ||
+				!strings.Contains(got, "displays the time.") || !strings.Contains(got, "in pixels.") ||
+				strings.Contains(got, "Activity") {
+				t.Errorf("hover on %s in %s: %s", word, tc.use, got)
+			}
+		}
+		if tc.importLine != 0 {
+			check(tc.importLine, "AlarmClock")
+		}
+		check(tc.tagLine, strings.TrimPrefix(tc.tag, "ui."))
+		raw, _ := json.Marshal(srv.goxSymbolHover(uri, src, 1, wordColumn(t, src, 1, "icons")))
+		if !strings.Contains(string(raw), "GoX Module") || !strings.Contains(string(raw), "Activity") ||
+			strings.Contains(string(raw), "IconM") || !strings.Contains(string(raw), "3 more") {
+			t.Errorf("module hover: %s", raw)
+		}
+	}
+}
+
 func TestGoxBindingHover(t *testing.T) {
 	src := `mod app
 
@@ -189,6 +248,10 @@ func TestPackageReexportDefinitionAndCompletion(t *testing.T) {
 
 	loc := findComponentDeclInPath(pkgDir, "Check")
 	assertDefinition(t, loc, checkPath, 2)
+	decl := lookupComponentDecl(pkgDir, "Check")
+	if decl == nil || decl.component == nil || !strings.Contains(decl.markdown(), "component Check(size int = 24)") {
+		t.Fatal("expected hover signature for re-exported Check")
+	}
 
 	items := exportedComponentsInDir(pkgDir)
 	found := false
