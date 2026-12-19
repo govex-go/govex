@@ -35,7 +35,7 @@ type Component struct {
 	// string, so the server can send their values and the browser can start the component.
 	PlainProps bool
 
-	// Children lists child component keys ("pkg.Comp") invoked via RenderChild.
+	// Children lists child component keys ("importpath.Comp", see Key) invoked via RenderChild.
 	Children []string
 
 	// Reasons say why the component has to stay on the server, in source order.

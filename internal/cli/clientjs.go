@@ -30,14 +30,11 @@ func (b *Builder) translateClientJS() ([]clientjs.Package, error) {
 		return nil, err
 	}
 	// Collect child components transitively referenced by browser-runnable root components.
-	compKey := func(pkgName string, c clientjs.Component) string {
-		return pkgName + "." + strings.TrimPrefix(strings.TrimPrefix(c.Name, "New"), "new")
-	}
 	byKey := map[string]clientjs.Component{}
 	for _, p := range pkgs {
 		for _, c := range p.Components {
 			if c.JS != "" {
-				byKey[compKey(p.Name, c)] = c
+				byKey[clientjs.Key(p.ImportPath, c.Name)] = c
 			}
 		}
 	}
@@ -63,7 +60,7 @@ func (b *Builder) translateClientJS() ([]clientjs.Package, error) {
 
 	for _, p := range pkgs {
 		for i, c := range p.Components {
-			key := compKey(p.Name, c)
+			key := clientjs.Key(p.ImportPath, c.Name)
 			if !c.RunsInBrowser() && !needed[key] {
 				continue
 			}

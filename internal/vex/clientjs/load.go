@@ -96,14 +96,11 @@ func TranslateDir(dir, genDir string, env []string) ([]Package, error) {
 	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].ImportPath < pkgs[j].ImportPath })
 
 	// Refuse any translated parent component whose child component stayed on the server.
-	compKey := func(pkgName string, c Component) string {
-		return pkgName + "." + strings.TrimPrefix(strings.TrimPrefix(c.Name, "New"), "new")
-	}
 	translated := map[string]bool{}
 	for _, p := range pkgs {
 		for _, c := range p.Components {
 			if c.JS != "" {
-				translated[compKey(p.Name, c)] = true
+				translated[Key(p.ImportPath, c.Name)] = true
 			}
 		}
 	}
@@ -120,7 +117,7 @@ func TranslateDir(dir, genDir string, env []string) ([]Package, error) {
 					if !translated[childKey] {
 						c.Reasons = append(c.Reasons, "uses server-only child component "+childKey)
 						c.JS = ""
-						delete(translated, compKey(pkgs[pi].Name, *c))
+						delete(translated, Key(pkgs[pi].ImportPath, c.Name))
 						changed = true
 						break
 					}
@@ -201,6 +198,13 @@ func (im *importer) check(l *listed, info *types.Info) (*types.Package, []*ast.F
 // values of its parameters, so they must be plain values.
 func (c Component) RunsInBrowser() bool { return c.JS != "" && (c.Props == 0 || c.PlainProps) }
 
+// Key returns the name client.js knows a component by: the import path of its package,
+// a dot and the name of its constructor without New, such as example.com/app/ui.Button.
+// The import path, not the package name, keeps two packages that share a name apart.
+func Key(importPath, ctor string) string {
+	return importPath + "." + strings.TrimPrefix(strings.TrimPrefix(ctor, "New"), "new")
+}
+
 // Register returns a Go file that belongs to p's package and registers c, so that the
 // browser runs it. Every component gets its own file, because the same import name can
 // mean different packages in two .gox files. header is the first line.
@@ -212,7 +216,7 @@ func Register(p Package, c Component, header string) string {
 		}
 	}
 	sort.Strings(imports)
-	compKey := p.Name + "." + strings.TrimPrefix(strings.TrimPrefix(c.Name, "New"), "new")
+	compKey := Key(p.ImportPath, c.Name)
 	if c.Props > 0 && !c.PlainProps {
 		args := []string{strconv.Quote(compKey), strconv.Quote(c.JS), strconv.Quote(Runtime)}
 		return fmt.Sprintf("%s\npackage %s\n\nimport (\n%s)\n\nfunc init() {\n\tgoxrt.RegisterClientChild(%s)\n}\n",
@@ -228,7 +232,7 @@ func Register(p Package, c Component, header string) string {
 }
 
 // JS returns one script with the runtime and every translated component of pkgs. It
-// defines goxComponents, a map from "package.Constructor" to the function.
+// defines goxComponents, a map from "importpath.Constructor" to the function.
 func JS(pkgs []Package) string {
 	var b, index strings.Builder
 	b.WriteString(Runtime)
@@ -239,7 +243,7 @@ func JS(pkgs []Package) string {
 			}
 			name := fmt.Sprintf("%s$%d", c.Name, i)
 			b.WriteString(strings.Replace(c.JS, "function "+c.Name+"(", "function "+name+"(", 1))
-			fmt.Fprintf(&index, "  %q: %s,\n", p.Name+"."+c.Name, name)
+			fmt.Fprintf(&index, "  %q: %s,\n", p.ImportPath+"."+c.Name, name)
 		}
 	}
 	b.WriteString("const goxComponents = {\n" + index.String() + "};\n")

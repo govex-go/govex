@@ -345,8 +345,7 @@ func (t *translator) emitRenderChild(x *ast.CallExpr) string {
 	if ctorObj == nil || ctorObj.Pkg() == nil {
 		return t.refuse("has a child component")
 	}
-	compName := strings.TrimPrefix(strings.TrimPrefix(ctorObj.Name(), "New"), "new")
-	childKey := ctorObj.Pkg().Name() + "." + compName
+	childKey := Key(ctorObj.Pkg().Path(), ctorObj.Name())
 	if !slices.Contains(t.children, childKey) {
 		t.children = append(t.children, childKey)
 	}

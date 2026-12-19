@@ -117,7 +117,7 @@ func replay(t *testing.T, node, dir string, pkgs []clientjs.Package, sessions in
 			for _, s := range c.Styles {
 				styles = append(styles, "style("+s+")")
 			}
-			fmt.Fprintf(&runs, "\trecord(%q, func(ctx *goxrt.Context) goxrt.Component { return p%d.%s(ctx) }, []any{%s})\n", p.Name+"."+c.Name, i, c.Name, strings.Join(styles, ", "))
+			fmt.Fprintf(&runs, "\trecord(%q, func(ctx *goxrt.Context) goxrt.Component { return p%d.%s(ctx) }, []any{%s})\n", p.ImportPath+"."+c.Name, i, c.Name, strings.Join(styles, ", "))
 		}
 		if used {
 			fmt.Fprintf(&imports, "\tp%d %q\n", i, p.ImportPath)
@@ -256,7 +256,7 @@ export component Leaky() {
 		`await ctx.CallServer("app.Echo"`,
 		`ctx.ExecJS("console.log($text)"`,
 		`ctx.RenderChild(w,`,
-		`"app.Badge"`,
+		`"step4test.Badge"`,
 	} {
 		if !strings.Contains(page.JS, want) {
 			t.Errorf("expected %q in NewClientPage JS:\n%s", want, page.JS)

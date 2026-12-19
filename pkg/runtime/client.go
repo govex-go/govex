@@ -25,7 +25,7 @@ var clientComponents struct {
 	names   map[reflect.Type]string
 	props   map[reflect.Type]bool // Components whose constructor takes parameters
 	js      map[string]string     // Root components by hashed name
-	childJS map[string]string     // Child components by "pkg.Comp"
+	childJS map[string]string     // Child components by "importpath.Comp"
 	intents map[string]string     // Pure flow intent functions by content hash
 }
 
