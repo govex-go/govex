@@ -47,6 +47,11 @@ func TestParsePackageTarget(t *testing.T) {
 			source: "git@github.com:acme/private-pkg.git",
 			ver:    "v0.2.0",
 		},
+		{
+			raw:    "git@example.com:pkg.git",
+			kind:   "git",
+			source: "git@example.com:pkg.git",
+		},
 	}
 
 	for _, tc := range cases {
@@ -197,7 +202,10 @@ func buildTestTarGz(t *testing.T, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-func TestRunAddTransitiveDependenciesDeduplicated(t *testing.T) {
+// newTransitiveFixture serves a "card" archive whose _mod.lock depends on a
+// "badge" archive, and returns a project directory with an App using card.
+func newTransitiveFixture(t *testing.T) (projDir, cardURL, badgeURL string) {
+	t.Helper()
 	badgeArchive := buildTestTarGz(t, map[string]string{
 		"vex-badge-0.1.0/_mod.gox": `pkg {
     name  -> "badge"
@@ -231,10 +239,10 @@ export component Badge(label string) {
 			http.NotFound(w, r)
 		}
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 
-	badgeURL := srv.URL + "/vex-badge-0.1.0.tar.gz"
-	cardURL := srv.URL + "/vex-card-0.1.0.tar.gz"
+	badgeURL = srv.URL + "/vex-badge-0.1.0.tar.gz"
+	cardURL = srv.URL + "/vex-card-0.1.0.tar.gz"
 
 	cardArchive = buildTestTarGz(t, map[string]string{
 		"vex-card-0.1.0/_mod.gox": `pkg {
@@ -277,7 +285,7 @@ export component Card(title string) {
 `,
 	})
 
-	projDir := t.TempDir()
+	projDir = t.TempDir()
 	if err := os.WriteFile(filepath.Join(projDir, "go.mod"), []byte("module example.com/transitive\n\ngo 1.24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -298,6 +306,11 @@ export component App() {
 	if err := os.WriteFile(filepath.Join(projDir, "core", "App.gox"), []byte(appGox), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return projDir, cardURL, badgeURL
+}
+
+func TestRunAddTransitiveDependenciesDeduplicated(t *testing.T) {
+	projDir, cardURL, badgeURL := newTransitiveFixture(t)
 
 	if err := RunAdd([]string{cardURL, "--as", "card", projDir}); err != nil {
 		t.Fatalf("RunAdd(card) failed: %v", err)
@@ -350,5 +363,59 @@ export component App() {
 	}
 	if _, err := b.Build(filepath.Join(projDir, "app-bin"), false); err != nil {
 		t.Fatalf("Build failed: %v", err)
+	}
+}
+
+func TestRunInstallRewritesTransitiveAliases(t *testing.T) {
+	projDir, cardURL, _ := newTransitiveFixture(t)
+	if err := RunAdd([]string{cardURL, "--as", "card", projDir}); err != nil {
+		t.Fatalf("RunAdd(card) failed: %v", err)
+	}
+	lf, err := modfile.LoadLock(projDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBadge := "../" + filepath.Base(lf.Packages["badge"].Path) + "/"
+
+	// Simulate a fresh clone: only _mod.gox and _mod.lock survive.
+	if err := os.RemoveAll(filepath.Join(projDir, ".gox")); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunInstall([]string{projDir}); err != nil {
+		t.Fatalf("RunInstall failed: %v", err)
+	}
+
+	cardMF, err := modfile.Load(filepath.Join(projDir, filepath.FromSlash(lf.Packages["card"].Path)))
+	if err != nil {
+		t.Fatalf("modfile.Load(card) failed: %v", err)
+	}
+	if got := cardMF.Aliases["badge"]; got != wantBadge {
+		t.Fatalf("card's badge alias after install = %q, want %q", got, wantBadge)
+	}
+
+	b, err := NewBuilder(projDir)
+	if err != nil {
+		t.Fatalf("NewBuilder failed: %v", err)
+	}
+	if _, err := b.Check(); err != nil {
+		t.Fatalf("Check after install failed: %v", err)
+	}
+}
+
+func TestSplitVersionSuffix(t *testing.T) {
+	cases := []struct{ in, src, ver string }{
+		{"github.com/acme/pkg@v1.0.0", "github.com/acme/pkg", "v1.0.0"},
+		{"github.com/acme/pkg", "github.com/acme/pkg", ""},
+		{"git@github.com:acme/pkg.git@v0.2.0", "git@github.com:acme/pkg.git", "v0.2.0"},
+		{"git@example.com:pkg.git", "git@example.com:pkg.git", ""},
+		{"git@example.com:pkg.git@v1.2.3", "git@example.com:pkg.git", "v1.2.3"},
+		{"ssh://git@example.com/acme/pkg.git", "ssh://git@example.com/acme/pkg.git", ""},
+		{"ssh://git@example.com/acme/pkg.git@v1", "ssh://git@example.com/acme/pkg.git", "v1"},
+	}
+	for _, tc := range cases {
+		src, ver := splitVersionSuffix(tc.in)
+		if src != tc.src || ver != tc.ver {
+			t.Errorf("splitVersionSuffix(%q) = (%q, %q), want (%q, %q)", tc.in, src, ver, tc.src, tc.ver)
+		}
 	}
 }

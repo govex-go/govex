@@ -398,6 +398,20 @@ func RunInstall(args []string) error {
 		restored++
 		fmt.Printf("  %s Installed %s (%s)\n", Green("✓"), Bold(alias), lp.Version)
 	}
+
+	// Point each package's transitive aliases at its sibling `../<dir>/`, as
+	// RunAdd does. This runs once every locked package is on disk, so the
+	// lookups reuse the integrity-checked copies instead of fetching again.
+	for _, alias := range aliases {
+		pkgDir := filepath.Join(absDir, filepath.FromSlash(lf.Packages[alias].Path))
+		pkgMF, err := loadRawModFile(pkgDir)
+		if err != nil {
+			return fmt.Errorf("install %s: %w", alias, err)
+		}
+		if err := resolveTransitiveDeps(absDir, nil, pkgDir, pkgMF, lf, make(map[string]bool)); err != nil {
+			return fmt.Errorf("install %s: %w", alias, err)
+		}
+	}
 	if restored == 0 {
 		fmt.Println("All locked packages are already up to date.")
 	}
@@ -500,10 +514,19 @@ func parsePackageTarget(raw string) (parsedTarget, error) {
 }
 
 func splitVersionSuffix(s string) (string, string) {
-	// Only treat `@` after the first `/` (or after `git@host:path`) as a version separator.
-	slash := strings.IndexByte(s, '/')
+	// Only an `@` inside the path part is a version separator, so a `user@`
+	// in `ssh://user@host/path` or `user@host:path` is left alone.
+	pathStart := strings.IndexByte(s, '/')
+	if scheme := strings.Index(s, "://"); scheme != -1 {
+		pathStart = len(s)
+		if slash := strings.IndexByte(s[scheme+3:], '/'); slash != -1 {
+			pathStart = scheme + 3 + slash
+		}
+	} else if colon := strings.IndexByte(s, ':'); colon != -1 && (pathStart == -1 || colon < pathStart) {
+		pathStart = colon
+	}
 	at := strings.LastIndexByte(s, '@')
-	if at > slash && at != -1 {
+	if at > pathStart && at != -1 {
 		return s[:at], s[at+1:]
 	}
 	return s, ""
