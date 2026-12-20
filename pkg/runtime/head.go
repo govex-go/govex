@@ -40,19 +40,28 @@ func (c *Context) SetProperty(property, content string) {
 }
 
 // SetCanonical sets (or replaces) the <link rel="canonical"> tag for the route.
+// Unsafe URL schemes are rejected via sanitizeURL; an empty or unsafe href is ignored.
 func (c *Context) SetCanonical(href string) {
 	if c == nil {
 		return
 	}
+	safe := strings.TrimSpace(sanitizeURL(href))
+	if safe == "" {
+		return
+	}
 	c.upsertHead(HeadTag{
 		Key:  "link:rel:canonical",
-		HTML: `<link rel="canonical" href="` + html.EscapeString(href) + `" />`,
+		HTML: `<link rel="canonical" href="` + html.EscapeString(safe) + `" />`,
 	})
 }
 
 // SetHeadHTML appends raw <head> elements for the current render. Each element
 // is parsed and keyed so it can override a matching tag from `_app.gox` (for
 // example a raw <meta property="og:title"> replaces the shared one).
+//
+// Security: fragment is injected as raw HTML into <head> without sanitization.
+// Never pass untrusted user input to SetHeadHTML or SetHead; use SetMeta,
+// SetProperty, or SetCanonical for dynamic values instead.
 func (c *Context) SetHeadHTML(fragment string) {
 	if c == nil || strings.TrimSpace(fragment) == "" {
 		return

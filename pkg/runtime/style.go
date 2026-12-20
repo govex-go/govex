@@ -52,6 +52,11 @@ func (c *Context) CollectedCSS() string {
 // WriteClassAndStyle writes merged HTML class/style attributes for an element.
 // When styleVal implements RuleStyle with HasRules(), it registers the compiled CSS class on ctx
 // and merges it with any explicit classVal into a single `class="..."` attribute without inline `style`.
+//
+// Security: when styleVal is a raw string (or non-RuleStyle value), it is HTML-attribute-escaped
+// and emitted directly as an inline `style="..."` attribute without CSS property or URL sanitization.
+// Never pass untrusted user input as a raw string `style={...}` value; prefer typed `styles.Style`
+// values or validate against an allowlist first.
 func WriteClassAndStyle(w io.Writer, ctx *Context, classVal, styleVal any) error {
 	classStr := strings.TrimSpace(valueToString(classVal))
 

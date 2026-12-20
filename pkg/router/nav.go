@@ -127,6 +127,8 @@ func (n *Nav) SetCanonical(href string) {
 
 // SetHeadHTML appends raw <head> elements for the current route. Matching tags
 // from `_app.gox` (same meta name/property or link rel) are replaced.
+// Never pass untrusted user input to SetHeadHTML or SetHead; fragment is injected
+// as raw HTML into <head> without sanitization.
 func (n *Nav) SetHeadHTML(fragment string) {
 	if n == nil || n.ctx == nil {
 		return

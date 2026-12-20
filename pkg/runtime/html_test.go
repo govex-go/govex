@@ -40,3 +40,27 @@ func TestWriteAttrBooleans(t *testing.T) {
 		}
 	}
 }
+
+func TestSetCanonicalSanitizesURL(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		href string
+		want string
+	}{
+		{"https", "https://example.com/docs?a=1&b=2", `<link rel="canonical" href="https://example.com/docs?a=1&amp;b=2" />`},
+		{"relative", "/guides/intro", `<link rel="canonical" href="/guides/intro" />`},
+		{"javascript", "javascript:alert(1)", ""},
+		{"mixed-case-ws", " \tJaVaScRiPt:alert(1)", ""},
+		{"vbscript", "vbscript:msgbox(1)", ""},
+		{"unsafe-data", "data:text/html,<script>alert(1)</script>", ""},
+		{"empty", "   ", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext()
+			ctx.SetCanonical(tc.href)
+			if got := ctx.CurrentHeadHTML(); got != tc.want {
+				t.Errorf("SetCanonical(%q): got %q, want %q", tc.href, got, tc.want)
+			}
+		})
+	}
+}

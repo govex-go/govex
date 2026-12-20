@@ -332,6 +332,7 @@ go load()
 - For fullstack apps, place shared backend packages under `server/` (recommended) rather than `internal/` if you don't have a root `main.go` (auto-generated builds run as `__gox_internal__` and cannot import `<mod>/internal/...`, reported as `E040`).
 - WebSocket upgrades are same-origin by default; `App.AllowedOrigins` and `App.CheckOrigin` customise it. Messages are size-limited and rate-limited per connection.
 - Authentication: use ordinary Go middleware and route guards. Do not trust client-sent values: every handler argument comes from the browser.
+- Raw HTML and CSS sinks: never pass untrusted user input to `runtime.HTML`, `SetHeadHTML`/`SetHead` (injects raw HTML into `<head>`), or raw string `style={...}` (written to `style="..."` without CSS sanitization). Prefer `SetMeta`/`SetProperty`/`SetCanonical` and typed `styles.Style` values.
 
 ## Experimental (check the repo before relying on it)
 
