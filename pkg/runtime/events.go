@@ -136,6 +136,33 @@ func (c *Context) Navigate(target string, replace bool) {
 	c.MarkDirty()
 }
 
+// Emit queues a one-shot server-to-browser event delivered in the next WebSocket patch
+// and dispatched in the browser as `CustomEvent("gox:" + name, { detail: payload })`.
+func (c *Context) Emit(name string, payload any) {
+	if c == nil || name == "" {
+		return
+	}
+	c.mu.Lock()
+	c.emitted = append(c.emitted, EmittedEvent{Name: name, Payload: payload})
+	c.mu.Unlock()
+	c.MarkDirty()
+}
+
+// PopEmittedEvents drains and returns any pending events queued via Emit.
+func (c *Context) PopEmittedEvents() []EmittedEvent {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.emitted) == 0 {
+		return nil
+	}
+	out := c.emitted
+	c.emitted = nil
+	return out
+}
+
 func splitPathAndQuery(raw string) (string, string) {
 	if raw == "" {
 		return "/", ""

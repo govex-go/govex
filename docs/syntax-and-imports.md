@@ -118,6 +118,13 @@ from "css" use { "reset.css", "theme.css" }
   })
   ```
   Runs once when the component first mounts (ideal for initial background fetches without a manual `initialized` state flag).
+- **Server-to-browser events (`ctx.Emit`)**:
+  ```go
+  ctx.Update(func() {
+      ctx.Emit("toast", map[string]any{"text": "Saved!"})
+  })
+  ```
+  Delivers one-shot events in the next WebSocket patch and dispatches them in the browser as `window.dispatchEvent(new CustomEvent("gox:" + name, { detail: payload }))`.
 - **JSX fragments (`<>...</>`) & nested `@go(...)`**:
   Return multiple sibling nodes or control-flow blocks without extra wrapper elements using `<>...</>`, and nest `@go(...)` blocks cleanly inside other `@go(...)` blocks.
 - **Decentralized global/session flows (`flow`, `derived flow`)**:

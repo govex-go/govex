@@ -36,24 +36,25 @@ type clientMessage struct {
 }
 
 type serverMessage struct {
-	Type     string         `json:"type"`
-	ID       string         `json:"id,omitempty"`
-	Ack      uint64         `json:"ack,omitempty"`
-	Target   string         `json:"target,omitempty"`
-	HTML     string         `json:"html,omitempty"`
-	Keep     *[2]int        `json:"keep,omitempty"`  // See splitPatch
-	Parts    []patchPart    `json:"parts,omitempty"` // Instead of HTML, see diffPage
-	Gen      int64          `json:"gen,omitempty"`   // Numbers each version of the page HTML
-	CSS      *string        `json:"css,omitempty"`
-	Title    string         `json:"title,omitempty"`
-	Head     *string        `json:"head,omitempty"`
-	URL      string         `json:"url,omitempty"`
-	Replace  bool           `json:"replace,omitempty"`
-	Nav      bool           `json:"nav,omitempty"`
-	Viewport bool           `json:"viewport,omitempty"`
-	Code     string         `json:"code,omitempty"`
-	Vars     map[string]any `json:"vars,omitempty"`
-	Message  string         `json:"message,omitempty"`
+	Type     string               `json:"type"`
+	ID       string               `json:"id,omitempty"`
+	Ack      uint64               `json:"ack,omitempty"`
+	Target   string               `json:"target,omitempty"`
+	HTML     string               `json:"html,omitempty"`
+	Keep     *[2]int              `json:"keep,omitempty"`  // See splitPatch
+	Parts    []patchPart          `json:"parts,omitempty"` // Instead of HTML, see diffPage
+	Gen      int64                `json:"gen,omitempty"`   // Numbers each version of the page HTML
+	CSS      *string              `json:"css,omitempty"`
+	Title    string               `json:"title,omitempty"`
+	Head     *string              `json:"head,omitempty"`
+	URL      string               `json:"url,omitempty"`
+	Replace  bool                 `json:"replace,omitempty"`
+	Nav      bool                 `json:"nav,omitempty"`
+	Viewport bool                 `json:"viewport,omitempty"`
+	Events   []goxrt.EmittedEvent `json:"events,omitempty"`
+	Code     string               `json:"code,omitempty"`
+	Vars     map[string]any       `json:"vars,omitempty"`
+	Message  string               `json:"message,omitempty"`
 }
 
 type jsEvalResult struct {
