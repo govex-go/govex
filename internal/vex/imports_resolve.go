@@ -105,7 +105,14 @@ func (c *compiler) resolveNamedGoxImport(
 		var unexportedRoute *scannedRoute
 		var unexportedMod string
 
-		for modName, modInfo := range modules {
+		modNames := make([]string, 0, len(modules))
+		for modName := range modules {
+			modNames = append(modNames, modName)
+		}
+		sort.Strings(modNames)
+
+		for _, modName := range modNames {
+			modInfo := modules[modName]
 			if compInfo, ok := modInfo.Components[item.Name]; ok {
 				if compInfo.Exported {
 					foundMod = modName
@@ -158,18 +165,15 @@ func (c *compiler) resolveNamedGoxImport(
 		}
 
 		if c.opts.GenModule != "" {
-			c.resolvedImports = append(c.resolvedImports, resolvedGoxImport{
-				Alias: foundMod,
-				Path:  genImportPath(c.opts.GenModule, c.opts.GenPrefix, foundMod),
-			})
+			goAlias := c.ensureResolvedImport(foundMod, genImportPath(c.opts.GenModule, c.opts.GenPrefix, foundMod))
 			localName := item.Name
 			if item.Alias != "" {
 				localName = item.Alias
 			}
 			if isRouteSymbol {
-				c.routeSymbols[localName] = foundMod + "." + item.Name
+				c.routeSymbols[localName] = goAlias + "." + item.Name
 			} else {
-				c.compSymbols[localName] = foundMod + ".New" + item.Name
+				c.compSymbols[localName] = goAlias + ".New" + item.Name
 				c.compParams[localName] = foundParams
 			}
 		}

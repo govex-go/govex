@@ -247,8 +247,15 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 					Hints:    hints,
 				}
 			}
-			ctor = ns + ".New" + sym
-			targetParams = compInfo.Params
+			if surf, isEncap := c.nsEncapSurfaces[ns]; isEncap {
+				expSym := surf.Components[sym]
+				goAlias := c.ensureEncapSymbolImport(ns, surf, expSym)
+				ctor = goAlias + ".New" + expSym.OrigName
+				targetParams = expSym.Params
+			} else {
+				ctor = ns + ".New" + sym
+				targetParams = compInfo.Params
+			}
 		}
 	}
 

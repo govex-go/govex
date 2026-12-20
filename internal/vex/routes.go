@@ -402,6 +402,11 @@ func (c *compiler) resolveRouteTarget(target string, line int) (string, bool, *d
 						Hints:    []string{fmt.Sprintf("add \"export\" before \"routes %s\" (%s:%d)", sym, filepath.Base(rb.File), rb.Line)},
 					}
 				}
+				if surf, isEncap := c.nsEncapSurfaces[ns]; isEncap {
+					expSym := surf.Routes[sym]
+					goAlias := c.ensureEncapSymbolImport(ns, surf, expSym)
+					return goAlias + "." + expSym.OrigName, true, nil
+				}
 				return ns + "." + sym, true, nil
 			}
 		}
@@ -428,6 +433,11 @@ func (c *compiler) resolveComponentTarget(target string, line int, errs *diag.Li
 						Hints:    []string{fmt.Sprintf("add \"export\" before \"component %s\" (%s:%d)", sym, filepath.Base(compInfo.File), compInfo.Line)},
 					})
 					return "", nil, false
+				}
+				if surf, isEncap := c.nsEncapSurfaces[ns]; isEncap {
+					expSym := surf.Components[sym]
+					goAlias := c.ensureEncapSymbolImport(ns, surf, expSym)
+					return goAlias + ".New" + expSym.OrigName, compInfo.Params, true
 				}
 				return ns + ".New" + sym, compInfo.Params, true
 			}

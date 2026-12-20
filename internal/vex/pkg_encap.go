@@ -84,10 +84,11 @@ func checkPackageSubpathBypass(mf *modfile.ModFile, impFrom string) (baseAlias, 
 }
 
 type exportedSymbol struct {
-	ModName  string
-	OrigName string
-	Params   []parser.Param
-	IsRoute  bool
+	GenPrefix string
+	ModName   string
+	OrigName  string
+	Params    []parser.Param
+	IsRoute   bool
 }
 
 type packageSurface struct {
@@ -98,21 +99,77 @@ type packageSurface struct {
 	CSSFiles   map[string]string // requested file name -> resolved absolute file path
 }
 
+func sortedMapKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func packageRootKey(dir string) string {
+	clean := filepath.Clean(dir)
+	if abs, err := filepath.Abs(clean); err == nil {
+		return abs
+	}
+	return clean
+}
+
+func recordExportedSymbol(
+	dst map[string]exportedSymbol,
+	kind string,
+	exposed string,
+	sym exportedSymbol,
+	file string,
+	line int,
+	errs *diag.List,
+) {
+	if prev, exists := dst[exposed]; exists {
+		*errs = append(*errs, diag.Diagnostic{
+			File:     file,
+			Line:     line,
+			Code:     "E035",
+			Severity: diag.Error,
+			Message: fmt.Sprintf(
+				"duplicate exported %s %q in package entry (already exported from %s.%s, conflicting with %s.%s)",
+				kind, exposed, prev.ModName, prev.OrigName, sym.ModName, sym.OrigName,
+			),
+		})
+		return
+	}
+	dst[exposed] = sym
+}
+
 func resolvePackageSurface(pkgMF *modfile.ModFile, opts Options) (*packageSurface, diag.List) {
 	if opts.Scans == nil {
-		return resolvePackageSurfaceUncached(pkgMF, opts)
+		return resolvePackageSurfaceUncached(pkgMF, opts, make(map[string]bool))
 	}
 	// Consumers load separate ModFile instances for the same package.
 	key := struct{ root, entry string }{pkgMF.RootDir, pkgMF.EntryPath()}
 	resolve, _ := opts.Scans.surfaces.LoadOrStore(key, sync.OnceValues(func() (*packageSurface, diag.List) {
-		return resolvePackageSurfaceUncached(pkgMF, opts)
+		return resolvePackageSurfaceUncached(pkgMF, opts, make(map[string]bool))
 	}))
 	return resolve.(func() (*packageSurface, diag.List))()
 }
 
-func resolvePackageSurfaceUncached(pkgMF *modfile.ModFile, opts Options) (*packageSurface, diag.List) {
+func resolvePackageSurfaceUncached(pkgMF *modfile.ModFile, opts Options, visiting map[string]bool) (*packageSurface, diag.List) {
 	var errs diag.List
 	entryPath := pkgMF.EntryPath()
+	rootKey := packageRootKey(pkgMF.RootDir)
+	if visiting[rootKey] {
+		errs = append(errs, diag.Diagnostic{
+			File:     entryPath,
+			Line:     1,
+			Code:     "E032",
+			Severity: diag.Error,
+			Message:  fmt.Sprintf("package re-export cycle involving %q", pkgMF.RootDir),
+		})
+		return nil, errs
+	}
+	visiting[rootKey] = true
+	defer delete(visiting, rootKey)
+
 	entryAST, err := opts.parseFile(entryPath)
 	if err != nil {
 		errs = append(errs, diag.Diagnostic{
@@ -136,20 +193,22 @@ func resolvePackageSurfaceUncached(pkgMF *modfile.ModFile, opts Options) (*packa
 
 	for _, comp := range entryAST.Components {
 		if comp.Exported {
-			surface.Components[comp.Name] = exportedSymbol{
-				ModName:  entryMod,
-				OrigName: comp.Name,
-				Params:   comp.Params,
-			}
+			recordExportedSymbol(surface.Components, "component", comp.Name, exportedSymbol{
+				GenPrefix: surface.GenPrefix,
+				ModName:   entryMod,
+				OrigName:  comp.Name,
+				Params:    comp.Params,
+			}, entryPath, comp.Line, &errs)
 		}
 	}
 	for _, rb := range entryAST.Routes {
 		if rb.Exported {
-			surface.Routes[rb.Name] = exportedSymbol{
-				ModName:  entryMod,
-				OrigName: rb.Name,
-				IsRoute:  true,
-			}
+			recordExportedSymbol(surface.Routes, "route", rb.Name, exportedSymbol{
+				GenPrefix: surface.GenPrefix,
+				ModName:   entryMod,
+				OrigName:  rb.Name,
+				IsRoute:   true,
+			}, entryPath, rb.Line, &errs)
 		}
 	}
 
@@ -163,6 +222,17 @@ func resolvePackageSurfaceUncached(pkgMF *modfile.ModFile, opts Options) (*packa
 		if !imp.IsExport {
 			continue
 		}
+		if baseAlias, pkgName, blocked := checkPackageSubpathBypass(pkgMF, imp.From); blocked {
+			errs = append(errs, diag.Diagnostic{
+				File:     entryPath,
+				Line:     imp.Line,
+				Code:     "E036",
+				Severity: diag.Error,
+				Message:  fmt.Sprintf("cannot import internal subpath %q of encapsulated package %q", imp.From, pkgName),
+				Hints:    []string{fmt.Sprintf("import from %q directly", baseAlias)},
+			})
+			continue
+		}
 		targetPath, rErr := pkgMF.Resolve(imp.From)
 		if rErr != nil {
 			errs = append(errs, diag.Diagnostic{
@@ -172,6 +242,61 @@ func resolvePackageSurfaceUncached(pkgMF *modfile.ModFile, opts Options) (*packa
 				Severity: diag.Error,
 				Message:  fmt.Sprintf("unknown alias %q in package entry %s", imp.From, pkgMF.FileName),
 			})
+			continue
+		}
+		if subMF, isEncap := loadPackageModFile(targetPath); isEncap {
+			subSurface, subErrs := resolvePackageSurfaceUncached(subMF, pkgOpts, visiting)
+			if subErrs.HasErrors() {
+				errs = append(errs, subErrs...)
+				continue
+			}
+			if imp.IsCSS {
+				for _, f := range imp.Files {
+					fullPath, ok := subSurface.CSSFiles[f]
+					if !ok {
+						errs = append(errs, diag.Diagnostic{
+							File:     entryPath,
+							Line:     imp.Line,
+							Code:     "E004",
+							Severity: diag.Error,
+							Message:  fmt.Sprintf("CSS file %q is not exported by package %q", f, imp.From),
+						})
+						continue
+					}
+					surface.CSSFiles[f] = fullPath
+				}
+				continue
+			}
+			if imp.IsWildcard {
+				for _, name := range sortedMapKeys(subSurface.Components) {
+					recordExportedSymbol(surface.Components, "component", name, subSurface.Components[name], entryPath, imp.Line, &errs)
+				}
+				for _, name := range sortedMapKeys(subSurface.Routes) {
+					recordExportedSymbol(surface.Routes, "route", name, subSurface.Routes[name], entryPath, imp.Line, &errs)
+				}
+				continue
+			}
+			for _, item := range imp.Items {
+				exposed := item.Name
+				if item.Alias != "" {
+					exposed = item.Alias
+				}
+				if sym, ok := subSurface.Components[item.Name]; ok {
+					recordExportedSymbol(surface.Components, "component", exposed, sym, entryPath, imp.Line, &errs)
+					continue
+				}
+				if sym, ok := subSurface.Routes[item.Name]; ok {
+					recordExportedSymbol(surface.Routes, "route", exposed, sym, entryPath, imp.Line, &errs)
+					continue
+				}
+				errs = append(errs, diag.Diagnostic{
+					File:     entryPath,
+					Line:     imp.Line,
+					Code:     "E031",
+					Severity: diag.Error,
+					Message:  fmt.Sprintf("%q is not exported by package %q", item.Name, imp.From),
+				})
+			}
 			continue
 		}
 		if imp.IsCSS {
@@ -184,30 +309,30 @@ func resolvePackageSurfaceUncached(pkgMF *modfile.ModFile, opts Options) (*packa
 			continue
 		}
 		modules := pkgOpts.scanGoxModules(targetPath)
+		modNames := sortedMapKeys(modules)
 		if imp.IsWildcard {
-			var modNames []string
-			for m := range modules {
-				modNames = append(modNames, m)
-			}
-			sort.Strings(modNames)
 			for _, m := range modNames {
 				modInfo := modules[m]
-				for name, compInfo := range modInfo.Components {
+				for _, name := range sortedMapKeys(modInfo.Components) {
+					compInfo := modInfo.Components[name]
 					if compInfo.Exported {
-						surface.Components[name] = exportedSymbol{
-							ModName:  m,
-							OrigName: name,
-							Params:   compInfo.Params,
-						}
+						recordExportedSymbol(surface.Components, "component", name, exportedSymbol{
+							GenPrefix: surface.GenPrefix,
+							ModName:   m,
+							OrigName:  name,
+							Params:    compInfo.Params,
+						}, entryPath, imp.Line, &errs)
 					}
 				}
-				for name, routeInfo := range modInfo.Routes {
+				for _, name := range sortedMapKeys(modInfo.Routes) {
+					routeInfo := modInfo.Routes[name]
 					if routeInfo.Exported {
-						surface.Routes[name] = exportedSymbol{
-							ModName:  m,
-							OrigName: name,
-							IsRoute:  true,
-						}
+						recordExportedSymbol(surface.Routes, "route", name, exportedSymbol{
+							GenPrefix: surface.GenPrefix,
+							ModName:   m,
+							OrigName:  name,
+							IsRoute:   true,
+						}, entryPath, imp.Line, &errs)
 					}
 				}
 			}
@@ -218,23 +343,36 @@ func resolvePackageSurfaceUncached(pkgMF *modfile.ModFile, opts Options) (*packa
 			if item.Alias != "" {
 				exposed = item.Alias
 			}
-			for m, modInfo := range modules {
+			found := false
+			for _, m := range modNames {
+				modInfo := modules[m]
 				if compInfo, ok := modInfo.Components[item.Name]; ok && compInfo.Exported {
-					surface.Components[exposed] = exportedSymbol{
-						ModName:  m,
-						OrigName: item.Name,
-						Params:   compInfo.Params,
-					}
-					break
+					recordExportedSymbol(surface.Components, "component", exposed, exportedSymbol{
+						GenPrefix: surface.GenPrefix,
+						ModName:   m,
+						OrigName:  item.Name,
+						Params:    compInfo.Params,
+					}, entryPath, imp.Line, &errs)
+					found = true
 				}
 				if routeInfo, ok := modInfo.Routes[item.Name]; ok && routeInfo.Exported {
-					surface.Routes[exposed] = exportedSymbol{
-						ModName:  m,
-						OrigName: item.Name,
-						IsRoute:  true,
-					}
-					break
+					recordExportedSymbol(surface.Routes, "route", exposed, exportedSymbol{
+						GenPrefix: surface.GenPrefix,
+						ModName:   m,
+						OrigName:  item.Name,
+						IsRoute:   true,
+					}, entryPath, imp.Line, &errs)
+					found = true
 				}
+			}
+			if !found {
+				errs = append(errs, diag.Diagnostic{
+					File:     entryPath,
+					Line:     imp.Line,
+					Code:     "E031",
+					Severity: diag.Error,
+					Message:  fmt.Sprintf("%q is not exported by module %q", item.Name, imp.From),
+				})
 			}
 		}
 	}
@@ -270,6 +408,35 @@ func (c *compiler) isPackageEntryFile() bool {
 	return filepath.Clean(c.opts.SourceFile) == filepath.Clean(c.opts.ModFile.EntryPath())
 }
 
+func (c *compiler) initReexportTracker() {
+	if c.reexportedComps != nil {
+		return
+	}
+	c.reexportedComps = make(map[string]exportedSymbol)
+	c.reexportedRoutes = make(map[string]exportedSymbol)
+	entryMod := EffectiveModuleName(c.opts.SourceFile, c.file.Module, c.opts.ModFile)
+	for _, comp := range c.file.Components {
+		if comp.Exported {
+			c.reexportedComps[comp.Name] = exportedSymbol{
+				GenPrefix: c.opts.GenPrefix,
+				ModName:   entryMod,
+				OrigName:  comp.Name,
+				Params:    comp.Params,
+			}
+		}
+	}
+	for _, rb := range c.file.Routes {
+		if rb.Exported {
+			c.reexportedRoutes[rb.Name] = exportedSymbol{
+				GenPrefix: c.opts.GenPrefix,
+				ModName:   entryMod,
+				OrigName:  rb.Name,
+				IsRoute:   true,
+			}
+		}
+	}
+}
+
 func (c *compiler) validateReexport(imp parser.GoxImport, targetPath string, errs *diag.List) {
 	if !c.isPackageEntryFile() {
 		*errs = append(*errs, diag.Diagnostic{
@@ -281,6 +448,72 @@ func (c *compiler) validateReexport(imp parser.GoxImport, targetPath string, err
 		})
 		return
 	}
+	c.initReexportTracker()
+
+	if subMF, isEncap := loadPackageModFile(targetPath); isEncap {
+		visiting := map[string]bool{packageRootKey(c.opts.ModFile.RootDir): true}
+		subSurface, subErrs := resolvePackageSurfaceUncached(subMF, c.opts, visiting)
+		if subErrs.HasErrors() {
+			*errs = append(*errs, subErrs...)
+			return
+		}
+		if imp.IsCSS {
+			for _, fileName := range imp.Files {
+				if _, ok := subSurface.CSSFiles[fileName]; !ok {
+					*errs = append(*errs, diag.Diagnostic{
+						File:     c.diagFile(),
+						Line:     imp.Line,
+						Code:     "E004",
+						Severity: diag.Error,
+						Message:  fmt.Sprintf("CSS file %q is not exported by package %q", fileName, imp.From),
+					})
+				}
+			}
+			return
+		}
+		if imp.IsWildcard {
+			if len(subSurface.Components) == 0 && len(subSurface.Routes) == 0 {
+				*errs = append(*errs, diag.Diagnostic{
+					File:     c.diagFile(),
+					Line:     imp.Line,
+					Code:     "E031",
+					Severity: diag.Error,
+					Message:  fmt.Sprintf("package %q has no exported components or routes for 'export *'", imp.From),
+				})
+				return
+			}
+			for _, name := range sortedMapKeys(subSurface.Components) {
+				recordExportedSymbol(c.reexportedComps, "component", name, subSurface.Components[name], c.diagFile(), imp.Line, errs)
+			}
+			for _, name := range sortedMapKeys(subSurface.Routes) {
+				recordExportedSymbol(c.reexportedRoutes, "route", name, subSurface.Routes[name], c.diagFile(), imp.Line, errs)
+			}
+			return
+		}
+		for _, item := range imp.Items {
+			exposed := item.Name
+			if item.Alias != "" {
+				exposed = item.Alias
+			}
+			if sym, ok := subSurface.Components[item.Name]; ok {
+				recordExportedSymbol(c.reexportedComps, "component", exposed, sym, c.diagFile(), imp.Line, errs)
+				continue
+			}
+			if sym, ok := subSurface.Routes[item.Name]; ok {
+				recordExportedSymbol(c.reexportedRoutes, "route", exposed, sym, c.diagFile(), imp.Line, errs)
+				continue
+			}
+			*errs = append(*errs, diag.Diagnostic{
+				File:     c.diagFile(),
+				Line:     imp.Line,
+				Code:     "E031",
+				Severity: diag.Error,
+				Message:  fmt.Sprintf("%q is not exported by package %q", item.Name, imp.From),
+			})
+		}
+		return
+	}
+
 	if imp.IsCSS {
 		c.resolveCSSImport(imp, targetPath, errs)
 		return
@@ -296,32 +529,126 @@ func (c *compiler) validateReexport(imp parser.GoxImport, targetPath string, err
 		})
 		return
 	}
+	modNames := sortedMapKeys(modules)
 	if imp.IsWildcard {
-		for _, modInfo := range modules {
-			for _, comp := range modInfo.Components {
+		hasAny := false
+		for _, m := range modNames {
+			modInfo := modules[m]
+			for _, name := range sortedMapKeys(modInfo.Components) {
+				comp := modInfo.Components[name]
 				if comp.Exported {
-					return
+					hasAny = true
+					recordExportedSymbol(c.reexportedComps, "component", name, exportedSymbol{
+						GenPrefix: c.opts.GenPrefix,
+						ModName:   m,
+						OrigName:  name,
+						Params:    comp.Params,
+					}, c.diagFile(), imp.Line, errs)
 				}
 			}
-			for _, rb := range modInfo.Routes {
+			for _, name := range sortedMapKeys(modInfo.Routes) {
+				rb := modInfo.Routes[name]
 				if rb.Exported {
-					return
+					hasAny = true
+					recordExportedSymbol(c.reexportedRoutes, "route", name, exportedSymbol{
+						GenPrefix: c.opts.GenPrefix,
+						ModName:   m,
+						OrigName:  name,
+						IsRoute:   true,
+					}, c.diagFile(), imp.Line, errs)
 				}
 			}
 		}
-		*errs = append(*errs, diag.Diagnostic{
-			File:     c.diagFile(),
-			Line:     imp.Line,
-			Code:     "E031",
-			Severity: diag.Error,
-			Message:  fmt.Sprintf("module %q has no exported components or routes for 'export *'", imp.From),
-		})
+		if !hasAny {
+			*errs = append(*errs, diag.Diagnostic{
+				File:     c.diagFile(),
+				Line:     imp.Line,
+				Code:     "E031",
+				Severity: diag.Error,
+				Message:  fmt.Sprintf("module %q has no exported components or routes for 'export *'", imp.From),
+			})
+		}
 		return
 	}
-	// Validate named re-exports without injecting them into the entry file's local render scope.
-	savedImports := c.resolvedImports
-	c.resolveNamedGoxImport(imp, modules, errs)
-	c.resolvedImports = savedImports
+	// Validate named re-exports deterministically without mutating local render scope.
+	for _, item := range imp.Items {
+		exposed := item.Name
+		if item.Alias != "" {
+			exposed = item.Alias
+		}
+		found := false
+		var unexported *scannedComp
+		var unexportedRoute *scannedRoute
+		var unexportedMod string
+
+		for _, m := range modNames {
+			modInfo := modules[m]
+			if compInfo, ok := modInfo.Components[item.Name]; ok {
+				if compInfo.Exported {
+					recordExportedSymbol(c.reexportedComps, "component", exposed, exportedSymbol{
+						GenPrefix: c.opts.GenPrefix,
+						ModName:   m,
+						OrigName:  item.Name,
+						Params:    compInfo.Params,
+					}, c.diagFile(), imp.Line, errs)
+					found = true
+				} else if unexported == nil {
+					cp := compInfo
+					unexported = &cp
+					unexportedMod = m
+				}
+			}
+			if routeInfo, ok := modInfo.Routes[item.Name]; ok {
+				if routeInfo.Exported {
+					recordExportedSymbol(c.reexportedRoutes, "route", exposed, exportedSymbol{
+						GenPrefix: c.opts.GenPrefix,
+						ModName:   m,
+						OrigName:  item.Name,
+						IsRoute:   true,
+					}, c.diagFile(), imp.Line, errs)
+					found = true
+				} else if unexportedRoute == nil {
+					cp := routeInfo
+					unexportedRoute = &cp
+					unexportedMod = m
+				}
+			}
+		}
+		if !found {
+			var hints []string
+			modLabel := imp.From
+			if unexported != nil {
+				modLabel = unexportedMod
+				hints = append(hints, fmt.Sprintf("add \"export\" before \"component %s\" (%s:%d)", item.Name, filepath.Base(unexported.File), unexported.Line))
+			} else if unexportedRoute != nil {
+				modLabel = unexportedMod
+				hints = append(hints, fmt.Sprintf("add \"export\" before \"routes %s\" (%s:%d)", item.Name, filepath.Base(unexportedRoute.File), unexportedRoute.Line))
+			}
+			*errs = append(*errs, diag.Diagnostic{
+				File:     c.diagFile(),
+				Line:     imp.Line,
+				Code:     "E031",
+				Severity: diag.Error,
+				Message:  fmt.Sprintf("%q is not exported by module %q", item.Name, modLabel),
+				Hints:    hints,
+			})
+		}
+	}
+}
+
+func (c *compiler) ensureEncapSymbolImport(nsAlias string, surface *packageSurface, sym exportedSymbol) string {
+	prefix := sym.GenPrefix
+	if prefix == "" {
+		prefix = surface.GenPrefix
+	}
+	preferred := sym.ModName
+	if nsAlias != "" && prefix == surface.GenPrefix && sym.ModName == surface.ModName {
+		preferred = nsAlias
+	}
+	if c.opts.GenModule == "" {
+		return preferred
+	}
+	return c.ensureResolvedImport(preferred, genImportPath(c.opts.GenModule, prefix, sym.ModName))
 }
 
 func (c *compiler) resolveEncapsulatedImport(
@@ -361,22 +688,16 @@ func (c *compiler) resolveEncapsulatedImport(
 			}
 			if sym, ok := surface.Components[item.Name]; ok {
 				if c.opts.GenModule != "" {
-					c.resolvedImports = append(c.resolvedImports, resolvedGoxImport{
-						Alias: sym.ModName,
-						Path:  genImportPath(c.opts.GenModule, surface.GenPrefix, sym.ModName),
-					})
-					c.compSymbols[localName] = sym.ModName + ".New" + sym.OrigName
+					goAlias := c.ensureEncapSymbolImport("", surface, sym)
+					c.compSymbols[localName] = goAlias + ".New" + sym.OrigName
 					c.compParams[localName] = sym.Params
 				}
 				continue
 			}
 			if sym, ok := surface.Routes[item.Name]; ok {
 				if c.opts.GenModule != "" {
-					c.resolvedImports = append(c.resolvedImports, resolvedGoxImport{
-						Alias: sym.ModName,
-						Path:  genImportPath(c.opts.GenModule, surface.GenPrefix, sym.ModName),
-					})
-					c.routeSymbols[localName] = sym.ModName + "." + sym.OrigName
+					goAlias := c.ensureEncapSymbolImport("", surface, sym)
+					c.routeSymbols[localName] = goAlias + "." + sym.OrigName
 				}
 				continue
 			}
@@ -417,14 +738,27 @@ func (c *compiler) resolveEncapsulatedImport(
 		})
 		return
 	}
-	if c.opts.GenModule != "" {
-		localAlias := item.Name
-		if item.Alias != "" {
-			localAlias = item.Alias
-		}
-		c.resolvedImports = append(c.resolvedImports, resolvedGoxImport{
-			Alias: localAlias,
-			Path:  genImportPath(c.opts.GenModule, surface.GenPrefix, surface.ModName),
-		})
+	localAlias := item.Name
+	if item.Alias != "" {
+		localAlias = item.Alias
 	}
+	modInfo := &scannedGoxModule{
+		Name:       surface.ModName,
+		Effective:  surface.ModName,
+		Components: make(map[string]scannedComp, len(surface.Components)),
+		Routes:     make(map[string]scannedRoute, len(surface.Routes)),
+	}
+	for name, sym := range surface.Components {
+		modInfo.Components[name] = scannedComp{
+			Exported: true,
+			Params:   sym.Params,
+		}
+	}
+	for name := range surface.Routes {
+		modInfo.Routes[name] = scannedRoute{
+			Exported: true,
+		}
+	}
+	c.nsModules[localAlias] = modInfo
+	c.nsEncapSurfaces[localAlias] = surface
 }

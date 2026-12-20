@@ -170,6 +170,9 @@ type compiler struct {
 	compParams        map[string][]parser.Param    // Named JSX Tag / local component -> declared Go params
 	routeSymbols      map[string]string            // Named Route -> Go builder func, e.g. "AdminRoutes" -> "admin.AdminRoutes"
 	nsModules         map[string]*scannedGoxModule // Namespace alias -> scanned module info (for `<ui.Header />`)
+	nsEncapSurfaces   map[string]*packageSurface   // Namespace alias -> encapsulated package surface
+	reexportedComps   map[string]exportedSymbol    // Package entry collision tracking for exported components
+	reexportedRoutes  map[string]exportedSymbol    // Package entry collision tracking for exported routes
 }
 
 func (c *compiler) compile() ([]byte, error) {
@@ -185,6 +188,7 @@ func (c *compiler) compile() ([]byte, error) {
 	c.compParams = make(map[string][]parser.Param)
 	c.routeSymbols = make(map[string]string)
 	c.nsModules = make(map[string]*scannedGoxModule)
+	c.nsEncapSurfaces = make(map[string]*packageSurface)
 	if err := c.validateAndResolveImports(); err != nil {
 		return nil, err
 	}

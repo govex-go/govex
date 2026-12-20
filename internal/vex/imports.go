@@ -16,6 +16,61 @@ type resolvedGoxImport struct {
 	Path  string
 }
 
+var reservedCompilerAliases = map[string]bool{
+	"io":        true,
+	"fmt":       true,
+	"strconv":   true,
+	"math":      true,
+	"json":      true,
+	"goxrt":     true,
+	"goxrouter": true,
+	"goxsrv":    true,
+}
+
+// ensureResolvedImport registers importPath in c.resolvedImports with a unique,
+// collision-free Go package alias derived from preferredAlias, reusing the existing
+// alias if importPath has already been registered.
+func (c *compiler) ensureResolvedImport(preferredAlias, importPath string) string {
+	for _, imp := range c.resolvedImports {
+		if imp.Path == importPath {
+			return imp.Alias
+		}
+	}
+	used := make(map[string]bool, len(c.resolvedImports)+len(c.file.GoImports)+len(reservedCompilerAliases))
+	for alias := range reservedCompilerAliases {
+		used[alias] = true
+	}
+	for _, imp := range c.resolvedImports {
+		if imp.Alias != "" {
+			used[imp.Alias] = true
+		}
+	}
+	for _, imp := range c.file.GoImports {
+		if imp.Alias == "_" || imp.Alias == "." {
+			continue
+		}
+		if imp.Alias != "" {
+			used[imp.Alias] = true
+			continue
+		}
+		used[path.Base(resolveBuiltinImport(imp.Path))] = true
+	}
+
+	base := preferredAlias
+	if base == "" {
+		base = path.Base(importPath)
+	}
+	alias := base
+	for i := 2; used[alias]; i++ {
+		alias = fmt.Sprintf("%s_%d", base, i)
+	}
+	c.resolvedImports = append(c.resolvedImports, resolvedGoxImport{
+		Alias: alias,
+		Path:  importPath,
+	})
+	return alias
+}
+
 func (c *compiler) emitImports() {
 	seen := make(map[string]bool)
 	c.buf.WriteString("import (\n")
