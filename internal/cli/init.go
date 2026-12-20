@@ -227,6 +227,9 @@ routes {
 
 import goxstyles "github.com/newoxanamerym/GoVex/pkg/styles"
 
+// When splitting styles across files, use named fields like Home HomeStyles
+// in a theme.Set struct so pages can reuse field names without ambiguity.
+
 // Official GoVex brand palette (cyan #00d4ff -> royal blue #0057ff + midnight navy #0b1120).
 // Keeping design tokens and reusable styles in a dedicated Go package keeps .gox components clean and readable.
 var (
@@ -700,6 +703,9 @@ func Register(app *server.App) {
 			content: `package theme
 
 import "govex/styles"
+
+// When splitting styles across files, use named fields like Home HomeStyles
+// in a theme.Set struct so pages can reuse field names without ambiguity.
 
 var Page = styles.Style{
 	MaxWidth: styles.Px(760),

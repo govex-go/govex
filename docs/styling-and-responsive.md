@@ -255,6 +255,27 @@ func Badge(bg string) goxstyles.Style {
 }
 ```
 
+#### Splitting a theme across files
+
+If `landing.style.go` and `home.style.go` both define a `BrandLogo` style, give each group a named field in `theme.Set`. This example uses the `goxstyles` import from the `theme` package above.
+
+```go
+type LandingStyles struct{ BrandLogo goxstyles.Style }
+type HomeStyles struct{ BrandLogo goxstyles.Style }
+
+type Set struct {
+    Landing LandingStyles
+    Home    HomeStyles
+}
+
+var Site = Set{
+    Landing: LandingStyles{BrandLogo: goxstyles.Style{Width: "160px"}},
+    Home:    HomeStyles{BrandLogo: goxstyles.Style{Width: "96px"}},
+}
+```
+
+Use `style={theme.Site.Home.BrandLogo}` on the home page and `style={theme.Site.Landing.BrandLogo}` on the landing page. If you embed both groups anonymously, `theme.Site.BrandLogo` can pass `govex check` but fail at `govex build` with an `ambiguous selector` error.
+
 ### 3. Importing from multiple `.gox` components
 
 `_mod.gox`:

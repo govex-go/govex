@@ -188,6 +188,7 @@ var Card = styles.Style{
 - Define `fade` with `styles.DefineKeyframes("name", map[string]styles.Style{"from": {...}, "to": {...}})`. Set `Keyframe` to `&fade` for one rule or `Keyframes` to `[]styles.Keyframes{fade, spin}` for several. Set `Animation` and add `ReducedMotion: styles.ReducedMotionNone()`.
 - Styles that read state must be built from `derived` values (W033).
 - Put shared styles in a plain Go package (`core/theme/styles.go`), not inline in components. `<style>`/classes/external CSS (`from "css" use "app.css"`) also work.
+- When splitting a theme across `*.style.go` files, give `theme.Set` named fields. For example, with `type Set struct { Landing LandingStyles; Home HomeStyles }` and `var Site Set`, use `theme.Site.Home.BrandLogo` or `theme.Site.Landing.BrandLogo`. If both groups define `BrandLogo`, embedding them anonymously can cause an ambiguous selector at build time even when `govex check` passes.
 - Dark mode is a `body.dark` class; toggle with `@js(document.body.classList.toggle("dark"))`.
 
 ## Routing (`_app.gox`)
