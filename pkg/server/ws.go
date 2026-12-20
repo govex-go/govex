@@ -124,7 +124,11 @@ func newWSRateLimiter(eventsPerSecond, burst int) *wsRateLimiter {
 }
 
 func (l *wsRateLimiter) allow() bool {
-	if l == nil {
+	return l.allowN(1)
+}
+
+func (l *wsRateLimiter) allowN(n int) bool {
+	if l == nil || n <= 0 {
 		return true
 	}
 	l.mu.Lock()
@@ -135,10 +139,11 @@ func (l *wsRateLimiter) allow() bool {
 		l.tokens = l.burst
 	}
 	l.last = now
-	if l.tokens < 1 {
+	cost := float64(n)
+	if l.tokens < cost {
 		return false
 	}
-	l.tokens--
+	l.tokens -= cost
 	return true
 }
 

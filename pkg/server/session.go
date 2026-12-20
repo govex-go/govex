@@ -104,6 +104,7 @@ type wsSession struct {
 	updateMu         sync.Mutex
 	pendingUpdates   []func() // ctx.Update callbacks waiting for the session worker, in queue order
 	workerAppliedSeq uint64
+	replayed         atomic.Bool // Enforces one-shot client replay per WebSocket session
 	evalSeq          atomic.Uint64
 	pendingMu        sync.Mutex
 	pending          map[string]chan jsEvalResult
@@ -293,16 +294,49 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 
 		case "replay":
-			// Never dropped: it holds what the visitor did in a component so far.
-			select {
-			case sess.events <- msg:
-			case <-ctx.Done():
-				return
-			}
+			sess.enqueueReplay(msg)
 
 		case "js_result":
 			sess.resolvePending(msg.ID, msg.Value, msg.Error)
 		}
+	}
+}
+
+// hasClientComponents reports whether the app registered client-side components.
+// Overridden in tests so global component registration is not mutated.
+var hasClientComponents = func() bool {
+	return goxrt.ClientScript() != ""
+}
+
+// enqueueReplay guards WebSocket "replay" messages against CPU amplification DoS
+// and read-loop stalls: it requires registered client-side components, charges the
+// per-connection rate limiter proportionally to the step count (ReadText already
+// charged 1 token), allows at most one replay per session, and drops under
+// backpressure rather than blocking the read loop indefinitely.
+func (s *wsSession) enqueueReplay(msg clientMessage) bool {
+	if !hasClientComponents() || len(msg.Steps) == 0 {
+		return false
+	}
+	if s.replayed.Load() {
+		return false
+	}
+	cost := len(msg.Steps)
+	if cost > maxReplaySteps {
+		cost = maxReplaySteps
+	}
+	if cost > 1 && s.ws != nil && !s.ws.limiter.allowN(cost-1) {
+		return false
+	}
+	if !s.replayed.CompareAndSwap(false, true) {
+		return false
+	}
+	select {
+	case s.events <- msg:
+		return true
+	default:
+		// Backpressure: do not stall the WebSocket read loop when the session queue is full.
+		s.replayed.Store(false)
+		return false
 	}
 }
 
