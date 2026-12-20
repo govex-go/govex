@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -605,13 +606,12 @@ func fetchPackageToDir(pt parsedTarget, destDir string) (resolvedVersion, commit
 	}
 
 	if pt.Kind == "forge" {
-		ver := pt.Version
-		if ver == "" {
-			ver = resolveForgeLatestVersion(pt)
+		if pt.Version == "" || pt.Version == "HEAD" {
+			pt.Version = resolveForgeLatestVersion(pt)
 		}
-		for _, urlCandidate := range forgeArchiveURLs(pt, ver) {
+		for _, urlCandidate := range forgeArchiveURLs(pt, pt.Version) {
 			if dlErr := downloadAndExtractArchive(urlCandidate, pt.Subpath, destDir); dlErr == nil {
-				return ver, "", nil
+				return pt.Version, "", nil
 			}
 		}
 	}
@@ -628,21 +628,43 @@ func fetchPackageToDir(pt parsedTarget, destDir string) (resolvedVersion, commit
 }
 
 func resolveForgeLatestVersion(pt parsedTarget) string {
-	if pt.Host == "github.com" {
-		apiURL := fmt.Sprintf("https://api.github.com/repos/%s/tags?per_page=1", pt.RepoPath)
-		client := &http.Client{Timeout: 10 * time.Second}
-		resp, err := client.Get(apiURL)
-		if err == nil {
-			defer resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				var tags []struct {
-					Name string `json:"name"`
-				}
-				if json.NewDecoder(resp.Body).Decode(&tags) == nil && len(tags) > 0 && tags[0].Name != "" {
-					return tags[0].Name
-				}
-			}
+	var tagsURL, repoURL string
+	switch pt.Host {
+	case "github.com":
+		// GitHub's archive endpoint accepts HEAD directly.
+		tagsURL = "https://api.github.com/repos/" + pt.RepoPath + "/tags?per_page=1"
+	case "gitlab.com":
+		repoURL = "https://gitlab.com/api/v4/projects/" + url.PathEscape(pt.RepoPath)
+		tagsURL = repoURL + "/repository/tags?per_page=1"
+	case "codeberg.org":
+		repoURL = "https://codeberg.org/api/v1/repos/" + pt.RepoPath
+		tagsURL = repoURL + "/tags?limit=1"
+	default:
+		return "HEAD"
+	}
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	get := func(endpoint string, dst any) bool {
+		resp, err := client.Get(endpoint)
+		if err != nil {
+			return false
 		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(dst) == nil
+	}
+
+	// An explicit HEAD asks for the default branch even if tags exist.
+	var tags []struct {
+		Name string `json:"name"`
+	}
+	if pt.Version != "HEAD" && get(tagsURL, &tags) && len(tags) > 0 && tags[0].Name != "" {
+		return tags[0].Name
+	}
+	var repo struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if repoURL != "" && get(repoURL, &repo) && repo.DefaultBranch != "" {
+		return repo.DefaultBranch
 	}
 	return "HEAD"
 }
@@ -658,21 +680,15 @@ func forgeArchiveURLs(pt parsedTarget, ver string) []string {
 			fmt.Sprintf("https://github.com/%s/archive/refs/heads/%s.tar.gz", pt.RepoPath, url.PathEscape(ver)),
 		}
 	case "gitlab.com":
-		ref := ver
-		if ref == "HEAD" {
-			ref = "main"
-		}
-		repo := filepath.Base(pt.RepoPath)
+		// GitLab flattens slashes only in the archive filename.
+		repo := path.Base(pt.RepoPath)
+		suffix := url.PathEscape(strings.ReplaceAll(ver, "/", "-"))
 		return []string{
-			fmt.Sprintf("https://gitlab.com/%s/-/archive/%s/%s-%s.tar.gz", pt.RepoPath, url.PathEscape(ref), repo, url.PathEscape(ref)),
+			fmt.Sprintf("https://gitlab.com/%s/-/archive/%s/%s-%s.tar.gz", pt.RepoPath, url.PathEscape(ver), repo, suffix),
 		}
 	case "codeberg.org":
-		ref := ver
-		if ref == "HEAD" {
-			ref = "main"
-		}
 		return []string{
-			fmt.Sprintf("https://codeberg.org/%s/archive/%s.tar.gz", pt.RepoPath, url.PathEscape(ref)),
+			fmt.Sprintf("https://codeberg.org/%s/archive/%s.tar.gz", pt.RepoPath, url.PathEscape(ver)),
 		}
 	}
 	return nil

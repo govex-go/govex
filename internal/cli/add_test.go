@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -62,6 +63,99 @@ func TestParsePackageTarget(t *testing.T) {
 		if pt.Kind != tc.kind || pt.Source != tc.source || pt.Subpath != tc.subpath || pt.Version != tc.ver {
 			t.Fatalf("parsePackageTarget(%q) = %+v, want kind=%q source=%q subpath=%q ver=%q",
 				tc.raw, pt, tc.kind, tc.source, tc.subpath, tc.ver)
+		}
+	}
+}
+
+type forgeRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f forgeRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestFetchForgeArchive(t *testing.T) {
+	archive := buildTestTarGz(t, map[string]string{"pkg/index.gox": "mod icons\n"})
+	// Exercise the full HTTP path without contacting a forge or falling back to git.
+	t.Setenv("PATH", "")
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	for _, tc := range []struct {
+		target, tagsURL, repoURL, version, archiveURL string
+	}{
+		{
+			"github.com/acme/icons", "https://api.github.com/repos/acme/icons/tags?per_page=1",
+			"", "v1.2.0", "https://github.com/acme/icons/archive/refs/tags/v1.2.0.tar.gz",
+		},
+		{
+			"gitlab.com/acme/ui/icons", "https://gitlab.com/api/v4/projects/acme%2Fui%2Ficons/repository/tags?per_page=1",
+			"", "v1.2.0", "https://gitlab.com/acme/ui/icons/-/archive/v1.2.0/icons-v1.2.0.tar.gz",
+		},
+		{
+			"codeberg.org/acme/icons", "https://codeberg.org/api/v1/repos/acme/icons/tags?limit=1",
+			"", "v1.2.0", "https://codeberg.org/acme/icons/archive/v1.2.0.tar.gz",
+		},
+		{
+			"gitlab.com/acme/untagged", "https://gitlab.com/api/v4/projects/acme%2Funtagged/repository/tags?per_page=1",
+			"https://gitlab.com/api/v4/projects/acme%2Funtagged", "trunk", "https://gitlab.com/acme/untagged/-/archive/trunk/untagged-trunk.tar.gz",
+		},
+		{
+			"codeberg.org/acme/untagged", "https://codeberg.org/api/v1/repos/acme/untagged/tags?limit=1",
+			"https://codeberg.org/api/v1/repos/acme/untagged", "trunk", "https://codeberg.org/acme/untagged/archive/trunk.tar.gz",
+		},
+		{
+			"codeberg.org/acme/icons@HEAD", "", "https://codeberg.org/api/v1/repos/acme/icons",
+			"trunk", "https://codeberg.org/acme/icons/archive/trunk.tar.gz",
+		},
+		{
+			"gitlab.com/acme/icons@release/v2", "", "", "release/v2",
+			"https://gitlab.com/acme/icons/-/archive/release%2Fv2/icons-release-v2.tar.gz",
+		},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			pt, err := parsePackageTarget(tc.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			http.DefaultTransport = forgeRoundTrip(func(req *http.Request) (*http.Response, error) {
+				var body io.Reader
+				switch req.URL.String() {
+				case tc.tagsURL:
+					tags := `[{"name":"v1.2.0"}]`
+					if tc.repoURL != "" {
+						tags = "[]"
+					}
+					body = strings.NewReader(tags)
+				case tc.repoURL:
+					body = strings.NewReader(`{"default_branch":"trunk"}`)
+				case tc.archiveURL:
+					body = bytes.NewReader(archive)
+				default:
+					t.Fatalf("unexpected request: %s", req.URL)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
+			})
+			dir := t.TempDir()
+			version, _, err := fetchPackageToDir(pt, dir)
+			if err != nil || version != tc.version {
+				t.Fatalf("version = %q, err = %v, want %q", version, err, tc.version)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "index.gox")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestForgeMetadataUnavailable(t *testing.T) {
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	http.DefaultTransport = forgeRoundTrip(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+	})
+	for _, host := range []string{"github.com", "gitlab.com", "codeberg.org"} {
+		pt := parsedTarget{Host: host, RepoPath: "acme/icons"}
+		if got := resolveForgeLatestVersion(pt); got != "HEAD" {
+			t.Errorf("%s: got %q, want HEAD", host, got)
 		}
 	}
 }

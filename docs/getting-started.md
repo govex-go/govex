@@ -104,6 +104,7 @@ The entrypoint file must be named `App.gox` and must declare `export component A
 | Command | Description |
 | --- | --- |
 | `govex init [dir] [--template app\|minimal\|flow\|fullstack] [--force]` | Scaffolds a new GoVex starter project (`app` with `_app.gox` routing by default, `minimal` single-component layout, `flow` multi-page app with a `pkg/flow` store, or `fullstack` with `core/` + `server/` + `main.go` using `server.NewFromConfig`) and refuses to overwrite existing files unless `--force` is passed. |
+| `govex add <url[@version]> [--as <alias>] [dir]` | Installs a package and records it in `_mod.gox` and `_mod.lock`. For GitHub, GitLab and Codeberg, omitting the version selects the first tag returned by the host or the default branch when there are no tags. Use `@HEAD` to request the default branch explicitly. |
 | `govex check [dir]` | Checks the project's Vex sources, aliases and entrypoint without writing generated files or running the Go toolchain. Defaults to the current directory. Warnings are reported; errors give a non-zero exit status. |
 | `govex fmt [path] [--check]` | Formats supported embedded Go and normalizes indentation in module manifests, app blocks, routes, and JSX. Accepts a `.gox` file or a directory, defaults to the current directory, and skips `.gox/` caches. `--check` exits nonzero when changes are needed without writing files. |
 | `govex dev [dir] [--port \| -p 3000]` | Starts the hot-reload dev proxy and watches `.gox`, `.go`, `.css`, and `_mod.gox` files. |
