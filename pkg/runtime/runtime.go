@@ -11,6 +11,12 @@ type Component interface {
 	Render(w io.Writer) error
 }
 
+// EmittedEvent represents a one-shot server-to-browser event queued via Context.Emit.
+type EmittedEvent struct {
+	Name    string `json:"name"`
+	Payload any    `json:"payload,omitempty"`
+}
+
 // Children renders nested JSX passed inside a component tag (<Card>...</Card>).
 type Children = func(io.Writer) error
 
@@ -84,6 +90,7 @@ type Context struct {
 	scope        string            // Absolute key of the component being constructed or rendered ("" at the root)
 	binderScope  map[string]string // Scope that registered each binder, so it can be pruned with its component
 	mounted      map[string]bool   // Scopes whose OnMount callback has already fired
+	emitted      []EmittedEvent
 	viewport     Viewport
 	usesViewport bool
 	batchDepth   int
