@@ -110,6 +110,7 @@ func (s *wsSession) pushPatch() {
 	nextTitle := s.app.formatTitle(s.rtCtx.CurrentTitle())
 	nextHead := renderHead(s.app.mergedHeadTags(s.rtCtx.CurrentHeadTags()), "")
 	navURL, navReplace := s.popPendingNavigate()
+	events := s.rtCtx.PopEmittedEvents()
 	curPath := s.rtCtx.CurrentPath()
 	isNav := s.lastPath != "" && (curPath != s.lastPath || navURL != "")
 	s.lastPath = curPath
@@ -126,11 +127,12 @@ func (s *wsSession) pushPatch() {
 			Type:     "mount",
 			Gen:      s.gen,
 			Viewport: s.rtCtx.UsesViewport(),
+			Events:   events,
 		})
 		return
 	}
 
-	if nextHTML == s.lastHTML && nextCSS == s.lastCSS && nextTitle == s.lastTitle && nextHead == s.lastHead && navURL == "" {
+	if nextHTML == s.lastHTML && nextCSS == s.lastCSS && nextTitle == s.lastTitle && nextHead == s.lastHead && navURL == "" && len(events) == 0 {
 		s.flushAckLocked()
 		return
 	}
@@ -158,6 +160,7 @@ func (s *wsSession) pushPatch() {
 		Gen:      s.gen,
 		Nav:      isNav,
 		Viewport: s.rtCtx.UsesViewport(),
+		Events:   events,
 	}
 	if msg.Ack > s.lastSentAck {
 		s.lastSentAck = msg.Ack

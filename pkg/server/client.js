@@ -377,6 +377,13 @@
       if (trackViewport) sendViewport(true);
     };
 
+    const dispatchServerEvents = (events) => {
+      if (!Array.isArray(events)) return;
+      for (const ev of events) {
+        if (!ev || typeof ev.name !== "string" || !ev.name) continue;
+        window.dispatchEvent(new CustomEvent("gox:" + ev.name, { detail: ev.payload }));
+      }
+    };
     const readViewport = () => {
       const touch =
         "ontouchstart" in window ||
@@ -436,6 +443,7 @@
           trackViewport = msg.viewport;
           if (trackViewport && !prev) sendViewport(true);
         }
+        dispatchServerEvents(msg.events);
         return;
       }
 
@@ -506,6 +514,7 @@
           if (msg.nav) {
             handleRouteNavigation(msg.title);
           }
+          dispatchServerEvents(msg.events);
         };
 
         const reduceMotion =
