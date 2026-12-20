@@ -669,6 +669,29 @@ export component Bad(size int =) { return <div /> }
 	}
 }
 
+func TestParseComponentParamTypes(t *testing.T) {
+	const prefix = "mod app\nexport component Item("
+	const suffix = ") { return <div /> }\n"
+
+	t.Run("trailing name without a type", func(t *testing.T) {
+		_, err := Parse(prefix + "a int = 1, b" + suffix)
+		if err == nil || !strings.Contains(err.Error(), `expected type for component parameter "b"`) {
+			t.Fatalf("Parse error = %v, want missing type for b", err)
+		}
+	})
+
+	t.Run("grouped names inherit the final type", func(t *testing.T) {
+		file, err := Parse(prefix + "a, b int" + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []Param{{Name: "a", Type: "int"}, {Name: "b", Type: "int"}}
+		if got := file.Components[0].Params; !reflect.DeepEqual(got, want) {
+			t.Fatalf("params = %+v, want %+v", got, want)
+		}
+	})
+}
+
 func TestParseMultiValueDerived(t *testing.T) {
 	src := `mod app
 
