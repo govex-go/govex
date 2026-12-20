@@ -67,3 +67,19 @@ allocate (the parameter map is the next place to profile before changing the rou
 API), warm responsive style compilation is around 2 µs, and `Flow` reference writes
 allocate per subscriber — candidates for the next optimization pass, each with a
 benchmark here to hold it to account.
+
+## Build and hot-reload
+
+`scripts/bench.sh` also times clean `govex build` (no `.gox/` or `go.work`) and `govex dev` hot-reload on `examples/studio` via `scripts/dev_bench` (waits for `#gox-root[data-gox-state="connected"]`, edits `core/pages/Home.gox`, and polls headless Chromium/Edge via CDP, falling back to `GET /`). Knobs: `SKIP_DEV=1`, `DEV_RUNS=5`, `BENCH_EXAMPLE=examples/studio`, `COLD_GOCACHE=1`, `DEV_MODE=auto|http`.
+
+Measured on i5-13400F (16 CPUs), 31.7 GiB RAM, `windows/amd64`, `go1.27.5`, headless `msedge.exe`:
+
+| Measurement | Median | Conditions | Runs |
+| --- | --- | --- | --- |
+| Clean `govex build` | `1.61 s` | `examples/studio`, clean `.gox/`, warm `GOCACHE` | 1.78s, 1.45s, 1.69s, 1.61s, 1.55s |
+| Clean `govex build` (cold) | `14.82 s` | `examples/studio`, clean `.gox/`, empty `GOCACHE` | 14.49s, 16.18s, 14.82s |
+| `govex dev` hot-reload | `1.53 s` | Save `Home.gox` → browser DOM (`msedge.exe`) | 1.80s, 1.68s, 1.53s, 1.34s, 1.49s |
+
+```sh
+DEV_RUNS=5 scripts/bench.sh && COLD_GOCACHE=1 DEV_RUNS=3 scripts/bench.sh
+```

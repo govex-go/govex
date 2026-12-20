@@ -49,6 +49,23 @@ OUT="bench-$(date +%Y%m%d-%H%M%S).txt"
   echo "# command:   go test -run '^$' -bench . -benchmem -benchtime ${BENCHTIME} -count ${COUNT} -cpu ${CPU} ./pkg/..."
   echo
   "${PIN[@]}" go test -run '^$' -bench . -benchmem -benchtime "${BENCHTIME}" -count "${COUNT}" -cpu "${CPU}" ./pkg/...
+  if [ "${SKIP_DEV:-0}" != "1" ]; then
+    echo
+    echo "# GoVex build and hot-reload benchmarks (issue #332)"
+    DEV_RUNS="${DEV_RUNS:-5}"; EX="${BENCH_EXAMPLE:-examples/studio}"; tmp="$(mktemp -d)"; trap 'rm -rf "${tmp}"' EXIT
+    sfx=""; [ "$(go env GOOS)" = "windows" ] && sfx=".exe"; go build -o "${tmp}/govex${sfx}" ./cmd/govex
+    echo "# example: ${EX} | runs: ${DEV_RUNS} | cold-gocache: ${COLD_GOCACHE:-0}"
+    runs=()
+    for i in $(seq 1 "${DEV_RUNS}"); do
+      d="${tmp}/b${i}"; cp -R "${EX}" "${d}" && rm -rf "${d}/.gox" "${d}/go.work"
+      env_p=(); [ "${COLD_GOCACHE:-0}" = "1" ] && env_p=(env "GOCACHE=${tmp}/c${i}")
+      TIMEFORMAT='%R'; runs+=("$( { time "${env_p[@]}" "${tmp}/govex${sfx}" build "${d}" -o "${d}/app${sfx}" >/dev/null 2>&1; } 2>&1 )")
+    done
+    med="$(printf '%s\n' "${runs[@]}" | sort -n | awk '{a[NR]=$1} END{if(NR%2) printf "%.2f", a[(NR+1)/2]; else printf "%.2f", (a[NR/2]+a[NR/2+1])/2}')"
+    echo "clean govex build: median ${med}s (runs: ${runs[*]})"
+    cp -R "${EX}" "${tmp}/dev" && rm -rf "${tmp}/dev/.gox" "${tmp}/dev/go.work"
+    go run ./scripts/dev_bench "${tmp}/dev" "${tmp}/govex${sfx}" "${DEV_RUNS}" "${DEV_MODE:-auto}"
+  fi
 } | tee "${OUT}"
 
 echo

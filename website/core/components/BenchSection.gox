@@ -64,8 +64,17 @@ export component BenchSection() {
 					</tbody>
 				</table>
 			</div>
+			<div style={theme.Table}>
+				<table>
+					<thead><tr><th scope="col">Dev metric</th><th scope="col">Median</th><th scope="col">Conditions</th></tr></thead>
+					<tbody>
+						<tr><th scope="row">Clean govex build</th><td>1.61 s</td><td>examples/studio, clean .gox/, warm GOCACHE (median of 5; cold: 14.82 s, 3 runs)</td></tr>
+						<tr><th scope="row">govex dev hot-reload</th><td>1.53 s</td><td>Save Home.gox to updated DOM in headless Edge (median of 5, go1.27.5, i5-13400F)</td></tr>
+					</tbody>
+				</table>
+			</div>
 			<div style={theme.BenchFoot}>
-				<p>Reproduce the Go microbenchmark suite locally in one command.</p>
+				<p>Reproduce the runtime, build, and hot-reload benchmarks locally in one command.</p>
 				<span style={theme.BenchCmd}>
 					<code>./scripts/bench.sh</code>
 					<button type="button" class="copy icon" data-copy="./scripts/bench.sh" aria-label="Copy ./scripts/bench.sh"><i class="ic ic-copy" aria-hidden="true"></i></button>
