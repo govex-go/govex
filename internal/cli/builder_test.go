@@ -62,6 +62,26 @@ export component App() {
 	}
 }
 
+func TestBuilderDiagnosticBuildPreservesDevNull(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "diagnostics")
+	if _, err := InitProject(InitOptions{Dir: dir, Template: "minimal"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ForceEmbeddedSDK = true
+
+	stats, err := b.Build(os.DevNull, true)
+	if err != nil {
+		t.Fatalf("diagnostic build: %v", err)
+	}
+	if stats.OutputPath != os.DevNull {
+		t.Fatalf("OutputPath = %q, want %q", stats.OutputPath, os.DevNull)
+	}
+}
+
 func TestCompileGoxRebuildsImporters(t *testing.T) {
 	const header = `mod ui
 export component Header(first string, last string) {

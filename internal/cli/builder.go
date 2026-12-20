@@ -810,11 +810,15 @@ func (b *Builder) Build(outputBin string, devMode bool) (BuildStats, error) {
 		}
 	}
 
-	if !filepath.IsAbs(outputBin) {
-		outputBin = filepath.Join(b.ProjectDir, outputBin)
-	}
-	if err := os.MkdirAll(filepath.Dir(outputBin), 0o755); err != nil {
-		return stats, err
+	// The LSP discards diagnostic builds. On Windows os.DevNull is "NUL",
+	// which looks like a relative path but must reach go build unchanged.
+	if outputBin != os.DevNull {
+		if !filepath.IsAbs(outputBin) {
+			outputBin = filepath.Join(b.ProjectDir, outputBin)
+		}
+		if err := os.MkdirAll(filepath.Dir(outputBin), 0o755); err != nil {
+			return stats, err
+		}
 	}
 
 	args := []string{"build"}
