@@ -117,6 +117,25 @@ func ContainerBox(name ...string) Style {
 	}
 }
 
+// MaxW sets the maximum width of an element.
+func MaxW(v string) Style { return Style{MaxWidth: v} }
+
+// BorderTop sets the top border, for example BorderTop(Border(1, "gray")).
+func BorderTop(v string) Style { return Style{BorderTop: v} }
+
+// BorderBottom sets the bottom border.
+func BorderBottom(v string) Style { return Style{BorderBottom: v} }
+
+// Glass combines a translucent background with a backdrop blur of the given CSS length.
+func Glass(background, blur string) Style {
+	return Style{Bg: background, BackdropFilter: "blur(" + blur + ")"}
+}
+
+// TextGlow centers a text shadow with the given blur radius and color.
+func TextGlow(blur, color string) Style {
+	return Style{TextShadow: "0 0 " + blur + " " + color}
+}
+
 // Unit helpers (Flutter EdgeInsets-inspired)
 func Px(n int) string         { return fmt.Sprintf("%dpx", n) }
 func Rem(n float64) string    { return fmt.Sprintf("%grem", n) }

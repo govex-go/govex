@@ -71,6 +71,7 @@ type Style struct {
 	Radius         string
 	Shadow         string
 	BackdropFilter string
+	MixBlendMode   string
 	Opacity        string
 	Content        string
 	Cursor         string
@@ -97,6 +98,7 @@ type Style struct {
 	TextDecoration      string
 	TextUnderlineOffset string
 	TextTransform       string
+	TextShadow          string
 	WhiteSpace          string
 	TextOverflow        string
 	OverflowWrap        string
@@ -229,6 +231,7 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("border-radius", s.Radius)
 	writeProp("box-shadow", s.Shadow)
 	writeProp("backdrop-filter", s.BackdropFilter)
+	writeProp("mix-blend-mode", s.MixBlendMode)
 	writeProp("opacity", s.Opacity)
 	writeProp("content", s.Content)
 	writeProp("cursor", s.Cursor)
@@ -255,6 +258,7 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("text-decoration", s.TextDecoration)
 	writeProp("text-underline-offset", s.TextUnderlineOffset)
 	writeProp("text-transform", s.TextTransform)
+	writeProp("text-shadow", s.TextShadow)
 	writeProp("white-space", s.WhiteSpace)
 	writeProp("text-overflow", s.TextOverflow)
 	writeProp("overflow-wrap", s.OverflowWrap)

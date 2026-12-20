@@ -26,31 +26,30 @@ When a style defines any responsive rule, interactive state, dark-mode override,
 2. Emit `class="... gx-xxxxxxxx"` (merging cleanly with any existing `class` attribute and omitting inline `style` so CSS cascade overrides work cleanly).
 3. Register the deduplicated stylesheet rules once per render pass and inject them into `<style id="gox-dynamic-styles">` during SSR and WebSocket DOM patches.
 
-### Layout, Positioning, and Motion Fields
+### Typed Style Fields
 
-These typed `string` fields cover common layout and animation properties that previously needed `Extra`. Empty fields are skipped. They work the same way inside `Sm`/`Md`/`Lg`/`Xl`, `Hover`/`Focus`/`Active`, `Dark`, `ReducedMotion`, `Container`, and `Keyframes` steps, and `Merge` overrides them like any other field.
+Use the fields below for CSS declarations. Each accepts a string, and `Style.CSS()` skips empty values. The same fields work in nested styles and keyframe steps. `Merge` keeps the original value unless the override supplies a non-empty string.
 
-| Field | CSS property |
+| Group | Fields |
 | --- | --- |
-| `Position` | `position` |
-| `Inset` | `inset` |
-| `Top`, `Right`, `Bottom`, `Left` | `top`, `right`, `bottom`, `left` |
-| `ZIndex` | `z-index` |
-| `Overflow` | `overflow` |
-| `BoxSizing` | `box-sizing` |
-| `GridCols`, `GridTemplateColumns` | `grid-template-columns` (`GridTemplateColumns` wins when both are set) |
-| `GridTemplateRows` | `grid-template-rows` |
-| `GridColumn`, `GridRow` | `grid-column`, `grid-row` |
-| `GridAutoFlow` | `grid-auto-flow` |
-| `Cursor` | `cursor` |
-| `UserSelect` | `user-select` |
-| `Transition` | `transition` |
-| `BackdropFilter` | `backdrop-filter` |
-| `Transform` | `transform` |
-| `Animation` | `animation` |
-| `FlexGrow` | `flex-grow` |
-| `FlexShrink` | `flex-shrink` |
-| `LetterSpacing` | `letter-spacing` |
+| Layout | `Display`, `FlexDirection`, `JustifyContent`, `AlignItems`, `FlexWrap`, `Gap`, `Flex`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `JustifySelf` |
+| Grid | `GridCols`, `GridTemplateColumns`, `GridTemplateRows`, `GridColumn`, `GridRow`, `GridAutoFlow` |
+| Size | `Width`, `Height`, `MinWidth`, `MaxWidth`, `MinHeight`, `MaxHeight` |
+| Position | `Position`, `Inset`, `Top`, `Right`, `Bottom`, `Left`, `ZIndex` |
+| Box model | `Overflow`, `OverflowX`, `OverflowY`, `BoxSizing`, `ObjectFit`, `AspectRatio` |
+| Margins | `Margin`, `MarginTop`, `MarginRight`, `MarginBottom`, `MarginLeft` |
+| Padding | `Padding`, `PaddingTop`, `PaddingRight`, `PaddingBottom`, `PaddingLeft` |
+| Borders | `Border`, `BorderTop`, `BorderRight`, `BorderBottom`, `BorderLeft`, `BorderColor`, `BorderCollapse`, `Radius` |
+| Color and effects | `Bg`, `Color`, `Shadow`, `BackdropFilter`, `MixBlendMode`, `Opacity`, `ClipPath` |
+| Interaction | `Content`, `Cursor`, `PointerEvents`, `Visibility`, `UserSelect`, `Resize`, `Appearance`, `AccentColor`, `ListStyle` |
+| Outline | `Outline`, `OutlineColor`, `OutlineOffset` |
+| Motion | `Transform`, `Transition`, `Animation` |
+| Font | `FontFamily`, `FontSize`, `FontWeight`, `FontStyle`, `FontVariantNumeric` |
+| Text | `TextAlign`, `TextDecoration`, `TextUnderlineOffset`, `TextTransform`, `TextShadow`, `LineHeight`, `LetterSpacing`, `VerticalAlign` |
+| Wrapping | `WhiteSpace`, `TextOverflow`, `OverflowWrap`, `WordBreak` |
+| Containers | `ContainerType`, `ContainerName` |
+
+Most field names map directly to CSS in kebab case, such as `MixBlendMode` → `mix-blend-mode` and `TextShadow` → `text-shadow`. The short names `Bg`, `Radius` and `Shadow` set `background`, `border-radius` and `box-shadow`. Both `GridCols` and `GridTemplateColumns` set `grid-template-columns`. If both are present, `GridTemplateColumns` wins.
 
 `Style.CSS()` writes typed fields in a fixed order: `Inset` comes before `Top`/`Right`/`Bottom`/`Left`, so a side set together with `Inset` overrides that side. `Extra` entries are written last, so an `Extra` key with the same property name still wins.
 
@@ -76,7 +75,10 @@ stickyHeader := styles.Style{
 | `Xl *Style` | `@media (min-width: 1280px) { .gx-... { ... } }` |
 | `Hover *Style` | `.gx-...:hover { ... }` |
 | `Focus *Style` | `.gx-...:focus { ... }` |
+| `FocusVisible *Style` | `.gx-...:focus-visible { ... }` |
 | `Active *Style` | `.gx-...:active { ... }` |
+| `Disabled *Style` | `.gx-...:disabled { ... }` |
+| `Rules map[string]*Style` | Scoped selectors such as `.gx-...::after` |
 | `Dark *Style` | `body.dark .gx-... { ... }` |
 | `ReducedMotion *Style` | `@media (prefers-reduced-motion: reduce) { .gx-... { ... } }` |
 | `Keyframe *Keyframes` | One named `@keyframes` rule |
@@ -116,6 +118,11 @@ layoutStyle := styles.Stack(styles.Px(16)) // column on mobile, row from md (768
   - `Row(gap string) Style` — wrapping horizontal flex container.
   - `Col(gap string) Style` — vertical flex container.
   - `ContainerBox(name ...string) Style` — sets `container-type: inline-size` (and optional `container-name`).
+  - `MaxW(v string) Style` — sets `MaxWidth`.
+- **Borders and effects**:
+  - `BorderTop(v string) Style` and `BorderBottom(v string) Style` set one side, e.g. `styles.BorderBottom(styles.Border(1, "#ddd"))`.
+  - `Glass(background, blur string) Style` pairs a translucent background with a backdrop blur, e.g. `styles.Glass("#ffffff80", "12px")`.
+  - `TextGlow(blur, color string) Style` sets a centered text shadow, e.g. `styles.TextGlow("0.5rem", "cyan")`.
 - **Fluid & unit helpers**:
   - `Fluid(min, preferred, max string) string` — `clamp(min, preferred, max)`.
   - `Px(n int)`, `Rem(n float64)`, `Pct(n float64)`.

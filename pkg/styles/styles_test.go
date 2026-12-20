@@ -29,6 +29,37 @@ func TestStyleCSSAndMerge(t *testing.T) {
 	}
 }
 
+func TestBlendModeAndTextShadow(t *testing.T) {
+	base := Style{MixBlendMode: "multiply", TextShadow: "0 1px 2px black"}
+	if got := base.Merge(Style{}).CSS(); got != "mix-blend-mode:multiply;text-shadow:0 1px 2px black;" {
+		t.Fatalf("unexpected base CSS: %q", got)
+	}
+	override := Style{MixBlendMode: "screen", TextShadow: "none"}
+	merged := base.Merge(override)
+	if got := merged.CSS(); got != "mix-blend-mode:screen;text-shadow:none;" {
+		t.Errorf("unexpected override CSS: %q", got)
+	}
+	_, css := (Style{Hover: &merged}).CompileClass()
+	if !strings.Contains(css, ":hover{"+merged.CSS()+"}") {
+		t.Errorf("missing hover declarations: %q", css)
+	}
+	invalid := Style{MixBlendMode: "screen;color:red", TextShadow: "none;display:none"}
+	if got := invalid.CSS(); got != "" {
+		t.Errorf("invalid declarations should be omitted: %q", got)
+	}
+}
+
+func TestStyleShorthands(t *testing.T) {
+	s := MaxW("40rem").Merge(BorderTop(Border(1, "red"))).Merge(BorderBottom("none"))
+	if got := s.CSS(); got != "max-width:40rem;border-top:1px solid red;border-bottom:none;" {
+		t.Errorf("size and borders: %q", got)
+	}
+	glass := Glass("#ffffff80", Px(12)).Merge(TextGlow("0.5rem", "cyan"))
+	if got := glass.CSS(); got != "background:#ffffff80;backdrop-filter:blur(12px);text-shadow:0 0 0.5rem cyan;" {
+		t.Errorf("glass and glow: %q", got)
+	}
+}
+
 func TestResponsiveStyleCompileClass(t *testing.T) {
 	plain := Style{Bg: Colors.White, Padding: Px(12)}
 	if plain.HasRules() {

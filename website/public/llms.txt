@@ -162,12 +162,30 @@ var Card = styles.Style{
 }
 // use it:  <div style={Card}>...</div>
 ```
-- Fields are strings (`Display`, `Gap`, `Margin`, `Padding`, `FontSize`, `FontWeight`, `Width`, `Height`, `FlexDirection`, `AlignItems`, `JustifyContent`, `GridCols`, `Position`, `Top`, `ZIndex`, `Overflow`, `Cursor`, `Transition`, `Transform`, `Animation`, `Shadow`, `Radius`, `BackdropFilter`, `OutlineColor`, ...). `Extra map[string]string` is the escape hatch for any other CSS property.
-- All sizes/colors/gaps are strings (`"16px"`, `"#fff"`, `"1rem"`); helpers take strings too, except `styles.Px(n int)` / `Rem(float64)` / `Pct(float64)` which return strings. Example: `styles.Col("12px")`.
-- `Extra` example: `styles.Style{Extra: map[string]string{"max-width": "640px"}}`.
+- Use these string fields for CSS declarations. For example, use `styles.Style{MaxWidth: "640px"}` or `styles.MaxW("640px")`.
+  - Layout (`Display`, `FlexDirection`, `JustifyContent`, `AlignItems`, `FlexWrap`, `Gap`, `Flex`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `JustifySelf`)
+  - Grid (`GridCols`, `GridTemplateColumns`, `GridTemplateRows`, `GridColumn`, `GridRow`, `GridAutoFlow`)
+  - Size (`Width`, `Height`, `MinWidth`, `MaxWidth`, `MinHeight`, `MaxHeight`)
+  - Position (`Position`, `Inset`, `Top`, `Right`, `Bottom`, `Left`, `ZIndex`)
+  - Box model (`Overflow`, `OverflowX`, `OverflowY`, `BoxSizing`, `ObjectFit`, `AspectRatio`)
+  - Margins (`Margin`, `MarginTop`, `MarginRight`, `MarginBottom`, `MarginLeft`)
+  - Padding (`Padding`, `PaddingTop`, `PaddingRight`, `PaddingBottom`, `PaddingLeft`)
+  - Borders (`Border`, `BorderTop`, `BorderRight`, `BorderBottom`, `BorderLeft`, `BorderColor`, `BorderCollapse`, `Radius`)
+  - Color and effects (`Bg`, `Color`, `Shadow`, `BackdropFilter`, `MixBlendMode`, `Opacity`, `ClipPath`)
+  - Interaction (`Content`, `Cursor`, `PointerEvents`, `Visibility`, `UserSelect`, `Resize`, `Appearance`, `AccentColor`, `ListStyle`)
+  - Outline (`Outline`, `OutlineColor`, `OutlineOffset`)
+  - Motion (`Transform`, `Transition`, `Animation`)
+  - Font (`FontFamily`, `FontSize`, `FontWeight`, `FontStyle`, `FontVariantNumeric`)
+  - Text (`TextAlign`, `TextDecoration`, `TextUnderlineOffset`, `TextTransform`, `TextShadow`, `LineHeight`, `LetterSpacing`, `VerticalAlign`)
+  - Wrapping (`WhiteSpace`, `TextOverflow`, `OverflowWrap`, `WordBreak`)
+  - Containers (`ContainerType`, `ContainerName`)
+- `Bg`, `Radius` and `Shadow` set `background`, `border-radius` and `box-shadow`. `GridTemplateColumns` takes precedence over `GridCols`. Use `MixBlendMode` for `mix-blend-mode` and `TextShadow` for `text-shadow`.
+- Nested fields of type `*Style` are `Sm`, `Md`, `Lg`, `Xl`, `Hover`, `Focus`, `FocusVisible`, `Active`, `Disabled`, `Dark` and `ReducedMotion`. Use `Rules map[string]*Style` for scoped selectors and `Container map[string]*Style` for container queries.
+- Use `Extra map[string]string` for properties without a typed field, e.g. `styles.Style{Extra: map[string]string{"isolation": "isolate"}}`.
+- Style helpers compose with `Merge`, e.g. `styles.Glass("#ffffff80", "12px").Merge(styles.BorderBottom("1px solid white"))`. Other helpers include `styles.BorderTop("none")` and `styles.TextGlow("0.5rem", "cyan")`.
 - `style` and `activeStyle` props take a `styles.Style` value (import `govex/styles` in the file that names the type).
 - Compose with `base.Merge(styles.Style{...})`. Helpers: `styles.Col(gap)`, `styles.Row(gap)`, `styles.Stack(gap)`, `styles.AutoGrid("240px", gap)`, `styles.Px(16)`, `styles.Fluid(min, pref, max)`, `styles.Colors.Gray900`.
-- Keyframes: `styles.DefineKeyframes("name", map[string]styles.Style{"from": {...}, "to": {...}})`, assign the result to `fade` and use `Keyframe: &fade` for one rule or `Keyframes: []styles.Keyframes{fade, spin}` for several. Set `Animation` and add `ReducedMotion: styles.ReducedMotionNone()`.
+- Define `fade` with `styles.DefineKeyframes("name", map[string]styles.Style{"from": {...}, "to": {...}})`. Set `Keyframe` to `&fade` for one rule or `Keyframes` to `[]styles.Keyframes{fade, spin}` for several. Set `Animation` and add `ReducedMotion: styles.ReducedMotionNone()`.
 - Styles that read state must be built from `derived` values (W033).
 - Put shared styles in a plain Go package (`core/theme/styles.go`), not inline in components. `<style>`/classes/external CSS (`from "css" use "app.css"`) also work.
 - Dark mode is a `body.dark` class; toggle with `@js(document.body.classList.toggle("dark"))`.
