@@ -266,13 +266,22 @@ func (p *parser) readComment() (text string, ok bool) {
 }
 
 func (p *parser) readUntilMatching(open, closeCh byte) (string, error) {
+	return p.readDelimited(open, closeCh, true)
+}
+
+func (p *parser) readDelimited(open, closeCh byte, keepComments bool) (string, error) {
 	var b strings.Builder
 	depth := 1
 	for !p.eof() {
 		ch := p.peek()
 		if ch == '/' {
 			if text, ok := p.readComment(); ok {
-				b.WriteString(text)
+				if keepComments {
+					b.WriteString(text)
+				} else {
+					b.WriteByte(' ')
+					b.WriteString(strings.Repeat("\n", strings.Count(text, "\n")))
+				}
 				continue
 			}
 		}
