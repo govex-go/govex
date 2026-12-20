@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/newoxanamerym/GoVex/internal/modfile"
@@ -201,6 +202,21 @@ func (opts Options) detectImportCycle(rootFile *parser.File) []string {
 
 // scanGoxModules scans a directory (or single .gox file) and returns map[modName]*scannedGoxModule.
 func (opts Options) scanGoxModules(targetPath string) map[string]*scannedGoxModule {
+	if opts.Scans == nil {
+		return opts.scanGoxModulesUncached(targetPath)
+	}
+	// A __route__ file can have different effective names under different aliases.
+	key := struct {
+		path string
+		mf   *modfile.ModFile
+	}{targetPath, opts.ModFile}
+	scan, _ := opts.Scans.modules.LoadOrStore(key, sync.OnceValue(func() map[string]*scannedGoxModule {
+		return opts.scanGoxModulesUncached(targetPath)
+	}))
+	return scan.(func() map[string]*scannedGoxModule)()
+}
+
+func (opts Options) scanGoxModulesUncached(targetPath string) map[string]*scannedGoxModule {
 	result := make(map[string]*scannedGoxModule)
 	addFile := func(filePath string) {
 		f, err := opts.parseFile(filePath)

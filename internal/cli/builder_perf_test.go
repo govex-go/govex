@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -37,6 +38,30 @@ func TestCompileGoxAndCheckParallel(t *testing.T) {
 	}
 	if compiled2 != 0 || skipped2 != checked {
 		t.Fatalf("expected compiled=0 skipped=%d, got compiled=%d skipped=%d", checked, compiled2, skipped2)
+	}
+}
+
+func TestCheckRefreshesSiblingScans(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("App.gox", "mod app\nexport component App() { return <Hero /> }\n")
+	write("Hero.gox", "mod app\nexport component Hero() { return <h1>Hi</h1> }\n")
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Check(); err != nil {
+		t.Fatal(err)
+	}
+
+	write("Hero.gox", "mod app\nexport component Banner() { return <h1>Hi</h1> }\n")
+	if _, err := b.Check(); err == nil || !strings.Contains(err.Error(), "E037") {
+		t.Fatalf("expected unknown component after renaming Hero, got %v", err)
 	}
 }
 

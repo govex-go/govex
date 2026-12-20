@@ -431,6 +431,7 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 		return false
 	}
 
+	scans := &vex.ScanCache{}
 	var appFiles []string
 	if err := filepath.WalkDir(b.ProjectDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -452,6 +453,7 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 
 		appFiles = append(appFiles, path)
 		opts := vex.DefaultOptions()
+		opts.Scans = scans
 		opts.ModFile = mf
 		opts.GenModule = genMod
 		opts.UserModule = userMod
@@ -475,6 +477,7 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 			pkgModCache[pkgMF.RootDir] = pkgUserMod
 		}
 		opts := vex.DefaultOptions()
+		opts.Scans = scans
 		opts.ModFile = pkgMF
 		opts.GenModule = genMod
 		opts.GenPrefix = vex.PackageGenPrefix(pkgMF.RootDir)

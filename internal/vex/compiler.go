@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/newoxanamerym/GoVex/internal/diag"
 	"github.com/newoxanamerym/GoVex/internal/modfile"
@@ -22,8 +23,17 @@ const (
 	RouterImportPath  = "github.com/newoxanamerym/GoVex/pkg/router"
 )
 
+// ScanCache shares read-only module and package scans across workers in one
+// build or check. Start with a fresh zero value for each source snapshot.
+type ScanCache struct {
+	modules  sync.Map
+	surfaces sync.Map
+}
+
 // Options configures Vex compilation behavior.
 type Options struct {
+	// Scans is optional. A nil cache keeps standalone compilations independent.
+	Scans *ScanCache
 	// ParsedFiles is the read-only source snapshot for a project build, keyed by file path.
 	ParsedFiles map[string]*parser.File
 	// PackageName overrides the `mod <name>` package declaration if non-empty.

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/newoxanamerym/GoVex/internal/diag"
 	"github.com/newoxanamerym/GoVex/internal/modfile"
@@ -98,6 +99,18 @@ type packageSurface struct {
 }
 
 func resolvePackageSurface(pkgMF *modfile.ModFile, opts Options) (*packageSurface, diag.List) {
+	if opts.Scans == nil {
+		return resolvePackageSurfaceUncached(pkgMF, opts)
+	}
+	// Consumers load separate ModFile instances for the same package.
+	key := struct{ root, entry string }{pkgMF.RootDir, pkgMF.EntryPath()}
+	resolve, _ := opts.Scans.surfaces.LoadOrStore(key, sync.OnceValues(func() (*packageSurface, diag.List) {
+		return resolvePackageSurfaceUncached(pkgMF, opts)
+	}))
+	return resolve.(func() (*packageSurface, diag.List))()
+}
+
+func resolvePackageSurfaceUncached(pkgMF *modfile.ModFile, opts Options) (*packageSurface, diag.List) {
 	var errs diag.List
 	entryPath := pkgMF.EntryPath()
 	entryAST, err := opts.parseFile(entryPath)
