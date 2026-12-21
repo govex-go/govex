@@ -8,6 +8,7 @@ import (
 	goparser "go/parser"
 	"go/scanner"
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,10 +134,31 @@ func CompileFile(srcPath, outDir string, opts Options) (string, error) {
 	}
 
 	targetPath := filepath.Join(targetDir, strings.ToLower(base)+"_gox.go")
+	if matchesGeneratedOutput(targetPath, outBytes) {
+		return targetPath, nil
+	}
 	if err := os.WriteFile(targetPath, outBytes, 0o644); err != nil {
 		return "", fmt.Errorf("vex write %s: %w", targetPath, err)
 	}
 	return targetPath, nil
+}
+
+func matchesGeneratedOutput(path string, content []byte) bool {
+	size := int64(len(content))
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != size {
+		return false
+	}
+
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+
+	// Read one extra byte to reject a file that grew after the size check.
+	existing, err := io.ReadAll(io.LimitReader(file, size+1))
+	return err == nil && bytes.Equal(existing, content)
 }
 
 // GeneratedHeader identifies files owned by the Vex compiler.

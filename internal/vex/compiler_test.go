@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/newoxanamerym/GoVex/internal/diag"
 	"github.com/newoxanamerym/GoVex/internal/modfile"
@@ -170,6 +171,90 @@ export component Counter(start int) {
 	if _, err := parser.ParseFile(fset, genPath, genBytes, parser.AllErrors); err != nil {
 		t.Fatalf("generated file has syntax error: %v\n%s", err, string(genBytes))
 	}
+}
+
+func TestCompileFilePreservesUnchangedOutput(t *testing.T) {
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "Title.gox")
+	outDir := filepath.Join(tmp, "gen")
+	const source = "mod demo\n\nexport component Title() { return <h1>Before</h1> }\n"
+	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	genPath, err := CompileFile(srcPath, outDir, DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Unix(946684800, 0)
+	if err := os.Chtimes(genPath, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("identical output keeps its timestamp", func(t *testing.T) {
+		path, err := CompileFile(srcPath, outDir, DefaultOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if path != genPath {
+			t.Fatalf("generated path = %q, want %q", path, genPath)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.ModTime().Equal(oldTime) {
+			t.Fatalf("unchanged output was written again: modification time = %v", info.ModTime())
+		}
+	})
+
+	t.Run("changed output is written", func(t *testing.T) {
+		changed := strings.Replace(source, "Before", "After!", 1)
+		if err := os.WriteFile(srcPath, []byte(changed), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		path, err := CompileFile(srcPath, outDir, DefaultOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "After!") || strings.Contains(string(data), "Before") {
+			t.Fatalf("generated output did not reflect the updated source: %s", data)
+		}
+	})
+
+	t.Run("larger regular output is replaced", func(t *testing.T) {
+		if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(genPath, 8<<20); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CompileFile(srcPath, outDir, DefaultOptions()); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(genPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(data) >= 8<<20 || !strings.Contains(string(data), "Before") {
+			t.Fatal("larger output was not replaced with the new generated code")
+		}
+	})
+
+	t.Run("write failure is reported", func(t *testing.T) {
+		blockedOut := t.TempDir()
+		blockedPath := filepath.Join(blockedOut, "demo", "title_gox.go")
+		if err := os.MkdirAll(blockedPath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path, err := CompileFile(srcPath, blockedOut, DefaultOptions())
+		if path != "" || err == nil || !strings.Contains(err.Error(), "vex write "+blockedPath) {
+			t.Fatalf("CompileFile = (%q, %v), want a write error for %q", path, err, blockedPath)
+		}
+	})
 }
 
 func TestFromUseDefaultModuleAndErrors(t *testing.T) {
