@@ -1315,7 +1315,7 @@ func TestSecurityHeadersDefaultsAndOverrides(t *testing.T) {
 		"Referrer-Policy":            "strict-origin-when-cross-origin",
 		"Permissions-Policy":         "camera=(), microphone=(), geolocation=(), payment=()",
 		"Cross-Origin-Opener-Policy": "same-origin",
-		"Content-Security-Policy":    "frame-ancestors 'self'",
+		"Content-Security-Policy":    "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
 		"Strict-Transport-Security":  "",
 	} {
 		if got := rec.Header().Get(name); got != want {
@@ -1388,6 +1388,42 @@ func TestSecurityHeadersDefaultsAndOverrides(t *testing.T) {
 		if got := recPreset.Header().Get(name); got != want {
 			t.Errorf("preset %s overwritten: got %q, want %q", name, got, want)
 		}
+	}
+}
+
+type failingRenderComp struct{ err error }
+
+func (c failingRenderComp) Render(io.Writer) error { return c.err }
+
+func TestHandleIndexRenderErrorGatedOnDevMode(t *testing.T) {
+	secretErr := errors.New("internal db credential leak")
+
+	prodApp := New("Prod", func(*goxrt.Context) goxrt.Component {
+		return failingRenderComp{err: secretErr}
+	})
+	prodApp.DevMode = false
+
+	recProd := httptest.NewRecorder()
+	prodApp.ServeHTTP(recProd, httptest.NewRequest(http.MethodGet, "/", nil))
+	if recProd.Code != http.StatusInternalServerError {
+		t.Fatalf("prod status = %d, want 500", recProd.Code)
+	}
+	if strings.Contains(recProd.Body.String(), secretErr.Error()) {
+		t.Fatalf("prod body leaked render error: %q", recProd.Body.String())
+	}
+
+	devApp := New("Dev", func(*goxrt.Context) goxrt.Component {
+		return failingRenderComp{err: secretErr}
+	})
+	devApp.DevMode = true
+
+	recDev := httptest.NewRecorder()
+	devApp.ServeHTTP(recDev, httptest.NewRequest(http.MethodGet, "/", nil))
+	if recDev.Code != http.StatusInternalServerError {
+		t.Fatalf("dev status = %d, want 500", recDev.Code)
+	}
+	if !strings.Contains(recDev.Body.String(), secretErr.Error()) {
+		t.Fatalf("dev body = %q, want error detail %q", recDev.Body.String(), secretErr.Error())
 	}
 }
 

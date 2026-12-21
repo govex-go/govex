@@ -36,7 +36,7 @@ type App struct {
 	MaxMessageBytes         int                        // Max incoming WebSocket message size in bytes (<= 0 uses the 256 KiB default)
 	WSCompression           bool                       // Negotiate RFC 7692 permessage-deflate on /_gox/ws when the browser offers it (off by default)
 	MaxSessions             int                        // Maximum concurrent WebSocket sessions (<= 0 means unlimited)
-	CSP                     string                     // Content-Security-Policy response header (New defaults to "frame-ancestors 'self'"; empty disables it)
+	CSP                     string                     // Content-Security-Policy response header (New defaults to "object-src 'none'; base-uri 'self'; frame-ancestors 'self'"; empty disables it)
 	XFrameOptions           string                     // X-Frame-Options response header (New defaults to "SAMEORIGIN"; empty or "-" disables it)
 	ReferrerPolicy          string                     // Referrer-Policy header value (New defaults it to strict-origin-when-cross-origin; empty disables it)
 	PermissionsPolicy       string                     // Permissions-Policy header value (New defaults it to camera=(), microphone=(), geolocation=(), payment=(); empty disables it)
@@ -78,7 +78,7 @@ const (
 	defaultEventRate   = 500
 	defaultEventBurst  = 1000
 
-	defaultCSP                     = "frame-ancestors 'self'"
+	defaultCSP                     = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 	defaultXFrameOptions           = "SAMEORIGIN"
 	defaultReferrerPolicy          = "strict-origin-when-cross-origin"
 	defaultPermissionsPolicy       = "camera=(), microphone=(), geolocation=(), payment=()"

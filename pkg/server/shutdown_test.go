@@ -321,6 +321,42 @@ func TestShutdownReturnsWhenContextExpires(t *testing.T) {
 	cancel()
 }
 
+func TestListenAndServeContextSetsReadTimeout(t *testing.T) {
+	t.Setenv("GOX_ADDR", "")
+	app := testShutdownApp()
+
+	addr := freeLocalAddr(t)
+	serveErrCh := make(chan error, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { serveErrCh <- app.ListenAndServeContext(ctx, addr, time.Second) }()
+
+	waitForCond(t, "http server initialized", func() bool {
+		return app.httpSrv.Load() != nil
+	})
+
+	srv := app.httpSrv.Load()
+	if srv.ReadTimeout <= 0 {
+		t.Fatalf("ReadTimeout = %v, want > 0", srv.ReadTimeout)
+	}
+	if srv.ReadHeaderTimeout <= 0 {
+		t.Fatalf("ReadHeaderTimeout = %v, want > 0", srv.ReadHeaderTimeout)
+	}
+	if srv.IdleTimeout <= 0 {
+		t.Fatalf("IdleTimeout = %v, want > 0", srv.IdleTimeout)
+	}
+
+	cancel()
+	select {
+	case err := <-serveErrCh:
+		if err != nil {
+			t.Fatalf("ListenAndServeContext returned error: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for server to stop")
+	}
+}
+
 func freeLocalAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -268,7 +269,12 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	err := comp.Render(body)
 	ctx.EndRender()
 	if err != nil {
-		http.Error(w, "render error: "+err.Error(), http.StatusInternalServerError)
+		log.Printf("gox render error: %v", err)
+		msg := "internal server error"
+		if a.DevMode {
+			msg = "render error: " + err.Error()
+		}
+		http.Error(w, msg, http.StatusInternalServerError)
 		return
 	}
 	dynCSS := ctx.CollectedCSS()
