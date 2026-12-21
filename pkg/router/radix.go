@@ -249,10 +249,8 @@ func (t *Tree) Match(rawPath string) MatchResult {
 	clean, _, _ = strings.Cut(clean, "#")
 	norm := normalizePath(clean)
 
-	// Captured parameters are collected on the stack and only copied into a
-	// Params map once a route with parameters has matched.
-	var captured [4]paramCapture
-	matched, caps := matchNode(t.root, strings.TrimPrefix(norm, "/"), captured[:0])
+	var captured paramCaptures
+	matched, count := matchNode(t.root, strings.TrimPrefix(norm, "/"), &captured, 0)
 	if matched == nil || !matched.hasRoute {
 		return MatchResult{
 			Matched: false,
@@ -261,9 +259,12 @@ func (t *Tree) Match(rawPath string) MatchResult {
 		}
 	}
 	var params Params
-	if len(caps) > 0 {
-		params = make(Params, len(caps))
-		for _, c := range caps {
+	if count > 0 {
+		params = make(Params, count)
+		for _, c := range captured.inline[:min(count, len(captured.inline))] {
+			params[c.name] = c.value
+		}
+		for _, c := range captured.overflow {
 			params[c.name] = c.value
 		}
 	}
@@ -282,21 +283,41 @@ type paramCapture struct {
 	name, value string
 }
 
+type paramCaptures struct {
+	inline   [4]paramCapture
+	overflow []paramCapture
+}
+
+// Captures are written only as a successful match unwinds. The deepest
+// capture comes first, so we can size any overflow exactly once.
+func (c *paramCaptures) set(i int, name, value string) {
+	if i < len(c.inline) {
+		c.inline[i] = paramCapture{name, value}
+		return
+	}
+	i -= len(c.inline)
+	if c.overflow == nil {
+		c.overflow = make([]paramCapture, i+1)
+	}
+	c.overflow[i] = paramCapture{name, value}
+}
+
 // matchNode matches rest, the remaining normalized path without a leading slash
 // (segments separated by single slashes, "" once every segment is consumed).
-func matchNode(cur *node, rest string, caps []paramCapture) (*node, []paramCapture) {
+func matchNode(cur *node, rest string, caps *paramCaptures, depth int) (*node, int) {
 	if cur == nil {
-		return nil, caps
+		return nil, 0
 	}
 	if rest == "" {
 		if cur.hasRoute {
-			return cur, caps
+			return cur, depth
 		}
 		// Match empty catch-all (e.g. "/docs" matching "/docs/{path...}")
 		if cur.catchAllChild != nil && cur.catchAllChild.hasRoute {
-			return cur.catchAllChild, append(caps, paramCapture{cur.catchAllName, ""})
+			caps.set(depth, cur.catchAllName, "")
+			return cur.catchAllChild, depth + 1
 		}
-		return nil, caps
+		return nil, 0
 	}
 
 	seg, next := rest, ""
@@ -305,21 +326,23 @@ func matchNode(cur *node, rest string, caps []paramCapture) (*node, []paramCaptu
 	}
 	// 1. Static match
 	if child, ok := cur.staticChildren[seg]; ok {
-		if found, c := matchNode(child, next, caps); found != nil {
-			return found, c
+		if found, count := matchNode(child, next, caps, depth); found != nil {
+			return found, count
 		}
 	}
 	// 2. Single-segment parameter match
 	if cur.paramChild != nil {
-		if found, c := matchNode(cur.paramChild, next, append(caps, paramCapture{cur.paramName, seg})); found != nil {
-			return found, c
+		if found, count := matchNode(cur.paramChild, next, caps, depth+1); found != nil {
+			caps.set(depth, cur.paramName, seg)
+			return found, count
 		}
 	}
 	// 3. Catch-all wildcard match
 	if cur.catchAllChild != nil && cur.catchAllChild.hasRoute {
-		return cur.catchAllChild, append(caps, paramCapture{cur.catchAllName, rest})
+		caps.set(depth, cur.catchAllName, rest)
+		return cur.catchAllChild, depth + 1
 	}
-	return nil, caps
+	return nil, 0
 }
 
 // RootComponent returns a live goxrt.Component rendering the matched route, layouts, guards, and redirects.

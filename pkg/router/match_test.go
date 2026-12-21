@@ -17,6 +17,8 @@ func newMatchTestTree(t testing.TB) *Tree {
 		"/projects/{id}/edit",
 		"/docs/{path...}",
 		"/teams/{team}/members/{member}",
+		"/deep/{a}/{b}/{c}/{d}/{e}/{f}/edit",
+		"/deep/{a}/{b}/{c}/{path...}",
 	} {
 		if err := tree.Add(pattern, page); err != nil {
 			t.Fatal(err)
@@ -55,6 +57,14 @@ func TestTreeMatchBehaviour(t *testing.T) {
 		{path: "/docs/intro", pattern: "/docs/{path...}", params: map[string]string{"path": "intro"}},
 		{path: "/docs/routing/radix-tree/", pattern: "/docs/{path...}", params: map[string]string{"path": "routing/radix-tree"}},
 		{path: "/docs//a//b", pattern: "/docs/{path...}", params: map[string]string{"path": "a/b"}},
+		{
+			path: "/deep/1/2/3/4/5/6/edit", pattern: "/deep/{a}/{b}/{c}/{d}/{e}/{f}/edit",
+			params: Params{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"},
+		},
+		{
+			path: "/deep/1/2/3/4/5/6/view", pattern: "/deep/{a}/{b}/{c}/{path...}",
+			params: Params{"a": "1", "b": "2", "c": "3", "path": "4/5/6/view"},
+		},
 		{path: "/home", pattern: "/home", redirect: "/"},
 		{path: "/home/", pattern: "/home", redirect: "/"},
 		{path: "/does-not-exist"},
@@ -111,6 +121,7 @@ func TestTreeMatchAllocations(t *testing.T) {
 		{name: "miss_after_param_backtrack", path: "/projects/42/unknown", max: 0},
 		{name: "parameter", path: "/projects/42/edit", max: paramMapAllocs},
 		{name: "catch_all", path: "/docs/routing/radix-tree", max: paramMapAllocs},
+		{name: "catch_all_after_deep_backtrack", path: "/deep/1/2/3/4/5/6/view", max: paramMapAllocs},
 	} {
 		var res MatchResult
 		allocs := testing.AllocsPerRun(100, func() {
