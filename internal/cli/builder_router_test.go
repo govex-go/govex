@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"testing"
+
+	"github.com/newoxanamerym/GoVex/internal/modfile"
 )
 
 func copyExampleDir(t *testing.T, src, dst string) {
@@ -43,6 +45,14 @@ func TestStudioMultiPageRouterEmbeddedBuild(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	copyExampleDir(t, studioSrc, tmpDir)
+
+	mf, err := modfile.Load(tmpDir)
+	if err != nil {
+		t.Fatalf("modfile.Load(examples/studio): %v", err)
+	}
+	if len(mf.Warnings) != 0 {
+		t.Fatalf("expected zero _mod.gox warnings in examples/studio, got %v", mf.Warnings)
+	}
 
 	b, err := NewBuilder(tmpDir)
 	if err != nil {

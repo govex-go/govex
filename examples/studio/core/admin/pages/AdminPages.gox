@@ -12,7 +12,7 @@ export component Dashboard(nav *router.Nav) {
         <section style={theme.Page}>
             <h1 style={theme.Title}>Admin</h1>
             <p style={theme.Lead}>
-                This area has its own routes in <code>core/admin/router.gox</code>, its own layout, and a guard that runs before any page in it. Lock it to see the guard work.
+                This area has its own routes in <code>core/admin/routes/router.gox</code>, its own layout, and a guard that runs before any page in it. Lock it to see the guard work.
             </p>
             <div style={theme.Actions}>
                 <router.Link to="/admin/users" style={theme.Btn}>See the users</router.Link>

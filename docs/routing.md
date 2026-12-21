@@ -263,7 +263,7 @@ If a route expects an `int` or `int64` parameter and the URL segment fails numer
 Feature folders can encapsulate their own layouts, guards, and sub-routes in a `mod __route__` file:
 
 ```go
-// core/admin/router.gox
+// core/admin/routes/router.gox
 mod __route__
 
 from "admin_pages"   use { Dashboard, UserList, UserDetail }

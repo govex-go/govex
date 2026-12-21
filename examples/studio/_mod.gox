@@ -4,7 +4,7 @@ map {
     ui            -> "./core/components/"
     layouts       -> "./core/layouts/"
     pages         -> "./core/pages/"
-    admin         -> "./core/admin/"
+    admin         -> "./core/admin/routes/"
     admin_layouts -> "./core/admin/layouts/"
     admin_pages   -> "./core/admin/pages/"
 }
