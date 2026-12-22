@@ -706,14 +706,14 @@
   }
 
   // Safely evaluates @js(...) by replacing $var references with __v["var"] lookups
-  function runJS(code, vars, wantReturn) {
+  function runJS(code, vars, wantReturn, target, event) {
     const transformed = code.replace(
       /\$([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*(?:\(\))?)/g,
       (_, name) => `__v[${JSON.stringify(name)}]`
     );
     const body = wantReturn ? `return (${transformed});` : `${transformed};`;
-    const fn = new Function("__v", body);
-    return fn(vars);
+    const fn = new Function("__v", "event", body);
+    return target ? fn.call(target, vars, event) : fn(vars, event);
   }
 
   // ---- Components that run in the browser ----
@@ -974,7 +974,7 @@
   root.addEventListener("click", (e) => {
     const jsTarget = e.target.closest("[data-gox-js-click]");
     if (jsTarget && root.contains(jsTarget)) {
-      runJS(jsTarget.getAttribute("data-gox-js-click"), {}, false);
+      runJS(jsTarget.getAttribute("data-gox-js-click"), {}, false, jsTarget, e);
     }
 
     const link = e.target.closest("a[data-gox-link]");
@@ -1052,7 +1052,7 @@
   root.addEventListener("input", (e) => {
     const jsTarget = e.target.closest("[data-gox-js-input]");
     if (jsTarget && root.contains(jsTarget)) {
-      runJS(jsTarget.getAttribute("data-gox-js-input"), {}, false);
+      runJS(jsTarget.getAttribute("data-gox-js-input"), {}, false, jsTarget, e);
     }
 
     const target = e.target.closest("[data-gox-on-input], [data-gox-live]");
@@ -1096,7 +1096,7 @@
   root.addEventListener("change", (e) => {
     const jsTarget = e.target.closest("[data-gox-js-change]");
     if (jsTarget && root.contains(jsTarget)) {
-      runJS(jsTarget.getAttribute("data-gox-js-change"), {}, false);
+      runJS(jsTarget.getAttribute("data-gox-js-change"), {}, false, jsTarget, e);
     }
 
     const target = e.target.closest("[data-gox-on-change], [data-gox-live]");
@@ -1139,7 +1139,7 @@
 
       const jsTarget = e.target.closest("[" + jsAttr + "]");
       if (jsTarget && root.contains(jsTarget)) {
-        runJS(jsTarget.getAttribute(jsAttr), {}, false);
+        runJS(jsTarget.getAttribute(jsAttr), {}, false, jsTarget, e);
       }
 
       const target = e.target.closest("[" + srvAttr + "]");
