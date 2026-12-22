@@ -57,7 +57,17 @@ try {
         throw "Checksum entry for $asset not found in checksums.txt"
     }
 
-    $actual = (Get-FileHash -Path $binPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($binPath)
+        try {
+            $actual = ([System.BitConverter]::ToString($sha256.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha256.Dispose()
+    }
     if ($actual -ne $expected) {
         throw "Checksum mismatch for $asset (expected $expected, got $actual)"
     }

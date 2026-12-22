@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -52,7 +53,7 @@ func TestInstallScriptsMetadata(t *testing.T) {
 		"checksums.txt",
 		"GOVEX_VERSION",
 		"GOVEX_INSTALL_DIR",
-		"Get-FileHash",
+		"SHA256",
 	} {
 		if !strings.Contains(psText, want) {
 			t.Errorf("install.ps1 missing expected token %q", want)
@@ -84,9 +85,26 @@ func TestInstallShSyntaxAndBehavior(t *testing.T) {
 	sum := sha256.Sum256(payload)
 	checksums := fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), asset)
 
-	var requested []string
+	var (
+		reqMu     sync.Mutex
+		requested []string
+	)
+	resetRequested := func() {
+		reqMu.Lock()
+		requested = nil
+		reqMu.Unlock()
+	}
+	snapshotRequested := func() []string {
+		reqMu.Lock()
+		defer reqMu.Unlock()
+		cp := make([]string, len(requested))
+		copy(cp, requested)
+		return cp
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqMu.Lock()
 		requested = append(requested, r.URL.Path)
+		reqMu.Unlock()
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/"+asset):
 			_, _ = w.Write(payload)
@@ -99,7 +117,7 @@ func TestInstallShSyntaxAndBehavior(t *testing.T) {
 	defer srv.Close()
 
 	t.Run("latest install and PATH hint", func(t *testing.T) {
-		requested = nil
+		resetRequested()
 		installDir := filepath.Join(t.TempDir(), "bin")
 
 		cmd := exec.Command(shPath, scriptPath)
@@ -120,8 +138,9 @@ func TestInstallShSyntaxAndBehavior(t *testing.T) {
 		if !strings.Contains(outStr, `export PATH="`+installDir+`:$PATH"`) {
 			t.Fatalf("expected PATH hint in output, got:\n%s", outStr)
 		}
-		if len(requested) != 2 || requested[0] != "/latest/download/"+asset || requested[1] != "/latest/download/checksums.txt" {
-			t.Fatalf("unexpected request paths: %v", requested)
+		got := snapshotRequested()
+		if len(got) != 2 || got[0] != "/latest/download/"+asset || got[1] != "/latest/download/checksums.txt" {
+			t.Fatalf("unexpected request paths: %v", got)
 		}
 		if _, err := os.Stat(filepath.Join(installDir, "govex")); err != nil {
 			t.Fatalf("installed binary missing: %v", err)
@@ -129,7 +148,7 @@ func TestInstallShSyntaxAndBehavior(t *testing.T) {
 	})
 
 	t.Run("pinned version without v prefix", func(t *testing.T) {
-		requested = nil
+		resetRequested()
 		installDir := filepath.Join(t.TempDir(), "bin")
 
 		cmd := exec.Command(shPath, scriptPath)
@@ -142,8 +161,9 @@ func TestInstallShSyntaxAndBehavior(t *testing.T) {
 		if err != nil {
 			t.Fatalf("install.sh failed: %v\n%s", err, out)
 		}
-		if len(requested) != 2 || requested[0] != "/download/v0.3.0/"+asset || requested[1] != "/download/v0.3.0/checksums.txt" {
-			t.Fatalf("unexpected request paths for pinned version: %v", requested)
+		got := snapshotRequested()
+		if len(got) != 2 || got[0] != "/download/v0.3.0/"+asset || got[1] != "/download/v0.3.0/checksums.txt" {
+			t.Fatalf("unexpected request paths for pinned version: %v", got)
 		}
 	})
 
@@ -223,9 +243,26 @@ func TestInstallPs1SyntaxAndBehavior(t *testing.T) {
 	const asset = "govex-windows-amd64.exe"
 	checksums := fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), asset)
 
-	var requested []string
+	var (
+		reqMu     sync.Mutex
+		requested []string
+	)
+	resetRequested := func() {
+		reqMu.Lock()
+		requested = nil
+		reqMu.Unlock()
+	}
+	snapshotRequested := func() []string {
+		reqMu.Lock()
+		defer reqMu.Unlock()
+		cp := make([]string, len(requested))
+		copy(cp, requested)
+		return cp
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqMu.Lock()
 		requested = append(requested, r.URL.Path)
+		reqMu.Unlock()
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/"+asset):
 			_, _ = w.Write(payload)
@@ -238,7 +275,7 @@ func TestInstallPs1SyntaxAndBehavior(t *testing.T) {
 	defer srv.Close()
 
 	t.Run("latest install via iex", func(t *testing.T) {
-		requested = nil
+		resetRequested()
 		installDir := filepath.Join(t.TempDir(), "bin")
 
 		iexCmd := fmt.Sprintf("Get-Content -Raw '%s' | Invoke-Expression", strings.ReplaceAll(scriptPath, "'", "''"))
@@ -256,8 +293,9 @@ func TestInstallPs1SyntaxAndBehavior(t *testing.T) {
 		if !strings.Contains(string(out), "govex v0.3.0-test") {
 			t.Fatalf("expected version confirmation in output, got:\n%s", out)
 		}
-		if len(requested) != 2 || requested[0] != "/latest/download/"+asset || requested[1] != "/latest/download/checksums.txt" {
-			t.Fatalf("unexpected request paths: %v", requested)
+		got := snapshotRequested()
+		if len(got) != 2 || got[0] != "/latest/download/"+asset || got[1] != "/latest/download/checksums.txt" {
+			t.Fatalf("unexpected request paths: %v", got)
 		}
 		if _, err := os.Stat(filepath.Join(installDir, "govex.exe")); err != nil {
 			t.Fatalf("installed govex.exe missing: %v", err)
@@ -265,7 +303,7 @@ func TestInstallPs1SyntaxAndBehavior(t *testing.T) {
 	})
 
 	t.Run("pinned version without v prefix", func(t *testing.T) {
-		requested = nil
+		resetRequested()
 		installDir := filepath.Join(t.TempDir(), "bin")
 
 		cmd := exec.Command(psExe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Version", "0.3.0", "-InstallDir", installDir, "-ReleaseBaseUrl", srv.URL, "-NoPathUpdate")
@@ -273,8 +311,9 @@ func TestInstallPs1SyntaxAndBehavior(t *testing.T) {
 		if err != nil {
 			t.Fatalf("install.ps1 failed: %v\n%s", err, out)
 		}
-		if len(requested) != 2 || requested[0] != "/download/v0.3.0/"+asset || requested[1] != "/download/v0.3.0/checksums.txt" {
-			t.Fatalf("unexpected request paths for pinned version: %v", requested)
+		got := snapshotRequested()
+		if len(got) != 2 || got[0] != "/download/v0.3.0/"+asset || got[1] != "/download/v0.3.0/checksums.txt" {
+			t.Fatalf("unexpected request paths for pinned version: %v", got)
 		}
 	})
 
