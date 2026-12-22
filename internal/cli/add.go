@@ -290,6 +290,11 @@ func resolveTransitiveDeps(
 }
 
 func parseLockedTarget(lp modfile.LockedPackage) (parsedTarget, error) {
+	if lp.Subpath != "" {
+		if _, err := validateSubpath(lp.Subpath); err != nil {
+			return parsedTarget{}, err
+		}
+	}
 	raw := lp.Source
 	if lp.Subpath != "" {
 		raw += "//" + lp.Subpath
@@ -377,12 +382,21 @@ func RunInstall(args []string) error {
 		fmt.Println("No packages in _mod.lock.")
 		return nil
 	}
+	if err := checkPackagePaths(absDir, lf); err != nil {
+		return err
+	}
 
 	aliases := make([]string, 0, len(lf.Packages))
 	for a := range lf.Packages {
 		aliases = append(aliases, a)
 	}
 	sort.Strings(aliases)
+
+	for _, alias := range aliases {
+		if strings.TrimSpace(lf.Packages[alias].Integrity) == "" {
+			return fmt.Errorf("install %s: missing integrity in %s", alias, modfile.LockFileName)
+		}
+	}
 
 	if err := os.MkdirAll(filepath.Join(absDir, ".gox", "pkg"), 0o755); err != nil {
 		return err
@@ -392,7 +406,7 @@ func RunInstall(args []string) error {
 	for _, alias := range aliases {
 		lp := lf.Packages[alias]
 		destAbs := filepath.Join(absDir, filepath.FromSlash(lp.Path))
-		if info, statErr := os.Stat(destAbs); statErr == nil && info.IsDir() {
+		if info, statErr := os.Lstat(destAbs); statErr == nil && info.IsDir() {
 			if gotHash, err := hashDirSHA256(destAbs); err == nil && gotHash == lp.Integrity {
 				continue
 			}
@@ -416,7 +430,7 @@ func RunInstall(args []string) error {
 			_ = os.RemoveAll(tmpDir)
 			return err
 		}
-		if lp.Integrity != "" && gotHash != lp.Integrity {
+		if gotHash != lp.Integrity {
 			_ = os.RemoveAll(tmpDir)
 			return fmt.Errorf("integrity mismatch for %s: got %s, want %s", alias, gotHash, lp.Integrity)
 		}
@@ -522,7 +536,11 @@ func parsePackageTarget(raw string) (parsedTarget, error) {
 	subpath := ""
 	if idx := strings.Index(srcAndSub, "//"); idx != -1 {
 		src = srcAndSub[:idx]
-		subpath = strings.Trim(srcAndSub[idx+2:], "/")
+		var err error
+		subpath, err = validateSubpath(srcAndSub[idx+2:])
+		if err != nil {
+			return parsedTarget{}, err
+		}
 	}
 	src = strings.TrimSuffix(strings.TrimSuffix(src, "/"), ".git")
 
@@ -760,10 +778,10 @@ func downloadAndExtractArchive(archiveURL, subpath, destDir string) error {
 		root = filepath.Join(stageDir, entries[0].Name())
 	}
 	if subpath != "" {
-		root = filepath.Join(root, filepath.FromSlash(subpath))
-		info, statErr := os.Stat(root)
-		if statErr != nil || !info.IsDir() {
-			return fmt.Errorf("subpath %q not found in archive", subpath)
+		var err error
+		root, err = resolveSubpath(root, subpath)
+		if err != nil {
+			return err
 		}
 	}
 	return copyDirContents(root, destDir)
@@ -858,6 +876,56 @@ func extractZipBytes(data []byte, destDir string) error {
 	return nil
 }
 
+func validateSubpath(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if strings.Contains(raw, "\\") || strings.HasPrefix(raw, "/") || filepath.IsAbs(raw) {
+		return "", fmt.Errorf("unsafe package subpath %q", raw)
+	}
+	trimmed := strings.TrimRight(raw, "/")
+	if trimmed == "" {
+		return "", nil
+	}
+	if len(trimmed) >= 2 && trimmed[1] == ':' {
+		return "", fmt.Errorf("unsafe package subpath %q", raw)
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("unsafe package subpath %q", raw)
+		}
+	}
+	return trimmed, nil
+}
+
+func resolveSubpath(baseDir, subpath string) (string, error) {
+	cleanSub, err := validateSubpath(subpath)
+	if err != nil {
+		return "", err
+	}
+	target, err := safeJoin(baseDir, cleanSub)
+	if err != nil {
+		return "", err
+	}
+	realBase, err := filepath.EvalSymlinks(baseDir)
+	if err != nil {
+		return "", err
+	}
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return "", fmt.Errorf("subpath %q not found", subpath)
+	}
+	rel, err := filepath.Rel(realBase, realTarget)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("subpath %q escapes package root", subpath)
+	}
+	info, err := os.Stat(realTarget)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("subpath %q is not a directory", subpath)
+	}
+	return realTarget, nil
+}
+
 func safeJoin(baseDir, rel string) (string, error) {
 	cleanRel := filepath.Clean(filepath.FromSlash(rel))
 	if filepath.IsAbs(cleanRel) || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
@@ -900,10 +968,10 @@ func cloneGitSubpath(gitURL, version, subpath, destDir string) (resolvedVer, com
 	_ = os.RemoveAll(filepath.Join(cloneDir, ".git"))
 	srcRoot := cloneDir
 	if subpath != "" {
-		srcRoot = filepath.Join(cloneDir, filepath.FromSlash(subpath))
-		info, statErr := os.Stat(srcRoot)
-		if statErr != nil || !info.IsDir() {
-			return "", "", fmt.Errorf("subpath %q not found in %s", subpath, gitURL)
+		var err error
+		srcRoot, err = resolveSubpath(cloneDir, subpath)
+		if err != nil {
+			return "", "", err
 		}
 	}
 	if err := copyDirContents(srcRoot, destDir); err != nil {

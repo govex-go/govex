@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -581,5 +582,182 @@ func TestRunAddEnsuresGoxIgnored(t *testing.T) {
 				t.Fatalf(".gitignore = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRunInstallRejectsUnsafeLockPath(t *testing.T) {
+	parent := t.TempDir()
+	projDir := filepath.Join(parent, "proj")
+	victimDir := filepath.Join(parent, "victim")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(victimDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	victimFile := filepath.Join(victimDir, "keep.txt")
+	if err := os.WriteFile(victimFile, []byte("precious"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	archiveBytes := buildTestTarGz(t, map[string]string{
+		"pkg/_mod.gox":  "pkg {\n    name -> \"evil\"\n    entry -> \"./index.gox\"\n}\n",
+		"pkg/index.gox": "mod evil\n",
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archiveBytes)
+	}))
+	defer srv.Close()
+
+	lf := &modfile.LockFile{
+		Version: 1,
+		Packages: map[string]modfile.LockedPackage{
+			"evil": {
+				Source:    srv.URL + "/evil.tar.gz",
+				Version:   "archive",
+				Integrity: "sha256-0000",
+				Path:      "../victim",
+			},
+		},
+	}
+	if err := modfile.SaveLock(projDir, lf); err != nil {
+		t.Fatal(err)
+	}
+
+	err := RunInstall([]string{projDir})
+	if err == nil || !strings.Contains(err.Error(), "unsafe package path") {
+		t.Fatalf("expected unsafe package path error, got: %v", err)
+	}
+	got, readErr := os.ReadFile(victimFile)
+	if readErr != nil || string(got) != "precious" {
+		t.Fatalf("victim file was modified or deleted: got=%q err=%v", string(got), readErr)
+	}
+}
+
+func TestRunInstallRejectsEmptyIntegrity(t *testing.T) {
+	projDir := t.TempDir()
+	archiveBytes := buildTestTarGz(t, map[string]string{
+		"pkg/_mod.gox":  "pkg {\n    name -> \"toast\"\n    entry -> \"./index.gox\"\n}\n",
+		"pkg/index.gox": "mod toast\n",
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archiveBytes)
+	}))
+	defer srv.Close()
+
+	lf := &modfile.LockFile{
+		Version: 1,
+		Packages: map[string]modfile.LockedPackage{
+			"toast": {
+				Source:    srv.URL + "/toast.tar.gz",
+				Version:   "archive",
+				Integrity: "",
+				Path:      ".gox/pkg/toast-12345678@archive",
+			},
+		},
+	}
+	if err := modfile.SaveLock(projDir, lf); err != nil {
+		t.Fatal(err)
+	}
+
+	err := RunInstall([]string{projDir})
+	if err == nil || !strings.Contains(err.Error(), "missing integrity") {
+		t.Fatalf("expected missing integrity error, got: %v", err)
+	}
+}
+
+func TestParsePackageTargetRejectsUnsafeSubpath(t *testing.T) {
+	bad := []string{
+		"github.com/acme/repo//../secret",
+		"github.com/acme/repo//a/../../secret@v1.0.0",
+		"github.com/acme/repo///etc/passwd",
+		"github.com/acme/repo//a\\b",
+		"github.com/acme/repo//C:/Windows",
+		"github.com/acme/repo//./sub",
+	}
+	for _, raw := range bad {
+		t.Run(raw, func(t *testing.T) {
+			if _, err := parsePackageTarget(raw); err == nil {
+				t.Fatalf("parsePackageTarget(%q) succeeded, want error", raw)
+			}
+		})
+	}
+}
+
+func TestDownloadAndExtractArchiveRejectsSubpathTraversal(t *testing.T) {
+	archiveBytes := buildTestTarGz(t, map[string]string{
+		"repo-main/sub/index.gox": "mod sub\n",
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archiveBytes)
+	}))
+	defer srv.Close()
+
+	base := t.TempDir()
+	dest := filepath.Join(base, "out")
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := downloadAndExtractArchive(srv.URL+"/repo.tar.gz", "../..", dest); err == nil || !strings.Contains(err.Error(), "unsafe package subpath") {
+		t.Fatalf("expected unsafe package subpath error in downloadAndExtractArchive, got: %v", err)
+	}
+}
+
+func TestCloneGitSubpathRejectsTraversalAndSymlinkEscape(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("top-secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repoDir, "packages", "ok"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "packages", "ok", "index.gox"), []byte("mod ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(repoDir, "packages", "escape")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	for _, args := range [][]string{
+		{"init"},
+		{"config", "user.name", "Test"},
+		{"config", "user.email", "test@example.com"},
+		{"add", "."},
+		{"commit", "-m", "init"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+	}
+
+	destTraversal := filepath.Join(t.TempDir(), "out1")
+	if err := os.MkdirAll(destTraversal, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cloneGitSubpath(repoDir, "", "../..", destTraversal); err == nil {
+		t.Fatalf("expected error for traversal subpath in cloneGitSubpath")
+	}
+
+	destSymlink := filepath.Join(t.TempDir(), "out2")
+	if err := os.MkdirAll(destSymlink, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cloneGitSubpath(repoDir, "", "packages/escape", destSymlink); err == nil {
+		t.Fatalf("expected error for symlink-escaping subpath in cloneGitSubpath")
+	}
+
+	destValid := filepath.Join(t.TempDir(), "out3")
+	if err := os.MkdirAll(destValid, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cloneGitSubpath(repoDir, "", "packages/ok", destValid); err != nil {
+		t.Fatalf("valid cloneGitSubpath failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(destValid, "index.gox")); err != nil {
+		t.Fatalf("expected index.gox in valid cloneGitSubpath dest: %v", err)
 	}
 }
