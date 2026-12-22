@@ -26,7 +26,9 @@ func (c *compiler) emitView(w *bytes.Buffer, node parser.Node) error {
 		expr := translateExpr(n.Expr)
 		trimmedExpr := strings.TrimSpace(expr)
 		if c.childrenParams[trimmedExpr] {
+			c.beginLine(w, n.Line, n.Line+strings.Count(n.Expr, "\n"))
 			fmt.Fprintf(w, "\t\tif err := goxrt.RenderChildren(w, %s); err != nil { return err }\n", expr)
+			c.endLine(w, n.Line)
 			return nil
 		}
 		if len(trimmedExpr) >= 2 && trimmedExpr[0] == '<' && (trimmedExpr[1] == '>' || (trimmedExpr[1] >= 'a' && trimmedExpr[1] <= 'z') || (trimmedExpr[1] >= 'A' && trimmedExpr[1] <= 'Z')) {
@@ -39,22 +41,39 @@ func (c *compiler) emitView(w *bytes.Buffer, node parser.Node) error {
 				Hints:    []string{"move JSX out of {...} or wrap control flow in @go(...)"},
 			}
 		}
+		c.beginLine(w, n.Line, n.Line+strings.Count(n.Expr, "\n"))
 		fmt.Fprintf(w, "\t\tif err := goxrt.WriteEscaped(w, %s); err != nil { return err }\n", expr)
+		c.endLine(w, n.Line)
 		return nil
 	case *parser.GoBlockNode:
 		if err := c.validateGoBlock(n); err != nil {
 			return err
 		}
+		curLine := n.Line
 		for _, seg := range n.Segments {
 			if seg.Element != nil {
 				if err := c.emitElement(w, seg.Element); err != nil {
 					return err
 				}
+				if seg.Element.EndLine > curLine {
+					curLine = seg.Element.EndLine
+				} else if seg.Element.Line > curLine {
+					curLine = seg.Element.Line
+				}
 			} else if seg.Code != "" {
+				newlines := strings.Count(seg.Code, "\n")
+				hasCode := strings.TrimSpace(seg.Code) != ""
+				if hasCode {
+					c.beginLine(w, curLine, curLine+newlines)
+				}
 				w.WriteString(seg.Code)
 				if !strings.HasSuffix(seg.Code, "\n") {
 					w.WriteByte('\n')
 				}
+				if hasCode {
+					c.endLine(w, curLine)
+				}
+				curLine += newlines
 			}
 		}
 		return nil
@@ -137,11 +156,14 @@ func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {
 	}
 
 	var hasDynStyle bool
+	var styleAttr parser.Attr
+	var classAttr parser.Attr
 	var styleExpr string
 	classExpr := `""`
 	for _, attr := range el.Attrs {
 		if attr.Name == "style" && attr.Kind == parser.AttrExpr {
 			hasDynStyle = true
+			styleAttr = attr
 			styleExpr = translateExpr(attr.Value)
 		}
 	}
@@ -156,6 +178,7 @@ func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {
 					classExpr = fmt.Sprintf("%q", attr.Value)
 					continue
 				case parser.AttrExpr:
+					classAttr = attr
 					classExpr = translateExpr(attr.Value)
 					continue
 				}
@@ -164,7 +187,24 @@ func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {
 				return err
 			}
 		}
+		startLine := styleAttr.Line
+		endLine := styleAttr.Line + strings.Count(styleAttr.Value, "\n")
+		var spans []LineSpan
+		if classAttr.Line > 0 && classAttr.Line != styleAttr.Line {
+			if classAttr.Line < startLine {
+				startLine = classAttr.Line
+			}
+			if classEnd := classAttr.Line + strings.Count(classAttr.Value, "\n"); classEnd > endLine {
+				endLine = classEnd
+			}
+			spans = []LineSpan{
+				{Snippet: classExpr, Line: classAttr.Line},
+				{Snippet: styleExpr, Line: styleAttr.Line},
+			}
+		}
+		c.beginLine(w, startLine, endLine, spans...)
 		fmt.Fprintf(w, "\t\tif err := goxrt.WriteClassAndStyle(w, ctx, %s, %s); err != nil { return err }\n", classExpr, styleExpr)
+		c.endLine(w, startLine)
 	} else {
 		for _, attr := range el.Attrs {
 			if err := c.emitAttr(w, attr); err != nil {
@@ -215,7 +255,9 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 	if c.routerImportAlias != "" {
 		if el.Tag == c.routerImportAlias+".Outlet" {
 			c.usesRouter = true
+			c.beginLine(w, el.Line, el.Line)
 			fmt.Fprintf(w, "\t\tif err := %s.NewOutlet(ctx).Render(w); err != nil { return err }\n", c.routerPkg())
+			c.endLine(w, el.Line)
 			return nil
 		}
 		if el.Tag == c.routerImportAlias+".Link" {
@@ -299,7 +341,12 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 		attrByName := make(map[string]string)
 		keyExpr := ""
 		onServer := false
+		maxLine := el.Line
+		var spans []LineSpan
 		for _, attr := range el.Attrs {
+			if attr.Line > maxLine {
+				maxLine = attr.Line
+			}
 			// <Comp server /> keeps this instance on the server even with --client-js,
 			// unless the component has a parameter of that name.
 			if attr.Name == "server" && attr.Kind == parser.AttrBool && !hasParam(targetParams, "server") {
@@ -311,7 +358,9 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 					keyExpr = fmt.Sprintf("%q", el.Tag+":"+attr.Value)
 				} else if attr.Kind == parser.AttrExpr {
 					c.usesFmt = true
-					keyExpr = fmt.Sprintf("fmt.Sprintf(%q, %s)", el.Tag+":%v", translateExpr(attr.Value))
+					rawVal := translateExpr(attr.Value)
+					keyExpr = fmt.Sprintf("fmt.Sprintf(%q, %s)", el.Tag+":%v", rawVal)
+					recordAttrSpan(&spans, &maxLine, el.Line, attr.Line, rawVal, attr.Value)
 				}
 				continue
 			}
@@ -336,6 +385,7 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 				} else {
 					expr = translateExpr(attr.Value)
 				}
+				recordAttrSpan(&spans, &maxLine, el.Line, attr.Line, expr, attr.Value)
 			case parser.AttrBool:
 				expr = "true"
 			case parser.AttrJS:
@@ -438,14 +488,17 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 			sigArgs = append(sigArgs, propArgs...)
 		}
 		sigExpr := "goxrt.PropsSig(" + strings.Join(sigArgs, ", ") + ")"
+		c.beginLine(w, el.Line, maxLine, spans...)
 		if hasChildrenSlot {
 			fmt.Fprintf(w, "\t\tif err := ctx.RenderChildWithChildren(w, %s, %s, %s, func() goxrt.Component { return %s(%s) }); err != nil { return err }\n",
 				keyExpr, sigExpr, childrenArg, ctor, strings.Join(allArgs, ", "))
+			c.endLine(w, el.Line)
 			return nil
 		}
 		if onServer {
 			fmt.Fprintf(w, "\t\tif err := ctx.RenderChildOnServer(w, %s, %s, func() goxrt.Component { return %s(%s) }); err != nil { return err }\n",
 				keyExpr, sigExpr, ctor, strings.Join(allArgs, ", "))
+			c.endLine(w, el.Line)
 			return nil
 		}
 		if len(allArgs) > 1 {
@@ -453,10 +506,12 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 			// signature, they are evaluated again.
 			fmt.Fprintf(w, "\t\tif err := ctx.RenderChildProps(w, %s, %s, func() (goxrt.Component, []any) { return %s(%s), []any{%s} }); err != nil { return err }\n",
 				keyExpr, sigExpr, ctor, strings.Join(allArgs, ", "), strings.Join(allArgs[1:], ", "))
+			c.endLine(w, el.Line)
 			return nil
 		}
 		fmt.Fprintf(w, "\t\tif err := ctx.RenderChild(w, %s, %s, func() goxrt.Component { return %s(%s) }); err != nil { return err }\n",
 			keyExpr, sigExpr, ctor, strings.Join(allArgs, ", "))
+		c.endLine(w, el.Line)
 		return nil
 	}
 
@@ -516,6 +571,7 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 				}
 			}
 			varName := strings.TrimSpace(attr.Value)
+			c.beginLine(w, attr.Line, attr.Line)
 			if c.stateNames[varName] {
 				// Register the binder where the input is rendered, like event handlers, so a field hidden by
 				// @go(if ...) has no active binder and crafted binds/recover payloads cannot set it.
@@ -530,6 +586,7 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 			} else {
 				fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, \"value\", %s); err != nil { return err }\n", varName)
 			}
+			c.endLine(w, attr.Line)
 			return nil
 		}
 
@@ -538,6 +595,7 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 			c.evtCounter++
 			eventName := strings.ToLower(strings.TrimPrefix(attr.Name, "on"))
 			paramName, handlerCall := translateEventHandler(attr.Value)
+			c.beginLine(w, attr.Line, attr.Line+strings.Count(attr.Value, "\n"))
 			c.emitIntent(w, eventName, paramName, handlerCall)
 			fmt.Fprintf(w, "\t\t__evtID_%d := ctx.NextEventID()\n", c.evtCounter)
 			if paramName != "" {
@@ -551,12 +609,15 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 				fmt.Fprintf(w, "\t\tctx.RegisterHandler(__evtID_%d, func(_ []any) { %s })\n", c.evtCounter, handlerCall)
 			}
 			fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, %q, __evtID_%d); err != nil { return err }\n", "data-gox-on-"+eventName, c.evtCounter)
+			c.endLine(w, attr.Line)
 			return nil
 		}
 
 		// Regular dynamic attribute: e.g. class={item.Done ? "done" : ""}
 		expr := translateExpr(attr.Value)
+		c.beginLine(w, attr.Line, attr.Line+strings.Count(attr.Value, "\n"))
 		fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, %q, %s); err != nil { return err }\n", attr.Name, expr)
+		c.endLine(w, attr.Line)
 		return nil
 	}
 	return nil

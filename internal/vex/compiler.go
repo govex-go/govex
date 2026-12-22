@@ -65,6 +65,12 @@ func DefaultOptions() Options {
 
 // Compile compiles a parsed .gox AST File into Go source code.
 func Compile(file *parser.File, opts Options) ([]byte, error) {
+	code, _, err := CompileWithLineMap(file, opts)
+	return code, err
+}
+
+// CompileWithLineMap compiles a parsed .gox AST File into Go source code and a line map.
+func CompileWithLineMap(file *parser.File, opts Options) ([]byte, *LineMap, error) {
 	c := &compiler{
 		file: file,
 		opts: opts,
@@ -99,9 +105,15 @@ func (opts Options) parseFile(srcPath string) (*parser.File, error) {
 // CompileFile reads a .gox file, compiles it with Vex, and writes `<name>_gox.go` into outDir/<pkg>/.
 // Returns the path to the generated .go file.
 func CompileFile(srcPath, outDir string, opts Options) (string, error) {
+	targetPath, _, err := CompileFileWithLineMap(srcPath, outDir, opts)
+	return targetPath, err
+}
+
+// CompileFileWithLineMap compiles a .gox file to `<name>_gox.go` and returns its path and line map.
+func CompileFileWithLineMap(srcPath, outDir string, opts Options) (string, *LineMap, error) {
 	astFile, err := opts.parseFile(srcPath)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	if opts.SourceFile == "" {
@@ -116,9 +128,9 @@ func CompileFile(srcPath, outDir string, opts Options) (string, error) {
 		opts.PackageName = pkgName
 	}
 
-	outBytes, err := Compile(astFile, opts)
+	outBytes, lineMap, err := CompileWithLineMap(astFile, opts)
 	if err != nil {
-		return "", fmt.Errorf("vex compile %s: %w", srcPath, err)
+		return "", nil, fmt.Errorf("vex compile %s: %w", srcPath, err)
 	}
 
 	base := strings.TrimSuffix(filepath.Base(srcPath), filepath.Ext(srcPath))
@@ -130,17 +142,17 @@ func CompileFile(srcPath, outDir string, opts Options) (string, error) {
 	}
 	targetDir := filepath.Join(outDir, filepath.FromSlash(opts.GenPrefix), pkgName)
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		return "", fmt.Errorf("vex mkdir %s: %w", targetDir, err)
+		return "", nil, fmt.Errorf("vex mkdir %s: %w", targetDir, err)
 	}
 
 	targetPath := filepath.Join(targetDir, strings.ToLower(base)+"_gox.go")
 	if matchesGeneratedOutput(targetPath, outBytes) {
-		return targetPath, nil
+		return targetPath, lineMap, nil
 	}
 	if err := os.WriteFile(targetPath, outBytes, 0o644); err != nil {
-		return "", fmt.Errorf("vex write %s: %w", targetPath, err)
+		return "", nil, fmt.Errorf("vex write %s: %w", targetPath, err)
 	}
-	return targetPath, nil
+	return targetPath, lineMap, nil
 }
 
 func matchesGeneratedOutput(path string, content []byte) bool {
@@ -196,9 +208,10 @@ type compiler struct {
 	nsEncapSurfaces   map[string]*packageSurface   // Namespace alias -> encapsulated package surface
 	reexportedComps   map[string]exportedSymbol    // Package entry collision tracking for exported components
 	reexportedRoutes  map[string]exportedSymbol    // Package entry collision tracking for exported routes
+	lineSpans         [][]LineSpan
 }
 
-func (c *compiler) compile() ([]byte, error) {
+func (c *compiler) compile() ([]byte, *LineMap, error) {
 	pkgName := c.file.Module
 	if c.opts.PackageName != "" {
 		pkgName = c.opts.PackageName
@@ -213,17 +226,17 @@ func (c *compiler) compile() ([]byte, error) {
 	c.nsModules = make(map[string]*scannedGoxModule)
 	c.nsEncapSurfaces = make(map[string]*packageSurface)
 	if err := c.validateAndResolveImports(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Validate top-level Go declarations (type, const, var, func) before code generation
 	if err := c.validateTopLevelGoDecls(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	serverFuncs, err := c.validateAndCollectServerFuncs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(serverFuncs) > 0 {
 		c.usesFmt = true
@@ -235,7 +248,7 @@ func (c *compiler) compile() ([]byte, error) {
 	if c.file.App != nil {
 		c.buf.Reset()
 		if err := c.emitAppConfig(c.file.App); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		body.Write(c.buf.Bytes())
 		body.WriteByte('\n')
@@ -244,7 +257,7 @@ func (c *compiler) compile() ([]byte, error) {
 	for _, rb := range c.file.Routes {
 		c.buf.Reset()
 		if err := c.emitRouteBlock(rb); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		body.Write(c.buf.Bytes())
 		body.WriteByte('\n')
@@ -258,7 +271,7 @@ func (c *compiler) compile() ([]byte, error) {
 		c.boolStates = make(map[string]bool)
 		c.numericStates = make(map[string]string)
 		if err := c.emitComponent(comp); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		body.Write(c.buf.Bytes())
 		body.WriteByte('\n')
@@ -271,7 +284,9 @@ func (c *compiler) compile() ([]byte, error) {
 
 	c.emitImports()
 	for _, decl := range c.file.GoDecls {
+		c.beginLine(&c.buf, decl.Line, decl.Line+strings.Count(decl.Code, "\n"))
 		c.buf.WriteString(decl.Code)
+		c.endLine(&c.buf, decl.Line)
 		c.buf.WriteString("\n\n")
 	}
 	c.emitServerFuncs(pkgName, serverFuncs)
@@ -279,14 +294,17 @@ func (c *compiler) compile() ([]byte, error) {
 
 	raw := c.buf.Bytes()
 	if !c.opts.Format {
-		return raw, nil
+		clean, lineMap := extractLineMap(raw, c.lineSpans)
+		return clean, lineMap, nil
 	}
 
 	formatted, err := format.Source(raw)
 	if err != nil {
-		return raw, fmt.Errorf("vex format generated Go: %w%s", err, sourceLine(raw, err))
+		cleanRaw, _ := extractLineMap(raw, c.lineSpans)
+		return cleanRaw, nil, fmt.Errorf("vex format generated Go: %w%s", err, sourceLine(raw, err))
 	}
-	return formatted, nil
+	clean, lineMap := extractLineMap(formatted, c.lineSpans)
+	return clean, lineMap, nil
 }
 
 // sourceLine quotes the line of generated code a syntax error points at.

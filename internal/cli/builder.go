@@ -152,10 +152,11 @@ func (t goxTask) sourceKey() goxSourceKey {
 }
 
 type goxSource struct {
-	hash   [sha256.Size]byte
-	file   *parser.File
-	api    string
-	output string
+	hash    [sha256.Size]byte
+	file    *parser.File
+	api     string
+	output  string
+	lineMap *vex.LineMap
 }
 
 // Only the declarations used by Vex's module scan affect callers. A body-only
@@ -261,13 +262,14 @@ func (b *Builder) CompileGox() (compiled int, skipped int, elapsed time.Duration
 	results := make([]compileResult, len(tasks))
 	runWorkerPool(len(tasks), func(i int) {
 		t := tasks[i]
-		output, err := vex.CompileFile(t.path, b.GenDir, t.opts)
+		output, lineMap, err := vex.CompileFileWithLineMap(t.path, b.GenDir, t.opts)
 		if err != nil {
 			results[i].err = err
 			return
 		}
 		src := current[t.sourceKey()]
 		src.output = output
+		src.lineMap = lineMap
 		t.opts.SourceFile = t.path
 		for _, w := range vex.Lint(src.file, t.opts) {
 			results[i].warnings = append(results[i].warnings, w.Format())
@@ -896,10 +898,14 @@ func (b *Builder) remapGoBuildErrors(rawOut, buildDir string) string {
 	if len(b.sources) == 0 {
 		return rawOut
 	}
-	genToGox := make(map[string]string, len(b.sources))
+	type goxTarget struct {
+		path    string
+		lineMap *vex.LineMap
+	}
+	genToGox := make(map[string]goxTarget, len(b.sources))
 	for key, src := range b.sources {
 		if src != nil && src.output != "" {
-			genToGox[filepath.Clean(src.output)] = key.path
+			genToGox[filepath.Clean(src.output)] = goxTarget{path: key.path, lineMap: src.lineMap}
 		}
 	}
 	if len(genToGox) == 0 {
@@ -930,47 +936,87 @@ func (b *Builder) remapGoBuildErrors(rawOut, buildDir string) string {
 			continue
 		}
 		genLineNum, err := strconv.Atoi(parts[1])
-		if err != nil || genLineNum <= 0 {
-			continue
-		}
-		if _, colErr := strconv.Atoi(parts[2]); colErr != nil {
+		colNum, colErr := strconv.Atoi(parts[2])
+		if err != nil || genLineNum <= 0 || colErr != nil {
 			continue
 		}
 		cand := parts[0]
 		if !filepath.IsAbs(cand) {
 			cand = filepath.Join(buildDir, cand)
 		}
-		goxPath, ok := genToGox[filepath.Clean(cand)]
+		target, ok := genToGox[filepath.Clean(cand)]
 		if !ok {
 			continue
 		}
-		relGox, relErr := filepath.Rel(b.ProjectDir, goxPath)
+		relGox, relErr := filepath.Rel(b.ProjectDir, target.path)
 		if relErr != nil {
-			relGox = goxPath
+			relGox = target.path
 		}
-		mappedLine := mapGenLineToGox(
-			readLines(genCache, filepath.Clean(cand)),
-			genLineNum,
-			readLines(goxCache, goxPath),
-			strings.TrimSpace(parts[3]),
-		)
+		mappedLine := mapGenLineToGox(readLines(genCache, filepath.Clean(cand)), genLineNum, colNum, readLines(goxCache, target.path), strings.TrimSpace(parts[3]), target.lineMap)
 		indent := rawLine[:len(rawLine)-len(strings.TrimLeft(rawLine, " \t"))]
 		lines[i] = fmt.Sprintf("%s%s:%d:%s:%s", indent, filepath.ToSlash(relGox), mappedLine, parts[2], parts[3])
 	}
 	return strings.Join(lines, "\n")
 }
 
-func mapGenLineToGox(genLines []string, genLineNum int, goxLines []string, errMsg string) int {
+func mapGenLineToGox(genLines []string, genLineNum, genCol int, goxLines []string, errMsg string, lm *vex.LineMap) int {
 	if len(goxLines) == 0 {
 		return 1
 	}
-	var needle string
+	var genLine, needle string
 	if genLineNum >= 1 && genLineNum <= len(genLines) {
-		needle = strings.TrimSpace(genLines[genLineNum-1])
+		genLine = genLines[genLineNum-1]
+		needle = strings.TrimSpace(genLine)
 	}
+	if lr, ok := lm.Range(genLineNum); ok {
+		if line := matchSpanLine(lr.Spans, genLine, genCol); line > 0 {
+			return line
+		}
+		if lr.Start == lr.End {
+			return lr.Start
+		}
+		if line := matchGoxLineInRange(needle, goxLines, errMsg, lr.Start, lr.End); line > 0 {
+			return line
+		}
+		return lr.Start
+	}
+	if line := matchGoxLineInRange(needle, goxLines, errMsg, 1, len(goxLines)); line > 0 {
+		return line
+	}
+	return 1
+}
+
+func matchSpanLine(spans []vex.LineSpan, genLine string, genCol int) int {
+	if len(spans) == 0 || genCol <= 0 || genLine == "" {
+		return 0
+	}
+	colIdx, bestLine, bestLen := genCol-1, 0, 0
+	for _, sp := range spans {
+		snippet, _, _ := strings.Cut(sp.Snippet, "\n")
+		snippet = strings.TrimSpace(snippet)
+		if snippet == "" {
+			continue
+		}
+		for off := 0; ; {
+			idx := strings.Index(genLine[off:], snippet)
+			if idx == -1 {
+				break
+			}
+			start := off + idx
+			if colIdx >= start && colIdx <= start+len(snippet) && (bestLine == 0 || len(snippet) < bestLen) {
+				bestLine, bestLen = sp.Line, len(snippet)
+			}
+			off = start + 1
+		}
+	}
+	return bestLine
+}
+
+func matchGoxLineInRange(needle string, goxLines []string, errMsg string, startLine, endLine int) int {
+	startLine, endLine = max(1, startLine), min(len(goxLines), endLine)
 	if needle != "" {
-		for i, gl := range goxLines {
-			if strings.TrimSpace(gl) == needle {
+		for i := startLine - 1; i < endLine; i++ {
+			if strings.TrimSpace(goxLines[i]) == needle {
 				return i + 1
 			}
 		}
@@ -978,8 +1024,8 @@ func mapGenLineToGox(genLines []string, genLineNum int, goxLines []string, errMs
 	if fields := strings.Fields(errMsg); len(fields) > 0 {
 		tok := strings.Trim(fields[0], "`\"'():;,")
 		if len(tok) >= 2 && (strings.Contains(tok, ".") || isIdentToken(tok)) {
-			for i, gl := range goxLines {
-				if strings.Contains(gl, tok) {
+			for i := startLine - 1; i < endLine; i++ {
+				if strings.Contains(goxLines[i], tok) {
 					return i + 1
 				}
 			}
@@ -987,13 +1033,13 @@ func mapGenLineToGox(genLines []string, genLineNum int, goxLines []string, errMs
 	}
 	if len(needle) > 6 {
 		prefix := needle[:min(len(needle), 16)]
-		for i, gl := range goxLines {
-			if strings.Contains(gl, prefix) {
+		for i := startLine - 1; i < endLine; i++ {
+			if strings.Contains(goxLines[i], prefix) {
 				return i + 1
 			}
 		}
 	}
-	return 1
+	return 0
 }
 
 func isIdentToken(s string) bool {

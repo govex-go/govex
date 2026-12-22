@@ -1047,3 +1047,69 @@ export component App() {
 		t.Fatalf("expected generated *_gox.go path to be remapped, got:\n%s", msg)
 	}
 }
+
+func TestRemapGoBuildErrorsInsideJSXExpressions(t *testing.T) {
+	dir := writeExportFiles(t, t.TempDir(), map[string]string{
+		"go.mod": "module remapjsx\n\ngo 1.24\n",
+		"core/App.gox": `mod __app__
+
+component Btn(label string, onClick func()) {
+	return <button type="button" onClick={onClick}>{label}</button>
+}
+
+export component App() {
+	n := 0
+	return (
+		<div>
+			<input type="text" aria-label="name" onInput={(v string) => n += 1} />
+			<Btn label="ok" onClick={(x int) => n += x} />
+			<p>{missingExpr}</p>
+			<Btn
+				label={missingLabel}
+				onClick={(y int) => n += y}
+			/>
+			<div
+				class={missingClass}
+				style={missingStyle}
+			/>
+			@go(
+				if missingCond {
+					<span>ok</span>
+				}
+			)
+		</div>
+	)
+}
+`,
+	})
+
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatalf("NewBuilder: %v", err)
+	}
+	_, err = b.Build(filepath.Join(t.TempDir(), "app"), false)
+	if err == nil {
+		t.Fatal("expected go build error for JSX expressions")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		"core/App.gox:11:",
+		"core/App.gox:12:",
+		"core/App.gox:13:",
+		"core/App.gox:15:",
+		"core/App.gox:16:",
+		"core/App.gox:19:",
+		"core/App.gox:20:",
+		"core/App.gox:23:",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("expected error to contain %s, got:\n%s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "core/App.gox:1:") || strings.Contains(msg, "_gox.go:") {
+		t.Fatalf("unexpected fallback or unmapped path in:\n%s", msg)
+	}
+	if _, err = b.Build(filepath.Join(t.TempDir(), "app"), false); err == nil || !strings.Contains(err.Error(), "core/App.gox:11:") {
+		t.Fatalf("expected cached rebuild to preserve core/App.gox:11:, got: %v", err)
+	}
+}

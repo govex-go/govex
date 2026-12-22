@@ -213,6 +213,7 @@ type ElementNode struct {
 	Attrs       []Attr
 	Children    []Node
 	Line        int
+	EndLine     int
 
 	Start, End int   // Source byte offsets, end exclusive.
 	OpenClose  int   // Offset of > or /> in the opening tag.

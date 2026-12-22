@@ -214,7 +214,10 @@ func (c *compiler) emitServerFuncs(pkgName string, sfs []parsedServerFunc) {
 		return
 	}
 	for _, sf := range sfs {
-		fmt.Fprintf(&c.buf, "//gox:serverfunc %s.%s\n%s\n\n", pkgName, sf.name, sf.code)
+		c.beginLine(&c.buf, sf.line, sf.line+strings.Count(sf.code, "\n"))
+		fmt.Fprintf(&c.buf, "//gox:serverfunc %s.%s\n%s\n", pkgName, sf.name, sf.code)
+		c.endLine(&c.buf, sf.line)
+		c.buf.WriteByte('\n')
 	}
 	c.buf.WriteString("func init() {\n")
 	for _, sf := range sfs {

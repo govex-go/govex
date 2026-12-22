@@ -1909,3 +1909,30 @@ export component Home() {
 		t.Fatalf("expected internal/ import to be allowed with custom main.go, got: %v", err)
 	}
 }
+
+func TestCompileWithLineMapTracksJSXLinesAndStripsMarkers(t *testing.T) {
+	src := "mod app\n\nexport component App() {\n\tn := 0\n\treturn (\n\t\t<div>\n\t\t\t<input onInput={(v string) => n += 1} />\n\t\t\t<span>{n}</span>\n\t\t</div>\n\t)\n}\n"
+	astFile, err := goxparser.Parse(src)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	code, lm, err := CompileWithLineMap(astFile, DefaultOptions())
+	if err != nil {
+		t.Fatalf("CompileWithLineMap failed: %v", err)
+	}
+	if strings.Contains(string(code), "__goxL") {
+		t.Fatalf("expected internal line markers to be stripped:\n%s", code)
+	}
+	for i, l := range strings.Split(string(code), "\n") {
+		if strings.Contains(l, "n += 1") {
+			if lr, ok := lm.Range(i + 1); !ok || lr.Start != 7 || lr.End != 7 {
+				t.Fatalf("handler line %d mapped to %+v (ok=%v), want 7..7", i+1, lr, ok)
+			}
+		}
+		if strings.Contains(l, "goxrt.WriteEscaped(w, n)") {
+			if lr, ok := lm.Range(i + 1); !ok || lr.Start != 8 || lr.End != 8 {
+				t.Fatalf("expr line %d mapped to %+v (ok=%v), want 8..8", i+1, lr, ok)
+			}
+		}
+	}
+}

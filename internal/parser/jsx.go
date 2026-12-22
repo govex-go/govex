@@ -24,7 +24,7 @@ func (p *parser) parseElement() (*ElementNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		el.Children, el.End = children, p.pos
+		el.Children, el.End, el.EndLine = children, p.pos, p.line
 		return el, nil
 	}
 
@@ -47,7 +47,7 @@ func (p *parser) parseElement() (*ElementNode, error) {
 			return nil, p.errf("unterminated opening tag <%s>", tag)
 		}
 		if p.consumeString("/>") {
-			el.OpenClose, el.End = p.pos-2, p.pos
+			el.OpenClose, el.End, el.EndLine = p.pos-2, p.pos, p.line
 			el.SelfClosing = true
 			return el, nil
 		}
@@ -72,7 +72,7 @@ func (p *parser) parseElement() (*ElementNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	el.Children, el.End = children, p.pos
+	el.Children, el.End, el.EndLine = children, p.pos, p.line
 	return el, nil
 }
 

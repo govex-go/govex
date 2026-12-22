@@ -75,6 +75,7 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 
 	// Constructor signature: NewTaskBoard(ctx *goxrt.Context, projectID int) *TaskBoardComponent
 	hasRuntimeImp := c.hasRuntimeImport()
+	c.beginLine(&c.buf, comp.Line, comp.Line)
 	fmt.Fprintf(&c.buf, "func %s(ctx *goxrt.Context", ctorName)
 	for _, p := range comp.Params {
 		name := p.Name
@@ -88,6 +89,7 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 		fmt.Fprintf(&c.buf, ", %s %s", name, typ)
 	}
 	fmt.Fprintf(&c.buf, ") *%s {\n", structName)
+	c.endLine(&c.buf, comp.Line)
 	c.buf.WriteString("\tif ctx == nil {\n")
 	c.buf.WriteString("\t\tctx = goxrt.NewContext()\n")
 	c.buf.WriteString("\t}\n")
@@ -131,29 +133,35 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	// To preserve exact user ordering when state depends on vars from GoLogic (like `state items = tasks`),
 	// we emit the setup part of GoLogic, then state/derived declarations, then the remaining GoLogic.
 	setupLogic, handlerLogic := splitLogicForStates(comp.GoLogic, comp.States, comp.Derived, comp.Flows)
+	goLogicEnd := comp.GoLogicLine + strings.Count(comp.GoLogic, "\n")
 
 	if setupLogic != "" {
 		rewritten, err := c.rewriteGoLogic(setupLogic, comp)
 		if err != nil {
 			return err
 		}
+		c.beginLine(&c.buf, comp.GoLogicLine, goLogicEnd)
 		c.buf.WriteString(rewritten)
+		c.endLine(&c.buf, comp.GoLogicLine)
 		c.buf.WriteString("\n\n")
 	}
 
 	for _, st := range comp.States {
+		c.beginLine(&c.buf, st.Line, st.Line+strings.Count(st.Init, "\n"))
 		if st.Type != "" {
 			fmt.Fprintf(&c.buf, "\tvar %s %s = %s\n", st.Name, st.Type, st.Init)
 		} else {
 			fmt.Fprintf(&c.buf, "\t%s := %s\n", st.Name, st.Init)
 		}
 		fmt.Fprintf(&c.buf, "\t_ = %s\n", st.Name)
+		c.endLine(&c.buf, st.Line)
 	}
 	if len(comp.States) > 0 {
 		c.buf.WriteByte('\n')
 	}
 
 	for _, fl := range comp.Flows {
+		c.beginLine(&c.buf, fl.Line, fl.Line+strings.Count(fl.Expr, "\n"))
 		if fl.Derived {
 			fmt.Fprintf(&c.buf, "\t__flow_%s := (%s).Use(ctx)\n", fl.Name, fl.Expr)
 			fmt.Fprintf(&c.buf, "\t%s := __flow_%s.Data\n", fl.Name, fl.Name)
@@ -162,12 +170,14 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 			fmt.Fprintf(&c.buf, "\t%s := (%s).Use(ctx)\n", fl.Name, fl.Expr)
 			fmt.Fprintf(&c.buf, "\t_ = %s\n", fl.Name)
 		}
+		c.endLine(&c.buf, fl.Line)
 	}
 	if len(comp.Flows) > 0 {
 		c.buf.WriteByte('\n')
 	}
 
 	for _, d := range comp.Derived {
+		c.beginLine(&c.buf, d.Line, d.Line+strings.Count(d.Expr, "\n"))
 		names := d.AllNames()
 		lhs := strings.Join(names, ", ")
 		if d.Type != "" {
@@ -180,6 +190,7 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 				fmt.Fprintf(&c.buf, "\t_ = %s\n", n)
 			}
 		}
+		c.endLine(&c.buf, d.Line)
 	}
 	if len(comp.Derived) > 0 {
 		c.buf.WriteByte('\n')
@@ -190,22 +201,28 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 		if err != nil {
 			return err
 		}
+		c.beginLine(&c.buf, comp.GoLogicLine, goLogicEnd)
 		c.buf.WriteString(rewritten)
+		c.endLine(&c.buf, comp.GoLogicLine)
 		c.buf.WriteString("\n\n")
 	}
 
 	// Emit main render closure
 	c.buf.WriteString("\tcomp.render = func(w io.Writer) error {\n")
 	for _, fl := range comp.Flows {
+		c.beginLine(&c.buf, fl.Line, fl.Line+strings.Count(fl.Expr, "\n"))
 		if fl.Derived {
 			fmt.Fprintf(&c.buf, "\t\t__flow_%s.Sync()\n", fl.Name)
 			fmt.Fprintf(&c.buf, "\t\t%s = __flow_%s.Data\n", fl.Name, fl.Name)
 		} else {
 			fmt.Fprintf(&c.buf, "\t\t%s.Sync()\n", fl.Name)
 		}
+		c.endLine(&c.buf, fl.Line)
 	}
 	for _, d := range comp.Derived {
+		c.beginLine(&c.buf, d.Line, d.Line+strings.Count(d.Expr, "\n"))
 		fmt.Fprintf(&c.buf, "\t\t%s = %s\n", strings.Join(d.AllNames(), ", "), d.Expr)
+		c.endLine(&c.buf, d.Line)
 	}
 	if c.childCounter > 0 {
 		c.buf.WriteString("\t\t__childSeq := 0\n")

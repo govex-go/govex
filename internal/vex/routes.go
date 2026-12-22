@@ -51,8 +51,13 @@ func isChildrenParamType(typ string) bool {
 func (c *compiler) emitRouterLink(w *bytes.Buffer, el *parser.ElementNode) error {
 	c.usesRouter = true
 	var propFields []string
+	maxLine := el.Line
+	var spans []LineSpan
 
 	for _, attr := range el.Attrs {
+		if attr.Line > maxLine {
+			maxLine = attr.Line
+		}
 		fieldName := ""
 		switch attr.Name {
 		case "to":
@@ -80,7 +85,9 @@ func (c *compiler) emitRouterLink(w *bytes.Buffer, el *parser.ElementNode) error
 		case parser.AttrString:
 			propFields = append(propFields, fmt.Sprintf("%s: %q", fieldName, attr.Value))
 		case parser.AttrExpr:
-			propFields = append(propFields, fmt.Sprintf("%s: %s", fieldName, translateExpr(attr.Value)))
+			expr := translateExpr(attr.Value)
+			propFields = append(propFields, fmt.Sprintf("%s: %s", fieldName, expr))
+			recordAttrSpan(&spans, &maxLine, el.Line, attr.Line, expr, attr.Value)
 		case parser.AttrBool:
 			propFields = append(propFields, fmt.Sprintf("%s: true", fieldName))
 		}
@@ -101,7 +108,9 @@ func (c *compiler) emitRouterLink(w *bytes.Buffer, el *parser.ElementNode) error
 		childExpr = childBuf.String()
 	}
 
+	c.beginLine(w, el.Line, maxLine, spans...)
 	_, err := fmt.Fprintf(w, "\t\tif err := %s.NewLink(ctx, %s, %s).Render(w); err != nil { return err }\n", c.routerPkg(), propsLiteral, childExpr)
+	c.endLine(w, el.Line)
 	return err
 }
 
