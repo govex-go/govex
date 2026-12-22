@@ -81,34 +81,21 @@ func WriteClassAndStyle(w io.Writer, ctx *Context, classVal, styleVal any) error
 					ctx.RegisterStyle(cls, css)
 				}
 				if classStr == "" {
-					return WriteAttr(w, "class", cls)
+					return writeAttrString(w, "class", cls)
 				}
-				if _, err := io.WriteString(w, ` class="`); err != nil {
-					return err
-				}
-				if err := WriteEscaped(w, classStr); err != nil {
-					return err
-				}
-				if _, err := io.WriteString(w, " "); err != nil {
-					return err
-				}
-				if err := WriteEscaped(w, cls); err != nil {
-					return err
-				}
-				_, err := io.WriteString(w, `"`)
-				return err
+				return writeMergedClassAttr(w, classStr, cls)
 			}
 		}
 	}
 
 	if classStr != "" {
-		if err := WriteAttr(w, "class", classStr); err != nil {
+		if err := writeAttrString(w, "class", classStr); err != nil {
 			return err
 		}
 	}
 	if styleNonNil {
 		if styleStr := valueToStringNonNil(styleVal); styleStr != "" {
-			if err := WriteAttr(w, "style", styleStr); err != nil {
+			if err := writeAttrString(w, "style", styleStr); err != nil {
 				return err
 			}
 		}

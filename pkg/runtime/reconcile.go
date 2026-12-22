@@ -231,11 +231,93 @@ func PropsSig(vals ...any) string {
 		return ""
 	}
 	var b strings.Builder
+	b.Grow(len(vals) * 8)
+	var lenBuf [20]byte
+	var numBuf [32]byte
 	for _, v := range vals {
-		s := fmt.Sprint(v)
-		b.WriteString(strconv.Itoa(len(s)))
-		b.WriteByte(':')
-		b.WriteString(s)
+		switch x := v.(type) {
+		case string:
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(x)), 10))
+			b.WriteByte(':')
+			b.WriteString(x)
+		case HTML:
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(x)), 10))
+			b.WriteByte(':')
+			b.WriteString(string(x))
+		case bool:
+			if x {
+				b.WriteString("4:true")
+			} else {
+				b.WriteString("5:false")
+			}
+		case int:
+			nb := strconv.AppendInt(numBuf[:0], int64(x), 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case int8:
+			nb := strconv.AppendInt(numBuf[:0], int64(x), 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case int16:
+			nb := strconv.AppendInt(numBuf[:0], int64(x), 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case int32:
+			nb := strconv.AppendInt(numBuf[:0], int64(x), 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case int64:
+			nb := strconv.AppendInt(numBuf[:0], x, 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case uint:
+			nb := strconv.AppendUint(numBuf[:0], uint64(x), 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case uint8:
+			nb := strconv.AppendUint(numBuf[:0], uint64(x), 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case uint16:
+			nb := strconv.AppendUint(numBuf[:0], uint64(x), 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case uint32:
+			nb := strconv.AppendUint(numBuf[:0], uint64(x), 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case uint64:
+			nb := strconv.AppendUint(numBuf[:0], x, 10)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case float32:
+			nb := strconv.AppendFloat(numBuf[:0], float64(x), 'g', -1, 32)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case float64:
+			nb := strconv.AppendFloat(numBuf[:0], x, 'g', -1, 64)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(nb)), 10))
+			b.WriteByte(':')
+			b.Write(nb)
+		case nil:
+			b.WriteString("5:<nil>")
+		default:
+			s := fmt.Sprint(x)
+			b.Write(strconv.AppendInt(lenBuf[:0], int64(len(s)), 10))
+			b.WriteByte(':')
+			b.WriteString(s)
+		}
 	}
 	return b.String()
 }

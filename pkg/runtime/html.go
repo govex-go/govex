@@ -1,12 +1,14 @@
 package runtime
 
 import (
+	"bytes"
 	"fmt"
 	"html"
 	"io"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // HTML is markup that is already safe to send to the browser. `{value}` writes it without escaping,
@@ -40,45 +42,277 @@ func WriteEscaped(w io.Writer, val any) error {
 	}
 }
 
+var attrBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 128)
+		return &b
+	},
+}
+
 // WriteAttr writes an escaped HTML attribute ` name="val"`. A boolean attribute
 // such as disabled is written bare when val is true and left out when it is false.
 // URL-bearing attributes (`href`, `src`, `xlink:href`, `action`, `formaction`, `poster`, `data`, `cite`, `srcset`) are sanitized to block `javascript:` / `vbscript:` / unsafe `data:` schemes.
 func WriteAttr(w io.Writer, name string, val any) error {
-	if on, ok := val.(bool); ok && isBooleanAttr(name) {
+	norm := normalizeAttrName(name)
+	if on, ok := val.(bool); ok && isBooleanAttrLower(norm) {
 		if !on {
 			return nil
 		}
 		val = ""
 	}
-	if strings.EqualFold(strings.TrimSpace(name), "srcset") {
+	if norm == "srcset" {
 		val = sanitizeSrcset(valueToString(val))
-	} else if isURLAttr(name) {
+	} else if isURLAttrLower(norm) {
 		val = sanitizeURL(valueToString(val))
 	}
 	if markup, ok := val.(HTML); ok {
 		// Trusted markup is only trusted as an element's content.
 		val = string(markup)
 	}
-	if _, err := io.WriteString(w, " "); err != nil {
-		return err
+	if s, ok := val.(string); ok {
+		return writeAttrString(w, name, s)
 	}
-	if _, err := io.WriteString(w, name); err != nil {
-		return err
+	switch dst := w.(type) {
+	case *bytes.Buffer:
+		dst.WriteByte(' ')
+		dst.WriteString(name)
+		dst.WriteString(`="`)
+		writeAttrValToBuffer(dst, val)
+		dst.WriteByte('"')
+		return nil
+	case *strings.Builder:
+		dst.WriteByte(' ')
+		dst.WriteString(name)
+		dst.WriteString(`="`)
+		writeAttrValToBuilder(dst, val)
+		dst.WriteByte('"')
+		return nil
 	}
-	if _, err := io.WriteString(w, `="`); err != nil {
-		return err
+	bp := attrBufPool.Get().(*[]byte)
+	buf := (*bp)[:0]
+	buf = append(buf, ' ')
+	buf = append(buf, name...)
+	buf = append(buf, '=', '"')
+	buf = appendAttrVal(buf, val)
+	buf = append(buf, '"')
+	_, err := w.Write(buf)
+	if cap(buf) <= 4096 {
+		*bp = buf[:0]
+		attrBufPool.Put(bp)
 	}
-	if err := WriteEscaped(w, val); err != nil {
-		return err
-	}
-	_, err := io.WriteString(w, `"`)
 	return err
+}
+
+func writeAttrString(w io.Writer, name, val string) error {
+	switch dst := w.(type) {
+	case *bytes.Buffer:
+		dst.WriteByte(' ')
+		dst.WriteString(name)
+		dst.WriteString(`="`)
+		writeHTMLEscapedToBuffer(dst, val)
+		dst.WriteByte('"')
+		return nil
+	case *strings.Builder:
+		dst.WriteByte(' ')
+		dst.WriteString(name)
+		dst.WriteString(`="`)
+		writeHTMLEscapedToBuilder(dst, val)
+		dst.WriteByte('"')
+		return nil
+	}
+	bp := attrBufPool.Get().(*[]byte)
+	buf := (*bp)[:0]
+	buf = append(buf, ' ')
+	buf = append(buf, name...)
+	buf = append(buf, '=', '"')
+	buf = appendHTMLEscaped(buf, val)
+	buf = append(buf, '"')
+	_, err := w.Write(buf)
+	if cap(buf) <= 4096 {
+		*bp = buf[:0]
+		attrBufPool.Put(bp)
+	}
+	return err
+}
+
+func writeMergedClassAttr(w io.Writer, classStr, cls string) error {
+	switch dst := w.(type) {
+	case *bytes.Buffer:
+		dst.WriteString(` class="`)
+		writeHTMLEscapedToBuffer(dst, classStr)
+		dst.WriteByte(' ')
+		writeHTMLEscapedToBuffer(dst, cls)
+		dst.WriteByte('"')
+		return nil
+	case *strings.Builder:
+		dst.WriteString(` class="`)
+		writeHTMLEscapedToBuilder(dst, classStr)
+		dst.WriteByte(' ')
+		writeHTMLEscapedToBuilder(dst, cls)
+		dst.WriteByte('"')
+		return nil
+	}
+	bp := attrBufPool.Get().(*[]byte)
+	buf := (*bp)[:0]
+	buf = append(buf, ` class="`...)
+	buf = appendHTMLEscaped(buf, classStr)
+	buf = append(buf, ' ')
+	buf = appendHTMLEscaped(buf, cls)
+	buf = append(buf, '"')
+	_, err := w.Write(buf)
+	if cap(buf) <= 4096 {
+		*bp = buf[:0]
+		attrBufPool.Put(bp)
+	}
+	return err
+}
+
+func appendAttrVal(buf []byte, val any) []byte {
+	switch v := val.(type) {
+	case string:
+		return appendHTMLEscaped(buf, v)
+	case int:
+		return strconv.AppendInt(buf, int64(v), 10)
+	case int64:
+		return strconv.AppendInt(buf, v, 10)
+	case bool:
+		return strconv.AppendBool(buf, v)
+	case nil:
+		return buf
+	default:
+		return appendHTMLEscaped(buf, fmt.Sprint(v))
+	}
+}
+
+func writeAttrValToBuffer(dst *bytes.Buffer, val any) {
+	var numBuf [24]byte
+	switch v := val.(type) {
+	case string:
+		writeHTMLEscapedToBuffer(dst, v)
+	case int:
+		dst.Write(strconv.AppendInt(numBuf[:0], int64(v), 10))
+	case int64:
+		dst.Write(strconv.AppendInt(numBuf[:0], v, 10))
+	case bool:
+		dst.Write(strconv.AppendBool(numBuf[:0], v))
+	case nil:
+	default:
+		writeHTMLEscapedToBuffer(dst, fmt.Sprint(v))
+	}
+}
+
+func writeAttrValToBuilder(dst *strings.Builder, val any) {
+	var numBuf [24]byte
+	switch v := val.(type) {
+	case string:
+		writeHTMLEscapedToBuilder(dst, v)
+	case int:
+		dst.Write(strconv.AppendInt(numBuf[:0], int64(v), 10))
+	case int64:
+		dst.Write(strconv.AppendInt(numBuf[:0], v, 10))
+	case bool:
+		dst.Write(strconv.AppendBool(numBuf[:0], v))
+	case nil:
+	default:
+		writeHTMLEscapedToBuilder(dst, fmt.Sprint(v))
+	}
+}
+
+func appendHTMLEscaped(dst []byte, s string) []byte {
+	last := 0
+	for i := 0; i < len(s); i++ {
+		var esc string
+		switch s[i] {
+		case '&':
+			esc = "&amp;"
+		case '\'':
+			esc = "&#39;"
+		case '<':
+			esc = "&lt;"
+		case '>':
+			esc = "&gt;"
+		case '"':
+			esc = "&#34;"
+		default:
+			continue
+		}
+		dst = append(dst, s[last:i]...)
+		dst = append(dst, esc...)
+		last = i + 1
+	}
+	return append(dst, s[last:]...)
+}
+
+func writeHTMLEscapedToBuffer(dst *bytes.Buffer, s string) {
+	last := 0
+	for i := 0; i < len(s); i++ {
+		var esc string
+		switch s[i] {
+		case '&':
+			esc = "&amp;"
+		case '\'':
+			esc = "&#39;"
+		case '<':
+			esc = "&lt;"
+		case '>':
+			esc = "&gt;"
+		case '"':
+			esc = "&#34;"
+		default:
+			continue
+		}
+		dst.WriteString(s[last:i])
+		dst.WriteString(esc)
+		last = i + 1
+	}
+	dst.WriteString(s[last:])
+}
+
+func writeHTMLEscapedToBuilder(dst *strings.Builder, s string) {
+	last := 0
+	for i := 0; i < len(s); i++ {
+		var esc string
+		switch s[i] {
+		case '&':
+			esc = "&amp;"
+		case '\'':
+			esc = "&#39;"
+		case '<':
+			esc = "&lt;"
+		case '>':
+			esc = "&gt;"
+		case '"':
+			esc = "&#34;"
+		default:
+			continue
+		}
+		dst.WriteString(s[last:i])
+		dst.WriteString(esc)
+		last = i + 1
+	}
+	dst.WriteString(s[last:])
+}
+
+// normalizeAttrName trims whitespace and lowercases ASCII attribute names,
+// avoiding allocations when name is already trimmed and lowercase.
+func normalizeAttrName(name string) string {
+	trimmed := strings.TrimSpace(name)
+	for i := 0; i < len(trimmed); i++ {
+		if b := trimmed[i]; (b >= 'A' && b <= 'Z') || b >= 0x80 {
+			return strings.ToLower(trimmed)
+		}
+	}
+	return trimmed
 }
 
 // isBooleanAttr reports whether the mere presence of an HTML attribute turns it
 // on, so that false has to be written by leaving the attribute out.
 func isBooleanAttr(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	return isBooleanAttrLower(normalizeAttrName(name))
+}
+
+func isBooleanAttrLower(norm string) bool {
+	switch norm {
 	case "allowfullscreen", "async", "autofocus", "autoplay", "checked", "controls",
 		"default", "defer", "disabled", "formnovalidate", "hidden", "inert", "ismap",
 		"itemscope", "loop", "multiple", "muted", "nomodule", "novalidate", "open",
@@ -90,7 +324,11 @@ func isBooleanAttr(name string) bool {
 }
 
 func isURLAttr(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	return isURLAttrLower(normalizeAttrName(name))
+}
+
+func isURLAttrLower(norm string) bool {
+	switch norm {
 	case "href", "src", "xlink:href", "action", "formaction", "poster", "data", "cite":
 		return true
 	default:

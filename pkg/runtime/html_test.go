@@ -1,6 +1,10 @@
 package runtime
 
 import (
+	"bytes"
+	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -133,5 +137,118 @@ func TestWriteClassAndStyleEdgeCases(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+type countingWriter struct {
+	buf    bytes.Buffer
+	writes int
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	c.writes++
+	return c.buf.Write(p)
+}
+
+func TestWriteAttrEdgeCasesAndWriterConsistency(t *testing.T) {
+	var nilPtrStr *ptrStringer
+	var nilStr *string
+	s := "https://example.com/a?x=1&y=2"
+
+	cases := []struct {
+		name     string
+		attrName string
+		val      any
+		want     string
+	}{
+		{"plain-string", "class", "btn primary", ` class="btn primary"`},
+		{"escaped-chars", "title", `a & 'b' < c > "d"`, ` title="a &amp; &#39;b&#39; &lt; c &gt; &#34;d&#34;"`},
+		{"int", "tabindex", 42, ` tabindex="42"`},
+		{"int64", "data-id", int64(-999), ` data-id="-999"`},
+		{"bool-non-boolean-attr", "aria-expanded", true, ` aria-expanded="true"`},
+		{"bool-upper-ws", " DISABLED ", true, `  DISABLED =""`},
+		{"bool-false-upper-ws", " DISABLED ", false, ""},
+		{"nil-val", "data-empty", nil, ` data-empty=""`},
+		{"val-stringer", "data-s", valStringer{s: `<tag>`}, ` data-s="&lt;tag&gt;"`},
+		{"nil-ptr-stringer-non-url", "data-p", nilPtrStr, ` data-p="&lt;nil&gt;"`},
+		{"nil-ptr-stringer-url", "href", nilPtrStr, ` href=""`},
+		{"nil-str-ptr-url", "href", nilStr, ` href=""`},
+		{"str-ptr-url", " HREF ", &s, `  HREF ="https://example.com/a?x=1&amp;y=2"`},
+		{"unsafe-url", "href", "javascript:alert(1)", ` href=""`},
+		{"srcset-mixed", " SrcSet ", "https://a.com/1.png 1x, javascript:evil 2x", `  SrcSet ="https://a.com/1.png 1x"`},
+		{"html-attr", "data-raw", HTML(`"x"`), ` data-raw="&#34;x&#34;"`},
+		{"plain-struct", "data-obj", plainStruct{X: 3}, ` data-obj="{3}"`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var bb bytes.Buffer
+			if err := WriteAttr(&bb, tc.attrName, tc.val); err != nil {
+				t.Fatal(err)
+			}
+			if got := bb.String(); got != tc.want {
+				t.Errorf("bytes.Buffer: got %q, want %q", got, tc.want)
+			}
+
+			var sb strings.Builder
+			if err := WriteAttr(&sb, tc.attrName, tc.val); err != nil {
+				t.Fatal(err)
+			}
+			if got := sb.String(); got != tc.want {
+				t.Errorf("strings.Builder: got %q, want %q", got, tc.want)
+			}
+
+			var cw countingWriter
+			if err := WriteAttr(&cw, tc.attrName, tc.val); err != nil {
+				t.Fatal(err)
+			}
+			if got := cw.buf.String(); got != tc.want {
+				t.Errorf("countingWriter: got %q, want %q", got, tc.want)
+			}
+			wantWrites := 1
+			if tc.want == "" {
+				wantWrites = 0
+			}
+			if cw.writes != wantWrites {
+				t.Errorf("countingWriter writes: got %d, want %d", cw.writes, wantWrites)
+			}
+		})
+	}
+}
+
+func TestPropsSigMatchesFmtSprintReference(t *testing.T) {
+	refPropsSig := func(vals ...any) string {
+		if len(vals) == 0 {
+			return ""
+		}
+		var b strings.Builder
+		for _, v := range vals {
+			s := fmt.Sprint(v)
+			b.WriteString(strconv.Itoa(len(s)))
+			b.WriteByte(':')
+			b.WriteString(s)
+		}
+		return b.String()
+	}
+
+	var nilPtr *ptrStringer
+	negZero := math.Copysign(0, -1)
+	inputs := [][]any{
+		{},
+		{"a", "bc"},
+		{"ab", "c"},
+		{"user", true, false, nil},
+		{int(-1), int8(-8), int16(-16), int32(-32), int64(-64)},
+		{uint(1), uint8(8), uint16(16), uint32(32), uint64(64)},
+		{float32(3.5), float64(3.14159), float64(1e20), float64(1e-10), negZero, math.Inf(1), math.Inf(-1), math.NaN()},
+		{HTML("<b>hi</b>"), valStringer{s: "vs"}, &ptrStringer{s: "ps"}, nilPtr, plainStruct{X: 9}, []int{1, 2}},
+	}
+
+	for i, vals := range inputs {
+		got := PropsSig(vals...)
+		want := refPropsSig(vals...)
+		if got != want {
+			t.Errorf("case %d (%v): got %q, want %q", i, vals, got, want)
+		}
 	}
 }
