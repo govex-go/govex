@@ -1463,6 +1463,15 @@ func (b *Builder) ensureProjectWorkspace(hasRootGoMod bool, userModName, extraDi
 	if err := b.extractGovexModule("../_sdk", goVer); err != nil {
 		return fmt.Errorf("extract govex alias module for go.work: %w", err)
 	}
+	if !b.HasCustomMain {
+		// Go searches upward for go.work, so the root workspace would hide the generated
+		// module from `go build ./...` run inside .gox/_auto. Give it its own workspace.
+		// Custom-main projects never generate .gox/_auto, so there is nothing to fix there.
+		autoWork := fmt.Sprintf("%s\ngo %s\n\nuse .\n", managedGoWorkHeader, goVer)
+		if err := writeIfChanged(filepath.Join(b.AutoDir, "go.work"), []byte(autoWork)); err != nil {
+			return fmt.Errorf("write .gox/_auto/go.work: %w", err)
+		}
+	}
 	workPath := filepath.Join(b.ProjectDir, "go.work")
 	if existing, err := os.ReadFile(workPath); err == nil {
 		if !strings.HasPrefix(string(existing), managedGoWorkHeader) {

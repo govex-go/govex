@@ -709,6 +709,54 @@ export component App() {
 	}
 }
 
+func TestAutoDirGoBuildIgnoresRootGoWork(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module demo\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stylesDir := filepath.Join(dir, "core", "styles")
+	if err := os.MkdirAll(stylesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stylesDir, "app.go"), []byte(`package styles
+
+import goxstyles "github.com/newoxanamerym/GoVex/pkg/styles"
+
+var Page = goxstyles.Style{Padding: goxstyles.Px(16)}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "core", "App.gox"), []byte(`mod app
+
+import "demo/core/styles"
+
+export component App() {
+	return <main style={styles.Page}>Hello</main>
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ForceEmbeddedSDK = true
+	if _, err := b.Build(filepath.Join(dir, "dist", "app"), false); err != nil {
+		t.Fatalf("govex build failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "go.work")); err != nil {
+		t.Fatalf("expected managed root go.work to be created: %v", err)
+	}
+
+	// Plain `go build ./...` inside the generated module must not be blocked by the root go.work.
+	cmd := exec.Command("go", "build", "./...")
+	cmd.Dir = filepath.Join(dir, ".gox", "_auto")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build ./... inside .gox/_auto failed: %v\n%s", err, out)
+	}
+}
+
 func TestEmbeddedSDKFlowStandaloneBuild(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "core", "store"), 0o755); err != nil {
