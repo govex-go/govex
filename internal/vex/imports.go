@@ -3,6 +3,7 @@ package vex
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/newoxanamerym/GoVex/internal/diag"
@@ -69,6 +70,38 @@ func (c *compiler) ensureResolvedImport(preferredAlias, importPath string) strin
 		Path:  importPath,
 	})
 	return alias
+}
+
+// dropUnusedNamedImports removes the Go imports that `from "..." use { ... }` added
+// but that no generated code references. Go rejects unused imports at build time,
+// so such an import must not be emitted (issue #362). generated holds the rendered
+// component and route bodies; the remaining user Go code is scanned as well.
+func (c *compiler) dropUnusedNamedImports(generated string, sfs []parsedServerFunc) {
+	var userGo strings.Builder
+	userGo.WriteString(generated)
+	for _, decl := range c.file.GoDecls {
+		userGo.WriteString(decl.Code)
+	}
+	for _, sf := range sfs {
+		userGo.WriteString(sf.code)
+	}
+	src := userGo.String()
+
+	kept := c.resolvedImports[:0]
+	for _, imp := range c.resolvedImports {
+		if c.namedGoxAliases[imp.Alias] && !referencesGoAlias(src, imp.Alias) {
+			continue
+		}
+		kept = append(kept, imp)
+	}
+	c.resolvedImports = kept
+}
+
+// referencesGoAlias reports whether src contains a selector `alias.` that is not
+// part of a longer identifier or selector chain.
+func referencesGoAlias(src, alias string) bool {
+	re := regexp.MustCompile(`(^|[^\w.])` + regexp.QuoteMeta(alias) + `\.`)
+	return re.MatchString(src)
 }
 
 func (c *compiler) emitImports() {

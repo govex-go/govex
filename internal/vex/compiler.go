@@ -188,6 +188,7 @@ type compiler struct {
 	numericStates     map[string]string // bound state name -> "int" | "int64" | "float64"
 	childrenParams    map[string]bool   // component params typed as runtime.Children / func(io.Writer) error
 	resolvedImports   []resolvedGoxImport
+	namedGoxAliases   map[string]bool // Go aliases added by `from "..." use { ... }`; pruned when unreferenced
 	resolvedCSSFiles  []string
 	compSymbols       map[string]string            // Named JSX Tag -> Go ctor call, e.g. "Header" -> "ui.NewHeader"
 	compParams        map[string][]parser.Param    // Named JSX Tag / local component -> declared Go params
@@ -212,6 +213,7 @@ func (c *compiler) compile() ([]byte, error) {
 	c.routeSymbols = make(map[string]string)
 	c.nsModules = make(map[string]*scannedGoxModule)
 	c.nsEncapSurfaces = make(map[string]*packageSurface)
+	c.namedGoxAliases = make(map[string]bool)
 	if err := c.validateAndResolveImports(); err != nil {
 		return nil, err
 	}
@@ -269,6 +271,7 @@ func (c *compiler) compile() ([]byte, error) {
 	c.buf.WriteString(GeneratedHeader + "\n")
 	fmt.Fprintf(&c.buf, "package %s\n\n", pkgName)
 
+	c.dropUnusedNamedImports(body.String(), serverFuncs)
 	c.emitImports()
 	for _, decl := range c.file.GoDecls {
 		c.buf.WriteString(decl.Code)

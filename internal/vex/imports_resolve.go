@@ -166,6 +166,7 @@ func (c *compiler) resolveNamedGoxImport(
 
 		if c.opts.GenModule != "" {
 			goAlias := c.ensureResolvedImport(foundMod, genImportPath(c.opts.GenModule, c.opts.GenPrefix, foundMod))
+			c.namedGoxAliases[goAlias] = true
 			localName := item.Name
 			if item.Alias != "" {
 				localName = item.Alias
