@@ -34,9 +34,13 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	hasChildrenParam := false
 	c.childrenParams = make(map[string]bool)
 	c.funcParams = make(map[string]bool)
+	c.stringFuncParams = make(map[string]bool)
 	for _, p := range comp.Params {
 		if strings.HasPrefix(strings.TrimSpace(p.Type), "func") {
 			c.funcParams[p.Name] = true
+		}
+		if strings.TrimSpace(p.Type) == "func(string)" {
+			c.stringFuncParams[p.Name] = true
 		}
 		if isChildrenParamType(p.Type) {
 			c.childrenParams[p.Name] = true

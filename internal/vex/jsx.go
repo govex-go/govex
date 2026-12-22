@@ -603,10 +603,16 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 					c.evtCounter, paramName, paramName, handlerCall)
 			} else {
 				rawIdent := strings.TrimSpace(attr.Value)
-				if c.funcParams[rawIdent] {
-					handlerCall = fmt.Sprintf("if %s != nil { %s() }", rawIdent, rawIdent)
+				if c.stringFuncParams[rawIdent] {
+					// func(string) prop: forward the browser's value argument, guarded against nil.
+					fmt.Fprintf(w, "\t\tctx.RegisterHandler(__evtID_%d, func(__args []any) { __v := \"\"; if len(__args) > 0 { if __s, ok := __args[0].(string); ok { __v = __s } }; if %s != nil { %s(__v) } })\n",
+						c.evtCounter, rawIdent, rawIdent)
+				} else {
+					if c.funcParams[rawIdent] {
+						handlerCall = fmt.Sprintf("if %s != nil { %s() }", rawIdent, rawIdent)
+					}
+					fmt.Fprintf(w, "\t\tctx.RegisterHandler(__evtID_%d, func(_ []any) { %s })\n", c.evtCounter, handlerCall)
 				}
-				fmt.Fprintf(w, "\t\tctx.RegisterHandler(__evtID_%d, func(_ []any) { %s })\n", c.evtCounter, handlerCall)
 			}
 			fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, %q, __evtID_%d); err != nil { return err }\n", "data-gox-on-"+eventName, c.evtCounter)
 			c.endLine(w, attr.Line)

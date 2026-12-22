@@ -191,6 +191,7 @@ type compiler struct {
 	evtCounter        int
 	childCounter      int
 	funcParams        map[string]bool
+	stringFuncParams  map[string]bool
 	intentFuncs       map[string]string
 	intentComponent   string
 	actionFactories   map[string]map[string]intentAction
