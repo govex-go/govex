@@ -42,9 +42,27 @@ _A live component from the [website](website), next to its source and the messag
 
 You need [Go 1.22 or newer](https://go.dev/dl/).
 
+Install `govex` with the install script (Linux/macOS):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/newoxanamerym/GoVex/master/scripts/install.sh | sh
+```
+
+Or on Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/newoxanamerym/GoVex/master/scripts/install.ps1 | iex
+```
+
+Or install via Go:
+
 ```bash
 go install github.com/newoxanamerym/GoVex/cmd/govex@latest
+```
 
+Then create and run your first app:
+
+```bash
 govex init my-app
 govex dev my-app
 ```

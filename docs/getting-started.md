@@ -16,7 +16,25 @@ This guide covers installing the **GoVex** CLI (`govex`), running a `.gox` appli
 
 ## Installation
 
-### Option A: Prebuilt Standalone Binaries
+### Option A: Install Script (Recommended)
+
+Download and verify the prebuilt binary from GitHub Releases automatically:
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/newoxanamerym/GoVex/master/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/newoxanamerym/GoVex/master/scripts/install.ps1 | iex
+```
+
+You can pin a specific release with `GOVEX_VERSION` (e.g. `GOVEX_VERSION=v0.3.0`) or override the install path with `GOVEX_INSTALL_DIR`.
+
+### Option B: Prebuilt Standalone Binaries
 
 Standalone CLI binaries bundle the GoVex runtime and server SDK (`//go:embed`), so projects do not require a local clone of this repository.
 
@@ -28,7 +46,7 @@ chmod +x govex-linux-amd64
 sudo mv govex-linux-amd64 /usr/local/bin/govex
 ```
 
-### Option B: Build from Source
+### Option C: Build from Source
 
 ```bash
 git clone https://github.com/newoxanamerym/GoVex.git
