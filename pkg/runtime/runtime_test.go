@@ -534,3 +534,87 @@ func BenchmarkWriteClassAndStyle(b *testing.B) {
 		_ = WriteClassAndStyle(&buf, ctx, "card", rs)
 	}
 }
+
+type funcComponent func(w io.Writer) error
+
+func (f funcComponent) Render(w io.Writer) error { return f(w) }
+
+func TestBeginRenderReusesBuffersAndPreservesSnapshots(t *testing.T) {
+	ctx := &Context{} // also exercises zero-value Context
+	ctx.BeginRender()
+
+	h1Called := false
+	ctx.RegisterHandler("evt_1", func([]any) { h1Called = true })
+	snap1 := ctx.HandlersSnapshot()
+
+	ctx.RegisterBinder("email", func(string) {})
+	ctx.withScope("form", func() {
+		ctx.RegisterBinder("name", func(string) {})
+	})
+	ctx.RegisterStyle("vx-1", ".vx-1{color:red}")
+	ctx.SetMeta("description", "pass1")
+	ctx.ClientEffect("console.log(1)")
+	ctx.SetOutletChain([]Component{
+		funcComponent(func(w io.Writer) error { _, err := io.WriteString(w, "A"); return err }),
+		funcComponent(func(w io.Writer) error { _, err := io.WriteString(w, "B"); return err }),
+	})
+
+	var out1 bytes.Buffer
+	if err := ctx.RenderOutlet(&out1); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctx.RenderOutlet(&out1); err != nil {
+		t.Fatal(err)
+	}
+	if out1.String() != "AB" {
+		t.Fatalf("pass 1 outlets: got %q, want %q", out1.String(), "AB")
+	}
+	head1 := ctx.CurrentHeadTags()
+	fx1 := ctx.Effects()
+	ctx.EndRender()
+
+	// Second render pass should clear previous state while keeping snap1/head1/fx1 intact.
+	ctx.BeginRender()
+	if len(ctx.Binders) != 0 || len(ctx.binderScope) != 0 || len(ctx.styleRules) != 0 || len(ctx.styleOrder) != 0 {
+		t.Fatalf("expected cleared binders/styles after BeginRender")
+	}
+	if len(ctx.CurrentHeadTags()) != 0 || len(ctx.Effects()) != 0 {
+		t.Fatalf("expected cleared head/effects after BeginRender")
+	}
+	if cap(ctx.styleOrder) == 0 || cap(ctx.pageHead) == 0 || cap(ctx.effects) == 0 || cap(ctx.outletStack) == 0 {
+		t.Fatalf("expected slice capacities to be preserved across BeginRender")
+	}
+
+	ctx.RegisterHandler("evt_2", func([]any) {})
+	ctx.SetMeta("description", "pass2")
+	ctx.ClientEffect("console.log(2)")
+	ctx.SetOutletChain([]Component{
+		funcComponent(func(w io.Writer) error { _, err := io.WriteString(w, "C"); return err }),
+	})
+
+	var out2 bytes.Buffer
+	if err := ctx.RenderOutlet(&out2); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctx.RenderOutlet(&out2); err != nil {
+		t.Fatal(err)
+	}
+	if out2.String() != "C" {
+		t.Fatalf("pass 2 outlets: got %q, want %q", out2.String(), "C")
+	}
+
+	// Verify pass 1 snapshots were not mutated by pass 2.
+	if _, ok := snap1["evt_2"]; ok {
+		t.Fatalf("HandlersSnapshot mutated by subsequent render")
+	}
+	snap1["evt_1"](nil)
+	if !h1Called {
+		t.Fatalf("HandlersSnapshot lost pass 1 handler")
+	}
+	if len(head1) != 1 || !strings.Contains(head1[0].HTML, "pass1") {
+		t.Fatalf("head snapshot mutated: %+v", head1)
+	}
+	if len(fx1) != 1 || fx1[0].Code != "console.log(1)" {
+		t.Fatalf("effects snapshot mutated: %+v", fx1)
+	}
+}

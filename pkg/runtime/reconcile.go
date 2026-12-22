@@ -247,7 +247,9 @@ func (c *Context) SetOutletChain(chain []Component) {
 		return
 	}
 	c.mu.Lock()
-	c.outletStack = append([]Component(nil), chain...)
+	clear(c.outletStack)
+	c.outletStack = append(c.outletStack[:0], chain...)
+	c.outletIdx = 0
 	c.mu.Unlock()
 }
 
@@ -257,12 +259,13 @@ func (c *Context) RenderOutlet(w io.Writer) error {
 		return nil
 	}
 	c.mu.Lock()
-	if len(c.outletStack) == 0 {
+	if c.outletIdx >= len(c.outletStack) {
 		c.mu.Unlock()
 		return nil
 	}
-	next := c.outletStack[0]
-	c.outletStack = c.outletStack[1:]
+	next := c.outletStack[c.outletIdx]
+	c.outletStack[c.outletIdx] = nil
+	c.outletIdx++
 	c.mu.Unlock()
 	if next == nil {
 		return nil

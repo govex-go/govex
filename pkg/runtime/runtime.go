@@ -93,6 +93,7 @@ type Context struct {
 	styleRules   map[string]string
 	styleOrder   []string
 	outletStack  []Component
+	outletIdx    int
 	vault        map[any]any
 	scope        string            // Absolute key of the component being constructed or rendered ("" at the root)
 	binderScope  map[string]string // Scope that registered each binder, so it can be pruned with its component
@@ -132,17 +133,30 @@ func (c *Context) BeginRender() {
 		entry.seen = false
 	}
 	c.Handlers = make(map[string]func(args []any))
-	c.Binders = make(map[string]func(val string))
-	c.binderScope = nil
-	c.styleRules = make(map[string]string)
-	c.styleOrder = nil
+	if c.Binders == nil {
+		c.Binders = make(map[string]func(val string))
+	} else {
+		clear(c.Binders)
+	}
+	clear(c.binderScope)
+	if c.styleRules == nil {
+		c.styleRules = make(map[string]string)
+	} else {
+		clear(c.styleRules)
+	}
+	clear(c.styleOrder)
+	c.styleOrder = c.styleOrder[:0]
 	c.usesViewport = false
-	c.effects = nil
+	clear(c.effects)
+	c.effects = c.effects[:0]
 	c.effectSeq = 0
 	c.evtSeq = 0 // The same page gets the same IDs, so a patch holds only what changed
 	c.Status = 0
-	c.pageHead = nil
-	c.outletStack = nil
+	clear(c.pageHead)
+	c.pageHead = c.pageHead[:0]
+	clear(c.outletStack)
+	c.outletStack = c.outletStack[:0]
+	c.outletIdx = 0
 }
 
 // EndRender prunes child component instances that were not rendered in the latest pass (prevents memory leaks).
