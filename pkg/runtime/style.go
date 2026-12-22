@@ -60,7 +60,8 @@ func (c *Context) CollectedCSS() string {
 func WriteClassAndStyle(w io.Writer, ctx *Context, classVal, styleVal any) error {
 	classStr := strings.TrimSpace(valueToString(classVal))
 
-	if styleVal != nil && !isNilPtr(styleVal) {
+	styleNonNil := styleVal != nil && !isNilPtr(styleVal)
+	if styleNonNil {
 		if ctx != nil {
 			if cas, ok := styleVal.(ConditionalAtRuleStyle); ok {
 				keys, rules := cas.CompileAtRulesIfMissing(ctx.HasStyle)
@@ -105,10 +106,11 @@ func WriteClassAndStyle(w io.Writer, ctx *Context, classVal, styleVal any) error
 			return err
 		}
 	}
-	styleStr := valueToString(styleVal)
-	if styleStr != "" {
-		if err := WriteAttr(w, "style", styleStr); err != nil {
-			return err
+	if styleNonNil {
+		if styleStr := valueToStringNonNil(styleVal); styleStr != "" {
+			if err := WriteAttr(w, "style", styleStr); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

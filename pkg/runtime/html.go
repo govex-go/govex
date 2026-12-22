@@ -182,14 +182,15 @@ func sanitizeURL(raw string) string {
 	}
 }
 
-// isNilPtr reports whether v is a typed nil pointer without boxing common values
-// through reflect.ValueOf.
+// isNilPtr reports whether v is nil or a typed nil pointer without calling
+// reflect.ValueOf for common types or non-pointer values (such as value-receiver
+// fmt.Stringer structs).
 func isNilPtr(v any) bool {
 	if v == nil {
 		return true
 	}
 	switch p := v.(type) {
-	case string, bool,
+	case string, HTML, bool,
 		int, int8, int16, int32, int64,
 		uint, uint8, uint16, uint32, uint64, uintptr,
 		float32, float64:
@@ -207,12 +208,14 @@ func isNilPtr(v any) bool {
 	case *Context:
 		return p == nil
 	}
-	rv := reflect.ValueOf(v)
-	return rv.Kind() == reflect.Ptr && rv.IsNil()
+	if reflect.TypeOf(v).Kind() != reflect.Ptr {
+		return false
+	}
+	return reflect.ValueOf(v).IsNil()
 }
 
 // valueToString converts common values directly without reflect.ValueOf boxing,
-// falling back to reflect only for arbitrary pointer/custom types when needed.
+// falling back to reflect only for arbitrary pointer types when needed.
 func valueToString(val any) string {
 	if val == nil {
 		return ""
@@ -257,10 +260,51 @@ func valueToString(val any) string {
 	if isNilPtr(val) {
 		return ""
 	}
+	if s, ok := val.(fmt.Stringer); ok {
+		return s.String()
+	}
+	return fmt.Sprint(val)
+}
+
+// valueToStringNonNil converts a value that the caller has already verified is
+// non-nil and not a typed nil pointer, avoiding a redundant isNilPtr check.
+func valueToStringNonNil(val any) string {
 	switch v := val.(type) {
+	case string:
+		return v
+	case HTML:
+		return string(v)
+	case bool:
+		return strconv.FormatBool(v)
+	case int:
+		return strconv.Itoa(v)
+	case int8:
+		return strconv.FormatInt(int64(v), 10)
+	case int16:
+		return strconv.FormatInt(int64(v), 10)
+	case int32:
+		return strconv.FormatInt(int64(v), 10)
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case uint:
+		return strconv.FormatUint(uint64(v), 10)
+	case uint8:
+		return strconv.FormatUint(uint64(v), 10)
+	case uint16:
+		return strconv.FormatUint(uint64(v), 10)
+	case uint32:
+		return strconv.FormatUint(uint64(v), 10)
+	case uint64:
+		return strconv.FormatUint(v, 10)
+	case float32:
+		return strconv.FormatFloat(float64(v), 'f', -1, 32)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case *string:
+		return *v
 	case fmt.Stringer:
 		return v.String()
 	default:
-		return fmt.Sprint(v)
+		return fmt.Sprint(val)
 	}
 }

@@ -64,3 +64,74 @@ func TestSetCanonicalSanitizesURL(t *testing.T) {
 		})
 	}
 }
+
+type valStringer struct{ s string }
+
+func (v valStringer) String() string { return v.s }
+
+type ptrStringer struct{ s string }
+
+func (p *ptrStringer) String() string { return p.s }
+
+type plainStruct struct{ X int }
+
+func TestIsNilPtrAndValueToStringEdgeCases(t *testing.T) {
+	str := "hello"
+	var nilStr *string
+	var nilPtrStr *ptrStringer
+	var nilValStr *valStringer
+	nonNilPtrStr := &ptrStringer{s: "ptr-val"}
+
+	for _, tc := range []struct {
+		name    string
+		val     any
+		wantNil bool
+		wantStr string
+	}{
+		{"untyped-nil", nil, true, ""},
+		{"nil-string-ptr", nilStr, true, ""},
+		{"non-nil-string-ptr", &str, false, "hello"},
+		{"html", HTML("<b>x</b>"), false, "<b>x</b>"},
+		{"val-stringer", valStringer{s: "color:red"}, false, "color:red"},
+		{"nil-val-stringer-ptr", nilValStr, true, ""},
+		{"nil-ptr-stringer", nilPtrStr, true, ""},
+		{"non-nil-ptr-stringer", nonNilPtrStr, false, "ptr-val"},
+		{"plain-struct", plainStruct{X: 7}, false, "{7}"},
+		{"nil-slice", []int(nil), false, "[]"},
+		{"nil-map", map[string]int(nil), false, "map[]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isNilPtr(tc.val); got != tc.wantNil {
+				t.Errorf("isNilPtr(%T): got %v, want %v", tc.val, got, tc.wantNil)
+			}
+			if got := valueToString(tc.val); got != tc.wantStr {
+				t.Errorf("valueToString(%T): got %q, want %q", tc.val, got, tc.wantStr)
+			}
+		})
+	}
+}
+
+func TestWriteClassAndStyleEdgeCases(t *testing.T) {
+	var nilPtrStr *ptrStringer
+	for _, tc := range []struct {
+		name     string
+		classVal any
+		styleVal any
+		want     string
+	}{
+		{"inline-val-stringer", "card", valStringer{s: "color:red"}, ` class="card" style="color:red"`},
+		{"nil-ptr-stringer", "card", nilPtrStr, ` class="card"`},
+		{"non-nil-ptr-stringer", "card", &ptrStringer{s: "margin:0"}, ` class="card" style="margin:0"`},
+		{"empty-both", nil, nilPtrStr, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b strings.Builder
+			if err := WriteClassAndStyle(&b, NewContext(), tc.classVal, tc.styleVal); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.String(); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
