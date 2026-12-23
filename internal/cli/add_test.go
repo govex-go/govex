@@ -2,6 +2,7 @@ package cli
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"io"
@@ -212,7 +213,7 @@ export component App() {
 	}
 
 	archiveURL := srv.URL + "/vex-toast-0.1.0.tar.gz"
-	if err := RunAdd([]string{archiveURL, "--as", "toast", projDir}); err != nil {
+	if err := RunAdd([]string{archiveURL, "--as", "toast", "--allow-insecure-http", projDir}); err != nil {
 		t.Fatalf("RunAdd failed: %v", err)
 	}
 
@@ -249,7 +250,7 @@ export component App() {
 	if err := os.RemoveAll(filepath.Join(projDir, ".gox", "pkg")); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunInstall([]string{projDir}); err != nil {
+	if err := RunInstall([]string{"--allow-insecure-http", projDir}); err != nil {
 		t.Fatalf("RunInstall failed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(projDir, filepath.FromSlash(lp.Path), "index.gox")); err != nil {
@@ -265,7 +266,7 @@ export component App() {
 	if err := modfile.SaveLock(projDir, lf); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunInstall([]string{projDir}); err == nil || !strings.Contains(err.Error(), "integrity mismatch") {
+	if err := RunInstall([]string{"--allow-insecure-http", projDir}); err == nil || !strings.Contains(err.Error(), "integrity mismatch") {
 		t.Fatalf("expected integrity mismatch error, got: %v", err)
 	}
 }
@@ -407,7 +408,7 @@ export component App() {
 func TestRunAddTransitiveDependenciesDeduplicated(t *testing.T) {
 	projDir, cardURL, badgeURL := newTransitiveFixture(t)
 
-	if err := RunAdd([]string{cardURL, "--as", "card", projDir}); err != nil {
+	if err := RunAdd([]string{cardURL, "--as", "card", "--allow-insecure-http", projDir}); err != nil {
 		t.Fatalf("RunAdd(card) failed: %v", err)
 	}
 
@@ -430,7 +431,7 @@ func TestRunAddTransitiveDependenciesDeduplicated(t *testing.T) {
 	}
 
 	// Adding `badge` directly should reuse the same directory without duplicating `.gox/pkg/`.
-	if err := RunAdd([]string{badgeURL, "--as", "badge", projDir}); err != nil {
+	if err := RunAdd([]string{badgeURL, "--as", "badge", "--allow-insecure-http", projDir}); err != nil {
 		t.Fatalf("RunAdd(badge) failed: %v", err)
 	}
 	entries, err := os.ReadDir(filepath.Join(projDir, ".gox", "pkg"))
@@ -463,7 +464,7 @@ func TestRunAddTransitiveDependenciesDeduplicated(t *testing.T) {
 
 func TestRunInstallRewritesTransitiveAliases(t *testing.T) {
 	projDir, cardURL, _ := newTransitiveFixture(t)
-	if err := RunAdd([]string{cardURL, "--as", "card", projDir}); err != nil {
+	if err := RunAdd([]string{cardURL, "--as", "card", "--allow-insecure-http", projDir}); err != nil {
 		t.Fatalf("RunAdd(card) failed: %v", err)
 	}
 	lf, err := modfile.LoadLock(projDir)
@@ -476,7 +477,7 @@ func TestRunInstallRewritesTransitiveAliases(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(projDir, ".gox")); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunInstall([]string{projDir}); err != nil {
+	if err := RunInstall([]string{"--allow-insecure-http", projDir}); err != nil {
 		t.Fatalf("RunInstall failed: %v", err)
 	}
 
@@ -571,7 +572,7 @@ func TestRunAddEnsuresGoxIgnored(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := RunAdd([]string{srv.URL + "/vex-toast-0.1.0.tar.gz", "--as", "toast", projDir}); err != nil {
+			if err := RunAdd([]string{srv.URL + "/vex-toast-0.1.0.tar.gz", "--as", "toast", "--allow-insecure-http", projDir}); err != nil {
 				t.Fatalf("RunAdd failed: %v", err)
 			}
 			got, err := os.ReadFile(filepath.Join(projDir, ".gitignore"))
@@ -824,5 +825,133 @@ func TestCloneGitSubpathSupportsCommitSHAAndForgeArchiveURLs(t *testing.T) {
 	}
 	if strings.TrimSpace(string(got)) != "mod icons" {
 		t.Fatalf("expected v1 content at locked SHA %s, got %q", shortSHA, string(got))
+	}
+}
+
+func buildTestZip(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestExtractTarGzBytesEnforcesDecompressedLimit(t *testing.T) {
+	// Single entry exceeding the decompressed budget.
+	bomb := buildTestTarGz(t, map[string]string{
+		"pkg/big.txt": strings.Repeat("A", 2048),
+	})
+	if err := extractTarGzBytesWithLimit(bomb, t.TempDir(), 1024); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected decompressed limit error for tar.gz bomb, got: %v", err)
+	}
+
+	// Cumulative budget across multiple entries.
+	multi := buildTestTarGz(t, map[string]string{
+		"pkg/a.txt": strings.Repeat("a", 600),
+		"pkg/b.txt": strings.Repeat("b", 600),
+	})
+	if err := extractTarGzBytesWithLimit(multi, t.TempDir(), 1024); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected cumulative decompressed limit error for tar.gz, got: %v", err)
+	}
+
+	// Exactly at the limit succeeds.
+	exactDir := t.TempDir()
+	exact := buildTestTarGz(t, map[string]string{
+		"pkg/a.txt": strings.Repeat("a", 512),
+		"pkg/b.txt": strings.Repeat("b", 512),
+	})
+	if err := extractTarGzBytesWithLimit(exact, exactDir, 1024); err != nil {
+		t.Fatalf("expected tar.gz at exact limit to succeed, got: %v", err)
+	}
+}
+
+func TestExtractZipBytesEnforcesDecompressedLimit(t *testing.T) {
+	bomb := buildTestZip(t, map[string]string{
+		"pkg/big.txt": strings.Repeat("Z", 2048),
+	})
+	if err := extractZipBytesWithLimit(bomb, t.TempDir(), 1024); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected decompressed limit error for zip bomb, got: %v", err)
+	}
+
+	multi := buildTestZip(t, map[string]string{
+		"pkg/a.txt": strings.Repeat("a", 600),
+		"pkg/b.txt": strings.Repeat("b", 600),
+	})
+	if err := extractZipBytesWithLimit(multi, t.TempDir(), 1024); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected cumulative decompressed limit error for zip, got: %v", err)
+	}
+
+	exactDir := t.TempDir()
+	exact := buildTestZip(t, map[string]string{
+		"pkg/a.txt": strings.Repeat("a", 512),
+		"pkg/b.txt": strings.Repeat("b", 512),
+	})
+	if err := extractZipBytesWithLimit(exact, exactDir, 1024); err != nil {
+		t.Fatalf("expected zip at exact limit to succeed, got: %v", err)
+	}
+}
+
+func TestCloneGitSubpathRejectsOptionInjection(t *testing.T) {
+	dest := t.TempDir()
+	if _, _, err := cloneGitSubpath("--upload-pack=touch /tmp/pwn", "", "", dest); err == nil || !strings.Contains(err.Error(), "unsafe git URL") {
+		t.Fatalf("expected unsafe git URL error, got: %v", err)
+	}
+	if _, _, err := cloneGitSubpath("https://example.com/repo.git", "--upload-pack=touch /tmp/pwn", "", dest); err == nil || !strings.Contains(err.Error(), "unsafe git version") {
+		t.Fatalf("expected unsafe git version error, got: %v", err)
+	}
+}
+
+func TestParsePackageTargetRequiresHTTPSByDefault(t *testing.T) {
+	rejected := []string{
+		"http://example.com/pkg.tar.gz",
+		"http://example.com/pkg.zip",
+		"http://example.com/repo.git",
+		"http://github.com/acme/pkg@v1.0.0",
+		"--upload-pack=evil",
+		"github.com/acme/pkg@--evil",
+	}
+	for _, raw := range rejected {
+		if _, err := parsePackageTarget(raw); err == nil {
+			t.Errorf("parsePackageTarget(%q) succeeded, want error", raw)
+		}
+	}
+
+	pt, err := parsePackageTargetWithOptions("http://example.com/pkg.tar.gz", true)
+	if err != nil || pt.Kind != "archive" || pt.ArchiveDownload != "http://example.com/pkg.tar.gz" {
+		t.Fatalf("parsePackageTargetWithOptions(allowInsecureHTTP=true) = (%+v, %v)", pt, err)
+	}
+
+	// RunAdd and RunInstall reject http:// without --allow-insecure-http.
+	projDir := newAddProject(t)
+	if err := RunAdd([]string{"http://127.0.0.1:1/pkg.tar.gz", projDir}); err == nil || !strings.Contains(err.Error(), "--allow-insecure-http") {
+		t.Fatalf("expected RunAdd to reject http:// without flag, got: %v", err)
+	}
+	lf := &modfile.LockFile{
+		Version: 1,
+		Packages: map[string]modfile.LockedPackage{
+			"pkg": {
+				Source:    "http://127.0.0.1:1/pkg.tar.gz",
+				Version:   "archive",
+				Integrity: "sha256-0000",
+				Path:      ".gox/pkg/pkg-12345678@archive",
+			},
+		},
+	}
+	if err := modfile.SaveLock(projDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunInstall([]string{projDir}); err == nil || !strings.Contains(err.Error(), "--allow-insecure-http") {
+		t.Fatalf("expected RunInstall to reject http:// without flag, got: %v", err)
 	}
 }

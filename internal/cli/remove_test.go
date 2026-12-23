@@ -17,7 +17,7 @@ func newDirectAndTransitiveFixture(t *testing.T) string {
 	t.Helper()
 	dir, cardURL, badgeURL := newTransitiveFixture(t)
 	for _, pkg := range []struct{ url, alias string }{{cardURL, "card"}, {badgeURL, "label"}} {
-		if err := RunAdd([]string{pkg.url, "--as", pkg.alias, dir}); err != nil {
+		if err := RunAdd([]string{pkg.url, "--as", pkg.alias, "--allow-insecure-http", dir}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -53,7 +53,7 @@ func TestRunRemoveTransitiveDependencies(t *testing.T) {
 	if err := RunRemove([]string{"label", dir}); err == nil {
 		t.Fatal("removed a transitive dependency directly")
 	}
-	if err := RunInstall([]string{dir}); err != nil {
+	if err := RunInstall([]string{"--allow-insecure-http", dir}); err != nil {
 		t.Fatal(err)
 	}
 	if err := RunRemove([]string{"card", dir}); err != nil {
@@ -139,7 +139,7 @@ func TestRunRemoveSharedDependency(t *testing.T) {
 func TestRunRemoveSecondAlias(t *testing.T) {
 	dir, _, badgeURL := newTransitiveFixture(t)
 	for _, alias := range []string{"badge", "label"} {
-		if err := RunAdd([]string{badgeURL, "--as", alias, dir}); err != nil {
+		if err := RunAdd([]string{badgeURL, "--as", alias, "--allow-insecure-http", dir}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -160,7 +160,7 @@ func TestRunRemoveSecondAlias(t *testing.T) {
 
 func TestRunRemoveRejectsInvalidPackage(t *testing.T) {
 	dir, cardURL, _ := newTransitiveFixture(t)
-	if err := RunAdd([]string{cardURL, dir}); err != nil {
+	if err := RunAdd([]string{cardURL, "--allow-insecure-http", dir}); err != nil {
 		t.Fatal(err)
 	}
 	for _, alias := range []string{"missing", "root", "badge"} {
@@ -172,7 +172,7 @@ func TestRunRemoveRejectsInvalidPackage(t *testing.T) {
 
 func TestRunRemoveUnsafePath(t *testing.T) {
 	dir, cardURL, _ := newTransitiveFixture(t)
-	if err := RunAdd([]string{cardURL, dir}); err != nil {
+	if err := RunAdd([]string{cardURL, "--allow-insecure-http", dir}); err != nil {
 		t.Fatal(err)
 	}
 	lf, err := modfile.LoadLock(dir)
@@ -251,7 +251,7 @@ func TestRunRemoveReusedAlias(t *testing.T) {
 	}
 	// The second server gives this package a different source.
 	_, _, otherURL := newTransitiveFixture(t)
-	if err := RunAdd([]string{otherURL, "--as", "label", dir}); err != nil {
+	if err := RunAdd([]string{otherURL, "--as", "label", "--allow-insecure-http", dir}); err != nil {
 		t.Fatal(err)
 	}
 	if err := RunRemove([]string{"label", dir}); err != nil {
@@ -343,7 +343,7 @@ func TestRunRemovePreservesPermissions(t *testing.T) {
 
 func TestRunRemoveConcurrentAdd(t *testing.T) {
 	dir, _, badgeURL := newTransitiveFixture(t)
-	if err := RunAdd([]string{badgeURL, dir}); err != nil {
+	if err := RunAdd([]string{badgeURL, "--allow-insecure-http", dir}); err != nil {
 		t.Fatal(err)
 	}
 	archive := buildTestTarGz(t, map[string]string{
@@ -361,7 +361,7 @@ func TestRunRemoveConcurrentAdd(t *testing.T) {
 		_, _ = w.Write(archive)
 	}))
 	defer srv.Close()
-	if err := RunAdd([]string{srv.URL + "/other.tar.gz", dir}); err != nil {
+	if err := RunAdd([]string{srv.URL + "/other.tar.gz", "--allow-insecure-http", dir}); err != nil {
 		t.Fatal(err)
 	}
 	if err := RunRemove([]string{"badge", dir}); err != nil {

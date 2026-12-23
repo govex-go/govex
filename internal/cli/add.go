@@ -24,12 +24,16 @@ import (
 	"github.com/newoxanamerym/GoVex/internal/modfile"
 )
 
-const maxArchiveBytes = 100 << 20 // 100 MiB
+const (
+	maxArchiveBytes          = 100 << 20 // 100 MiB compressed download
+	maxExtractedArchiveBytes = 256 << 20 // 256 MiB total decompressed bytes
+)
 
 type addOptions struct {
-	ProjectDir string
-	Target     string
-	Alias      string
+	ProjectDir        string
+	Target            string
+	Alias             string
+	AllowInsecureHTTP bool
 }
 
 type parsedTarget struct {
@@ -79,7 +83,7 @@ func RunAdd(args []string) error {
 		return err
 	}
 
-	pt, err := parsePackageTarget(opts.Target)
+	pt, err := parsePackageTargetWithOptions(opts.Target, opts.AllowInsecureHTTP)
 	if err != nil {
 		return err
 	}
@@ -95,7 +99,7 @@ func RunAdd(args []string) error {
 	}
 
 	visiting := make(map[string]bool)
-	installed, err := addPackageRecursive(absDir, mf, pt, opts.Alias, false, lf, visiting)
+	installed, err := addPackageRecursive(absDir, mf, pt, opts.Alias, false, opts.AllowInsecureHTTP, lf, visiting)
 	if err != nil {
 		return err
 	}
@@ -135,6 +139,7 @@ func addPackageRecursive(
 	pt parsedTarget,
 	explicitAlias string,
 	transitive bool,
+	allowInsecureHTTP bool,
 	lf *modfile.LockFile,
 	visiting map[string]bool,
 ) (installedPkgInfo, error) {
@@ -202,7 +207,7 @@ func addPackageRecursive(
 
 	// Resolve any transitive GoVex dependencies declared in the package's `_mod.lock`
 	// into the shared root `.gox/pkg/` store and rewrite their aliases to sibling `../<dir>/` paths.
-	if err := resolveTransitiveDeps(absDir, rootMF, tmpDir, pkgMF, lf, visiting); err != nil {
+	if err := resolveTransitiveDeps(absDir, rootMF, tmpDir, pkgMF, allowInsecureHTTP, lf, visiting); err != nil {
 		return installedPkgInfo{}, err
 	}
 
@@ -258,6 +263,7 @@ func resolveTransitiveDeps(
 	rootMF *modfile.ModFile,
 	pkgDir string,
 	pkgMF *modfile.ModFile,
+	allowInsecureHTTP bool,
 	lf *modfile.LockFile,
 	visiting map[string]bool,
 ) error {
@@ -272,11 +278,11 @@ func resolveTransitiveDeps(
 	sort.Strings(childAliases)
 
 	for _, childAlias := range childAliases {
-		childPT, err := parseLockedTarget(childLock.Packages[childAlias])
+		childPT, err := parseLockedTargetWithOptions(childLock.Packages[childAlias], allowInsecureHTTP)
 		if err != nil {
 			return fmt.Errorf("transitive dependency %q: %w", childAlias, err)
 		}
-		info, err := addPackageRecursive(absDir, rootMF, childPT, "", true, lf, visiting)
+		info, err := addPackageRecursive(absDir, rootMF, childPT, "", true, allowInsecureHTTP, lf, visiting)
 		if err != nil {
 			return err
 		}
@@ -290,10 +296,17 @@ func resolveTransitiveDeps(
 }
 
 func parseLockedTarget(lp modfile.LockedPackage) (parsedTarget, error) {
+	return parseLockedTargetWithOptions(lp, false)
+}
+
+func parseLockedTargetWithOptions(lp modfile.LockedPackage, allowInsecureHTTP bool) (parsedTarget, error) {
 	if lp.Subpath != "" {
 		if _, err := validateSubpath(lp.Subpath); err != nil {
 			return parsedTarget{}, err
 		}
+	}
+	if strings.HasPrefix(strings.TrimSpace(lp.Version), "-") {
+		return parsedTarget{}, fmt.Errorf("unsafe package version %q", lp.Version)
 	}
 	raw := lp.Source
 	if lp.Subpath != "" {
@@ -302,7 +315,7 @@ func parseLockedTarget(lp modfile.LockedPackage) (parsedTarget, error) {
 	if lp.Version != "" && !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
 		raw += "@" + lp.Version
 	}
-	pt, err := parsePackageTarget(raw)
+	pt, err := parsePackageTargetWithOptions(raw, allowInsecureHTTP)
 	if lp.Version != "" {
 		pt.Version = lp.Version
 	}
@@ -358,11 +371,20 @@ func readRawModFile(dir string) (*modfile.ModFile, string, error) {
 	return nil, "", fmt.Errorf("no %s found in %s", modfile.FileName, dir)
 }
 
-// RunInstall implements `govex install [dir]`, restoring `.gox/pkg/` from `_mod.lock`.
+// RunInstall implements `govex install [--allow-insecure-http] [dir]`, restoring `.gox/pkg/` from `_mod.lock`.
 func RunInstall(args []string) error {
 	dir := "."
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		dir = args[0]
+	allowInsecureHTTP := false
+	for _, arg := range args {
+		switch arg {
+		case "--allow-insecure-http":
+			allowInsecureHTTP = true
+		default:
+			if strings.HasPrefix(arg, "-") {
+				return fmt.Errorf("govex install: unknown flag %q", arg)
+			}
+			dir = arg
+		}
 	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -412,7 +434,7 @@ func RunInstall(args []string) error {
 			}
 		}
 
-		pt, err := parseLockedTarget(lp)
+		pt, err := parseLockedTargetWithOptions(lp, allowInsecureHTTP)
 		if err != nil {
 			return fmt.Errorf("install %s: %w", alias, err)
 		}
@@ -456,7 +478,7 @@ func RunInstall(args []string) error {
 		if err != nil {
 			return fmt.Errorf("install %s: %w", alias, err)
 		}
-		if err := resolveTransitiveDeps(absDir, nil, pkgDir, pkgMF, lf, make(map[string]bool)); err != nil {
+		if err := resolveTransitiveDeps(absDir, nil, pkgDir, pkgMF, allowInsecureHTTP, lf, make(map[string]bool)); err != nil {
 			return fmt.Errorf("install %s: %w", alias, err)
 		}
 	}
@@ -477,6 +499,8 @@ func parseAddArgs(args []string) (addOptions, error) {
 			}
 			i++
 			opts.Alias = args[i]
+		case "--allow-insecure-http":
+			opts.AllowInsecureHTTP = true
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return opts, fmt.Errorf("govex add: unknown flag %q", arg)
@@ -489,21 +513,31 @@ func parseAddArgs(args []string) (addOptions, error) {
 		}
 	}
 	if opts.Target == "" {
-		return opts, fmt.Errorf("usage: govex add <url-or-repo[@version]> [--as <alias>] [dir]")
+		return opts, fmt.Errorf("usage: govex add <url-or-repo[@version]> [--as <alias>] [--allow-insecure-http] [dir]")
 	}
 	return opts, nil
 }
 
 func parsePackageTarget(raw string) (parsedTarget, error) {
+	return parsePackageTargetWithOptions(raw, false)
+}
+
+func parsePackageTargetWithOptions(raw string, allowInsecureHTTP bool) (parsedTarget, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return parsedTarget{}, fmt.Errorf("empty package target")
+	}
+	if strings.HasPrefix(raw, "-") {
+		return parsedTarget{}, fmt.Errorf("unsafe package target %q", raw)
 	}
 
 	// Direct HTTP(S) archive URL (.tar.gz, .tgz, .zip)
 	lower := strings.ToLower(raw)
 	if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) &&
 		(strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz") || strings.HasSuffix(lower, ".zip")) {
+		if strings.HasPrefix(lower, "http://") && !allowInsecureHTTP {
+			return parsedTarget{}, fmt.Errorf("insecure http:// archive URL %q requires --allow-insecure-http (use https:// instead)", raw)
+		}
 		u, err := url.Parse(raw)
 		if err != nil {
 			return parsedTarget{}, err
@@ -520,7 +554,13 @@ func parsePackageTarget(raw string) (parsedTarget, error) {
 
 	// SSH / explicit git protocol
 	if strings.HasPrefix(raw, "git@") || strings.HasPrefix(raw, "ssh://") || strings.HasSuffix(strings.Split(raw, "@")[0], ".git") {
+		if strings.HasPrefix(lower, "http://") && !allowInsecureHTTP {
+			return parsedTarget{}, fmt.Errorf("insecure http:// git URL %q requires --allow-insecure-http (use https:// instead)", raw)
+		}
 		src, ver := splitVersionSuffix(raw)
+		if strings.HasPrefix(ver, "-") {
+			return parsedTarget{}, fmt.Errorf("unsafe package version %q", ver)
+		}
 		return parsedTarget{
 			Kind:    "git",
 			Source:  src,
@@ -528,9 +568,16 @@ func parsePackageTarget(raw string) (parsedTarget, error) {
 		}, nil
 	}
 
+	if strings.HasPrefix(lower, "http://") && !allowInsecureHTTP {
+		return parsedTarget{}, fmt.Errorf("insecure http:// package URL %q requires --allow-insecure-http (use https:// instead)", raw)
+	}
+
 	cleaned := strings.TrimPrefix(raw, "https://")
 	cleaned = strings.TrimPrefix(cleaned, "http://")
 	srcAndSub, ver := splitVersionSuffix(cleaned)
+	if strings.HasPrefix(ver, "-") {
+		return parsedTarget{}, fmt.Errorf("unsafe package version %q", ver)
+	}
 
 	src := srcAndSub
 	subpath := ""
@@ -790,12 +837,17 @@ func downloadAndExtractArchive(archiveURL, subpath, destDir string) error {
 }
 
 func extractTarGzBytes(data []byte, destDir string) error {
+	return extractTarGzBytesWithLimit(data, destDir, maxExtractedArchiveBytes)
+}
+
+func extractTarGzBytesWithLimit(data []byte, destDir string, maxBytes int64) error {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
 	defer gz.Close()
 
+	remaining := maxBytes
 	tr := tar.NewReader(gz)
 	for {
 		hdr, err := tr.Next()
@@ -825,23 +877,32 @@ func extractTarGzBytes(data []byte, destDir string) error {
 			if err != nil {
 				return err
 			}
-			_, copyErr := io.Copy(f, tr)
+			n, copyErr := io.Copy(f, io.LimitReader(tr, remaining+1))
 			closeErr := f.Close()
 			if copyErr != nil {
 				return copyErr
 			}
+			if n > remaining {
+				return fmt.Errorf("extracted archive exceeds %d byte limit", maxBytes)
+			}
 			if closeErr != nil {
 				return closeErr
 			}
+			remaining -= n
 		}
 	}
 }
 
 func extractZipBytes(data []byte, destDir string) error {
+	return extractZipBytesWithLimit(data, destDir, maxExtractedArchiveBytes)
+}
+
+func extractZipBytesWithLimit(data []byte, destDir string, maxBytes int64) error {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return err
 	}
+	remaining := maxBytes
 	for _, f := range zr.File {
 		target, err := safeJoin(destDir, f.Name)
 		if err != nil {
@@ -865,15 +926,19 @@ func extractZipBytes(data []byte, destDir string) error {
 			rc.Close()
 			return err
 		}
-		_, copyErr := io.Copy(out, rc)
+		n, copyErr := io.Copy(out, io.LimitReader(rc, remaining+1))
 		rc.Close()
 		outCloseErr := out.Close()
 		if copyErr != nil {
 			return copyErr
 		}
+		if n > remaining {
+			return fmt.Errorf("extracted archive exceeds %d byte limit", maxBytes)
+		}
 		if outCloseErr != nil {
 			return outCloseErr
 		}
+		remaining -= n
 	}
 	return nil
 }
@@ -950,6 +1015,14 @@ func isHexCommitSHA(s string) bool {
 }
 
 func cloneGitSubpath(gitURL, version, subpath, destDir string) (resolvedVer, commitSHA string, err error) {
+	trimmedURL := strings.TrimSpace(gitURL)
+	if trimmedURL == "" || strings.HasPrefix(trimmedURL, "-") {
+		return "", "", fmt.Errorf("unsafe git URL %q", gitURL)
+	}
+	if strings.HasPrefix(strings.TrimSpace(version), "-") {
+		return "", "", fmt.Errorf("unsafe git version %q", version)
+	}
+
 	cloneDir, err := os.MkdirTemp(filepath.Dir(destDir), "git-clone-*")
 	if err != nil {
 		return "", "", err
@@ -958,7 +1031,7 @@ func cloneGitSubpath(gitURL, version, subpath, destDir string) (resolvedVer, com
 
 	if isHexCommitSHA(version) {
 		// Commit SHAs cannot be passed to `git clone --branch`; clone and check out the exact commit.
-		cmd := exec.Command("git", "clone", gitURL, cloneDir)
+		cmd := exec.Command("git", "clone", "--", gitURL, cloneDir)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return "", "", fmt.Errorf("git clone %s: %w (%s)", gitURL, err, strings.TrimSpace(string(out)))
 		}
@@ -971,7 +1044,7 @@ func cloneGitSubpath(gitURL, version, subpath, destDir string) (resolvedVer, com
 		if version != "" && version != "HEAD" && version != "latest" {
 			args = append(args, "--branch", version)
 		}
-		args = append(args, gitURL, cloneDir)
+		args = append(args, "--", gitURL, cloneDir)
 		cmd := exec.Command("git", args...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return "", "", fmt.Errorf("git clone %s: %w (%s)", gitURL, err, strings.TrimSpace(string(out)))

@@ -187,7 +187,7 @@ func installedDependencies(dir string, lf *modfile.LockFile) ([]string, error) {
 			return nil, fmt.Errorf("cannot resolve sibling %q in %s", alias, modfile.LockFileName)
 		}
 		if child, ok := children.Packages[alias]; ok && child.Source != "" {
-			pt, err := parseLockedTarget(child)
+			pt, err := parseLockedTargetWithOptions(child, true)
 			if err != nil {
 				return nil, err
 			}
@@ -223,7 +223,7 @@ func lockedDependencyPath(lf *modfile.LockFile, child modfile.LockedPackage) (st
 		}
 		return "", fmt.Errorf("unknown package path %q", child.Path)
 	}
-	pt, err := parseLockedTarget(child)
+	pt, err := parseLockedTargetWithOptions(child, true)
 	if err != nil {
 		return "", err
 	}
