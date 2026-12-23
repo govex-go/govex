@@ -1,6 +1,10 @@
 package cli
 
 import (
+	"go/ast"
+	"go/build"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -539,6 +543,61 @@ export component App() { return <div>ok</div> }
 	}
 }
 
+func TestGovexStylesAliasParity(t *testing.T) {
+	fset := token.NewFileSet()
+	alias, err := parser.ParseFile(fset, "govex/styles/styles.go", govexStylesAliasSource, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exports := make(map[string]token.Token)
+	visitStyleExports(alias, func(name string, kind token.Token) {
+		exports[name] = kind
+	})
+
+	pkg, err := build.ImportDir(filepath.Join("..", "..", "pkg", "styles"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range pkg.GoFiles {
+		file, err := parser.ParseFile(fset, filepath.Join(pkg.Dir, name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		visitStyleExports(file, func(name string, kind token.Token) {
+			if exports[name] != kind {
+				t.Errorf("govexStylesAliasSource is missing %s %s from pkg/styles", kind, name)
+			}
+		})
+	}
+}
+
+func visitStyleExports(file *ast.File, visit func(string, token.Token)) {
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			// Type aliases already carry their methods.
+			if d.Recv == nil && d.Name.IsExported() {
+				visit(d.Name.Name, token.FUNC)
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch s := spec.(type) {
+				case *ast.TypeSpec:
+					if s.Name.IsExported() {
+						visit(s.Name.Name, d.Tok)
+					}
+				case *ast.ValueSpec:
+					for _, name := range s.Names {
+						if name.IsExported() {
+							visit(name.Name, d.Tok)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestNativeGovexStylesInGoAndGoxFiles(t *testing.T) {
 	dir := t.TempDir()
 	// Resolve symlinks (e.g. /var -> /private/var on macOS) so the explicit
@@ -559,10 +618,25 @@ func TestNativeGovexStylesInGoAndGoxFiles(t *testing.T) {
 
 import goxstyles "govex/styles"
 
+var AngleProperty goxstyles.CSSProperty = goxstyles.DefineProperty("--vx-angle", "<angle>", "0deg", false)
+var ThemeDefs = []goxstyles.Theme{
+	goxstyles.DefineRootVars(map[string]string{"--vx-primary": "#2563eb"}),
+	goxstyles.DefineTheme("ocean", map[string]string{"--vx-primary": "#0284c7"}),
+}
+var Primary = goxstyles.Var("vx-primary", "#2563eb")
+var ThemeCSS = goxstyles.CompileThemes(ThemeDefs...)
+var Classes = goxstyles.Cx("page", goxstyles.If(true, "active"), goxstyles.IfElse(false, "light", "dark"))
+
 var Page = goxstyles.Style{
 	MinHeight: "100vh",
 	Padding:   goxstyles.Px(16),
-}
+	Property:  &AngleProperty,
+	ThemeDefs: ThemeDefs,
+}.Merge(goxstyles.MaxW("60rem")).
+	Merge(goxstyles.BorderTop("1px solid red")).
+	Merge(goxstyles.BorderBottom("2px solid blue")).
+	Merge(goxstyles.Glass(Primary, "8px")).
+	Merge(goxstyles.TextGlow("2px", "white"))
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -576,6 +650,23 @@ import (
 func TestPageStyle(t *testing.T) {
 	if !strings.Contains(Page.CSS(), "padding:16px;") {
 		t.Fatalf("unexpected CSS: %s", Page.CSS())
+	}
+}
+
+func TestThemeAndHelpers(t *testing.T) {
+	if got := AngleProperty.CSS(); got != "@property --vx-angle{syntax:\"<angle>\";inherits:false;initial-value:0deg;}\n" {
+		t.Fatalf("unexpected property: %s", got)
+	}
+	wantCSS := ":root{--vx-primary:#2563eb;}\n[data-theme=\"ocean\"]{--vx-primary:#0284c7;}\n"
+	if ThemeCSS != wantCSS {
+		t.Fatalf("unexpected theme CSS: %s", ThemeCSS)
+	}
+	if Classes != "page active dark" {
+		t.Fatalf("unexpected classes: %s", Classes)
+	}
+	if Page.MaxWidth != "60rem" || Page.BorderTop != "1px solid red" || Page.BorderBottom != "2px solid blue" ||
+		Page.Bg != "var(--vx-primary, #2563eb)" || Page.BackdropFilter != "blur(8px)" || Page.TextShadow != "0 0 2px white" {
+		t.Fatalf("unexpected page style: %s", Page.CSS())
 	}
 }
 `), 0o644); err != nil {

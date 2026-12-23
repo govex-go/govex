@@ -1502,11 +1502,29 @@ import realstyles "github.com/newoxanamerym/GoVex/pkg/styles"
 
 type Style = realstyles.Style
 type Keyframes = realstyles.Keyframes
+type CSSProperty = realstyles.CSSProperty
+type Theme = realstyles.Theme
 
 var Colors = realstyles.Colors
 
 func DefineKeyframes(name string, steps map[string]Style) Keyframes {
 	return realstyles.DefineKeyframes(name, steps)
+}
+func DefineProperty(name, syntax, initialValue string, inherits bool) CSSProperty {
+	return realstyles.DefineProperty(name, syntax, initialValue, inherits)
+}
+func DefineRootVars(vars map[string]string) Theme { return realstyles.DefineRootVars(vars) }
+func DefineTheme(name string, vars map[string]string) Theme {
+	return realstyles.DefineTheme(name, vars)
+}
+func CompileThemes(themes ...Theme) string { return realstyles.CompileThemes(themes...) }
+func Var(name string, fallback ...string) string {
+	return realstyles.Var(name, fallback...)
+}
+func Cx(classes ...string) string     { return realstyles.Cx(classes...) }
+func If(cond bool, cls string) string { return realstyles.If(cond, cls) }
+func IfElse(cond bool, whenTrue, whenFalse string) string {
+	return realstyles.IfElse(cond, whenTrue, whenFalse)
 }
 func ReducedMotionNone() *Style                 { return realstyles.ReducedMotionNone() }
 func Fluid(min, preferred, max string) string   { return realstyles.Fluid(min, preferred, max) }
@@ -1515,6 +1533,11 @@ func Row(gap string) Style                      { return realstyles.Row(gap) }
 func Col(gap string) Style                      { return realstyles.Col(gap) }
 func Stack(gap string, from ...string) Style    { return realstyles.Stack(gap, from...) }
 func ContainerBox(name ...string) Style         { return realstyles.ContainerBox(name...) }
+func MaxW(v string) Style                       { return realstyles.MaxW(v) }
+func BorderTop(v string) Style                  { return realstyles.BorderTop(v) }
+func BorderBottom(v string) Style               { return realstyles.BorderBottom(v) }
+func Glass(background, blur string) Style       { return realstyles.Glass(background, blur) }
+func TextGlow(blur, color string) Style         { return realstyles.TextGlow(blur, color) }
 func Px(n int) string                           { return realstyles.Px(n) }
 func Rem(n float64) string                      { return realstyles.Rem(n) }
 func Pct(n float64) string                      { return realstyles.Pct(n) }
