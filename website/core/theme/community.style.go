@@ -1,6 +1,6 @@
 package theme
 
-import "github.com/newoxanamerym/GoVex/pkg/styles"
+import "github.com/govex-go/govex/pkg/styles"
 
 // CommunityBand and contributor/CTA cards on the home page.
 var (

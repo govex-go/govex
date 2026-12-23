@@ -9,7 +9,7 @@ import (
 
 	"website/core/code"
 
-	"github.com/newoxanamerym/GoVex/pkg/runtime"
+	"github.com/govex-go/govex/pkg/runtime"
 )
 
 // Heading is an entry of a document's outline.
@@ -41,7 +41,7 @@ var langNames = map[string]string{
 	"js": "JavaScript", "json": "JSON", "toml": "TOML", "lua": "Lua", "elisp": "Emacs Lisp",
 }
 
-const repoURL = "https://github.com/newoxanamerym/GoVex/blob/master/"
+const repoURL = "https://github.com/govex-go/govex/blob/master/"
 
 type renderer struct {
 	out      strings.Builder

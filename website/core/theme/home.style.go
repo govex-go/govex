@@ -1,6 +1,6 @@
 package theme
 
-import "github.com/newoxanamerym/GoVex/pkg/styles"
+import "github.com/govex-go/govex/pkg/styles"
 
 // Home page hero, demo panel, chores table, and command list styles.
 var (

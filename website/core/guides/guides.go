@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/newoxanamerym/GoVex/docs"
+	"github.com/govex-go/govex/docs"
 )
 
 // Guide is one rendered documentation page.

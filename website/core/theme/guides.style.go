@@ -1,6 +1,6 @@
 package theme
 
-import "github.com/newoxanamerym/GoVex/pkg/styles"
+import "github.com/govex-go/govex/pkg/styles"
 
 // Guide page layout, sidebar, outline, step links, and prose styles (migrated from guides.css).
 var (
