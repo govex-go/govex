@@ -189,8 +189,12 @@ func (s Style) CSS() string {
 
 // appendCSS appends the declarations returned by CSS to dst and returns the extended slice.
 func (s *Style) appendCSS(dst []byte) []byte {
+	// Property names passed to writeProp below are hardcoded ASCII
+	// literals, already known safe — only the value needs validating.
+	// Dynamic names coming from s.Extra keep full validation in
+	// appendCSSProp.
 	writeProp := func(k, v string) {
-		if v == "" || !isSafeCSSPropName(k) || !isSafeCSSValue(v) {
+		if v == "" || !isSafeCSSValue(v) {
 			return
 		}
 		dst = append(dst, k...)

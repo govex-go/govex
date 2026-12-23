@@ -208,21 +208,156 @@ func (s Style) Merge(override Style) Style {
 	}
 	return out
 }
-
 func mergeStylePtr(a, b *Style) *Style {
 	if a == nil && b == nil {
 		return nil
 	}
 	if a == nil {
-		cp := b.Merge(Style{})
-		return &cp
+		return cloneStyle(b)
 	}
 	if b == nil {
-		cp := a.Merge(Style{})
-		return &cp
+		return cloneStyle(a)
 	}
 	cp := a.Merge(*b)
 	return &cp
+}
+
+// cloneStyle deep-copies s so that the clone shares no mutable reference
+// (pointer sub-style, map, or slice) with the original. Strings are immutable
+// and copied by value in the struct header copy. Unlike calling Merge(Style{}),
+// this does not run the full merge machinery (per-field pick, keyframe/property
+// /theme resolution) just to duplicate a style.
+func cloneStyle(s *Style) *Style {
+	if s == nil {
+		return nil
+	}
+	cp := *s
+	// Pointer sub-styles: responsive breakpoints, pseudo-states, dark mode, etc.
+	if cp.Sm != nil {
+		cp.Sm = cloneStyle(cp.Sm)
+	}
+	if cp.Md != nil {
+		cp.Md = cloneStyle(cp.Md)
+	}
+	if cp.Lg != nil {
+		cp.Lg = cloneStyle(cp.Lg)
+	}
+	if cp.Xl != nil {
+		cp.Xl = cloneStyle(cp.Xl)
+	}
+	if cp.Hover != nil {
+		cp.Hover = cloneStyle(cp.Hover)
+	}
+	if cp.Focus != nil {
+		cp.Focus = cloneStyle(cp.Focus)
+	}
+	if cp.FocusVisible != nil {
+		cp.FocusVisible = cloneStyle(cp.FocusVisible)
+	}
+	if cp.Active != nil {
+		cp.Active = cloneStyle(cp.Active)
+	}
+	if cp.Disabled != nil {
+		cp.Disabled = cloneStyle(cp.Disabled)
+	}
+	if cp.Dark != nil {
+		cp.Dark = cloneStyle(cp.Dark)
+	}
+	if cp.ReducedMotion != nil {
+		cp.ReducedMotion = cloneStyle(cp.ReducedMotion)
+	}
+	if cp.Starting != nil {
+		cp.Starting = cloneStyle(cp.Starting)
+	}
+	if cp.Exit != nil {
+		cp.Exit = cloneStyle(cp.Exit)
+	}
+	if cp.Property != nil {
+		p := *cp.Property
+		cp.Property = &p
+	}
+	if cp.Keyframe != nil {
+		kf := cloneKeyframes(*cp.Keyframe)
+		cp.Keyframe = &kf
+	}
+	// Maps of sub-styles.
+	if len(cp.Rules) > 0 {
+		m := make(map[string]*Style, len(cp.Rules))
+		for k, v := range cp.Rules {
+			m[k] = cloneStyle(v)
+		}
+		cp.Rules = m
+	}
+	if len(cp.Themes) > 0 {
+		m := make(map[string]*Style, len(cp.Themes))
+		for k, v := range cp.Themes {
+			m[k] = cloneStyle(v)
+		}
+		cp.Themes = m
+	}
+	if len(cp.Container) > 0 {
+		m := make(map[string]*Style, len(cp.Container))
+		for k, v := range cp.Container {
+			m[k] = cloneStyle(v)
+		}
+		cp.Container = m
+	}
+	if len(cp.Supports) > 0 {
+		m := make(map[string]*Style, len(cp.Supports))
+		for k, v := range cp.Supports {
+			m[k] = cloneStyle(v)
+		}
+		cp.Supports = m
+	}
+	if len(cp.Extra) > 0 {
+		m := make(map[string]string, len(cp.Extra))
+		for k, v := range cp.Extra {
+			m[k] = v
+		}
+		cp.Extra = m
+	}
+	// Slices of rules with interior references.
+	if len(cp.ThemeDefs) > 0 {
+		dst := make([]Theme, len(cp.ThemeDefs))
+		for i, th := range cp.ThemeDefs {
+			dst[i] = Theme{Name: th.Name}
+			if len(th.Vars) > 0 {
+				vars := make(map[string]string, len(th.Vars))
+				for k, v := range th.Vars {
+					vars[k] = v
+				}
+				dst[i].Vars = vars
+			}
+		}
+		cp.ThemeDefs = dst
+	}
+	if len(cp.Properties) > 0 {
+		dst := make([]CSSProperty, len(cp.Properties))
+		copy(dst, cp.Properties)
+		cp.Properties = dst
+	}
+	if len(cp.Keyframes) > 0 {
+		dst := make([]Keyframes, len(cp.Keyframes))
+		for i, kf := range cp.Keyframes {
+			dst[i] = cloneKeyframes(kf)
+		}
+		cp.Keyframes = dst
+	}
+	return &cp
+}
+
+// cloneKeyframes duplicates a Keyframes value, deep-copying its Steps map and
+// each step style so the clone shares nothing mutable with the original.
+func cloneKeyframes(kf Keyframes) Keyframes {
+	cp := Keyframes{Name: kf.Name}
+	if len(kf.Steps) > 0 {
+		steps := make(map[string]Style, len(kf.Steps))
+		for k, v := range kf.Steps {
+			steps[k] = *cloneStyle(&v)
+		}
+		cp.Steps = steps
+	}
+	return cp
 }
 
 func mergeKeyframes(base, override []Keyframes) []Keyframes {
