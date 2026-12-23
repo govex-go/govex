@@ -214,17 +214,19 @@ func (r *devRunner) stopChild() {
 		}
 		if runtime.GOOS == "windows" {
 			_ = cmd.Process.Kill()
-			<-done
-			return
+		} else {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			timer := time.NewTimer(1 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-done:
+			case <-timer.C:
+				_ = cmd.Process.Kill()
+			}
 		}
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		timer := time.NewTimer(1 * time.Second)
-		defer timer.Stop()
-		select {
-		case <-done:
-		case <-timer.C:
-			_ = cmd.Process.Kill()
-			<-done
+		// The waiter sends cmd.Wait's result before closing done. Join it
+		// even if the select or waitForPort already consumed the result.
+		for range done {
 		}
 	}
 }

@@ -75,7 +75,10 @@ func TestStopChildWaitsAfterKill(t *testing.T) {
 		t.Fatalf("expected child process to be reaped (ProcessState != nil) before stopChild returned")
 	}
 	select {
-	case <-done:
+	case _, ok := <-done:
+		if ok {
+			t.Fatal("stopChild left the wait result unread")
+		}
 	default:
 		t.Fatal("expected childDone channel to be closed before stopChild returned")
 	}
