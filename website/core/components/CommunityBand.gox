@@ -18,38 +18,39 @@ var homeContributors = []contributor{
 	{"Samri-A", "146061887"},
 	{"loaff123", "133622825"},
 	{"feiiiiii5", "204683769"},
+	{"zt90nqm", "180528325"},
 }
 
 // CommunityBand renders the contributors showcase and contribution CTA.
 export component CommunityBand() {
 	state showContrib = false
 
-	return (
-		<section style={theme.Wrap} aria-label="Community">
-			<div style={theme.CommunityBand}>
-				<div style={theme.ContribCard}>
-					<div>
-						<h2 style={theme.ContribTitle}>Built with our contributors</h2>
-						<p style={theme.ContribSubtitle}>Open source and growing together.</p>
-					</div>
-					<div style={theme.ContribList}>
-						@go(for _, c := range homeContributors {
-							<a style={theme.ContribAvatar} href={"https://github.com/" + c.Handle} title={"@" + c.Handle} aria-label={"@" + c.Handle}>
-								<img style={theme.ContribAvatarImg} src={"https://avatars.githubusercontent.com/u/" + c.AvatarID + "?v=4&s=96"} alt={"@" + c.Handle} width="42" height="42" loading="lazy" />
-							</a>
+    return (
+        <section style={theme.Wrap} aria-label="Community">
+            <div style={theme.CommunityBand}>
+                <div style={theme.ContribCard}>
+                    <div>
+                        <h2 style={theme.ContribTitle}>Built with our contributors</h2>
+                        <p style={theme.ContribSubtitle}>Open source and growing together.</p>
+                    </div>
+                    <div style={theme.ContribList}>
+                        @go(for _, c := range homeContributors {
+                                <a style={theme.ContribAvatar} href={"https://github.com/" + c.Handle} title={"@" + c.Handle} aria-label={"@" + c.Handle}>
+                                    <img style={theme.ContribAvatarImg} src={"https://avatars.githubusercontent.com/u/" + c.AvatarID + "?v=4&s=96"} alt={"@" + c.Handle} width="42" height="42" loading="lazy" />
+                                </a>
 						})
-						<a style={theme.ContribMore} href="https://github.com/newoxanamerym/GoVex/blob/master/CONTRIBUTORS.md" title="All contributors" aria-label="All contributors">+</a>
-					</div>
-				</div>
-				<div style={theme.ContribCTA}>
-					<h2 style={theme.ContribCTATitle}>Want to see your avatar here?</h2>
-					<p style={theme.ContribCTAText}>Pick an open issue and ship your first PR to GoVex.</p>
-					<button type="button" style={theme.ContribCTAButton} onClick={() => showContrib = true}>Start contributing<i class="ic ic-arrow-right" aria-hidden="true"></i></button>
-				</div>
-			</div>
-			@go(if showContrib {
-				<ContributeModal onClose={func() { showContrib = false }} />
+                        <a style={theme.ContribMore} href="https://github.com/newoxanamerym/GoVex/blob/master/CONTRIBUTORS.md" title="All contributors" aria-label="All contributors">+</a>
+                    </div>
+                </div>
+                <div style={theme.ContribCTA}>
+                    <h2 style={theme.ContribCTATitle}>Want to see your avatar here?</h2>
+                    <p style={theme.ContribCTAText}>Pick an open issue and ship your first PR to GoVex.</p>
+                    <button type="button" style={theme.ContribCTAButton} onClick={() => showContrib = true}>Start contributing<i class="ic ic-arrow-right" aria-hidden="true"></i></button>
+                </div>
+            </div>
+            @go(if showContrib {
+                    <ContributeModal onClose={func() { showContrib = false }} />
 			})
-		</section>
-	)
+        </section>
+    )
 }
