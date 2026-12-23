@@ -131,6 +131,10 @@ func (c *compiler) validateGoBlock(gb *parser.GoBlockNode) error {
 }
 
 func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {
+	return c.emitHTMLElement(w, el, false)
+}
+
+func (c *compiler) emitHTMLElement(w *bytes.Buffer, el *parser.ElementNode, componentRoot bool) error {
 	if el.Tag == "" && !el.IsComponent {
 		for _, ch := range el.Children {
 			if err := c.emitView(w, ch); err != nil {
@@ -144,6 +148,9 @@ func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {
 	}
 
 	fmt.Fprintf(w, "\t\tif _, err := io.WriteString(w, %q); err != nil { return err }\n", "<"+el.Tag)
+	if componentRoot {
+		w.WriteString("\t\tif __root := ctx.EffectRoot(); __root != \"\" { if err := goxrt.WriteAttr(w, \"data-gox-effect-root\", __root); err != nil { return err } }\n")
+	}
 
 	if len(c.flowActions) > 0 && len(el.Children) == 1 {
 		if expr, ok := el.Children[0].(*parser.ExprNode); ok {

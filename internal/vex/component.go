@@ -183,7 +183,11 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 
 	// Pre-render the main view into a buffer so we discover child components and event handlers
 	var viewBuf bytes.Buffer
-	if err := c.emitView(&viewBuf, comp.View); err != nil {
+	if element, ok := comp.View.(*parser.ElementNode); ok {
+		if err := c.emitHTMLElement(&viewBuf, element, true); err != nil {
+			return err
+		}
+	} else if err := c.emitView(&viewBuf, comp.View); err != nil {
 		return err
 	}
 

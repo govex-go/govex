@@ -181,12 +181,12 @@ func (c *Context) ClientEffect(jsCode string) {
 		}
 		list := c.mountEffects[c.scope]
 		key := c.scope + "#mfx:" + strconv.Itoa(len(list))
-		c.mountEffects[c.scope] = append(list, ClientEffect{Key: key, Code: jsCode})
+		c.mountEffects[c.scope] = append(list, ClientEffect{Key: key, Code: jsCode, Root: scopeHash(c.scope)})
 		return
 	}
 	key := c.scope + "#fx:" + strconv.Itoa(c.effectSeq)
 	c.effectSeq++
-	c.effects = append(c.effects, ClientEffect{Key: key, Code: jsCode})
+	c.effects = append(c.effects, ClientEffect{Key: key, Code: jsCode, Root: scopeHash(c.scope)})
 }
 
 // ClientEffectKey is like ClientEffect but uses an explicit key (so changing key re-runs
@@ -210,10 +210,30 @@ func (c *Context) ClientEffectKey(key, jsCode string) {
 				return
 			}
 		}
-		c.mountEffects[c.scope] = append(list, ClientEffect{Key: fullKey, Code: jsCode})
+		c.mountEffects[c.scope] = append(list, ClientEffect{Key: fullKey, Code: jsCode, Root: scopeHash(c.scope)})
 		return
 	}
-	c.effects = append(c.effects, ClientEffect{Key: fullKey, Code: jsCode})
+	c.effects = append(c.effects, ClientEffect{Key: fullKey, Code: jsCode, Root: scopeHash(c.scope)})
+}
+
+// EffectRoot returns the DOM marker for an element owned by the current
+// component when it has a registered client effect.
+func (c *Context) EffectRoot() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	root := scopeHash(c.scope)
+	if len(c.mountEffects[c.scope]) > 0 {
+		return root
+	}
+	for _, effect := range c.effects {
+		if effect.Root == root {
+			return root
+		}
+	}
+	return ""
 }
 
 // Effects returns a copy of the active client effects, combining persisted mount-time

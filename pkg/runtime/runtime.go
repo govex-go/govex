@@ -22,6 +22,7 @@ type EmittedEvent struct {
 type ClientEffect struct {
 	Key  string `json:"key"`
 	Code string `json:"code"`
+	Root string `json:"root,omitempty"`
 }
 
 // Children renders nested JSX passed inside a component tag (<Card>...</Card>).

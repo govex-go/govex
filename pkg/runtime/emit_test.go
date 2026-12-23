@@ -132,3 +132,24 @@ func TestContextMountClientEffectPersistenceAndOverride(t *testing.T) {
 		t.Fatalf("expected failed TryMountChild effects dropped, got %+v", fx)
 	}
 }
+
+func TestEffectRootFollowsComponentScope(t *testing.T) {
+	ctx := &Context{}
+	if got := ctx.EffectRoot(); got != "" {
+		t.Fatalf("unused root marker: %q", got)
+	}
+	ctx.ClientEffect("mount")
+	root := ctx.EffectRoot()
+	var child string
+	ctx.withScope("child", func() {
+		ctx.ClientEffectKey("mount", "child mount")
+		child = ctx.EffectRoot()
+	})
+	if root == "" || child == "" || root == child || ctx.EffectRoot() != root {
+		t.Fatalf("root and child markers: %q, %q", root, child)
+	}
+	effects := ctx.Effects()
+	if len(effects) != 2 || effects[0].Root != root || effects[1].Root != child {
+		t.Fatalf("effect markers do not match rendered scope: %+v", effects)
+	}
+}

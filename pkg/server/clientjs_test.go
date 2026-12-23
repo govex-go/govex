@@ -93,6 +93,47 @@ const sandbox = {
 sandbox.window = sandbox;
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
 
+(async () => {
+  const first = makeEl({ "data-gox-effect-root": "first" });
+  const second = makeEl({ "data-gox-effect-root": "second" });
+  let elements = [first, second];
+  const calls = [];
+  const liveRoot = makeEl({});
+  liveRoot.querySelectorAll = (selector) => selector === "[data-gox-effect-root]" ? elements : [];
+  let ws;
+  const live = {
+    ...sandbox,
+    document: { ...sandbox.document, getElementById: (id) => id === "gox-root" ? liveRoot : null },
+    WebSocket: class { constructor() { ws = this; } },
+    __calls: calls,
+  };
+  live.window = live;
+  vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), live);
+  const code = 'globalThis.__calls.push(el); return () => globalThis.__calls.push(["cleanup", el]);';
+  const a = { key: "a", code, root: "first" };
+  const b = { key: "b", code, root: "second" };
+  const legacy = { key: "legacy", code: 'const el = "legacy"; globalThis.__calls.push(el);' };
+  const mount = (effects) => ws.onmessage({ data: JSON.stringify({ type: "mount", effects }) });
+  await mount([a, b, legacy]);
+  assert.deepEqual(calls, [first, second, "legacy"]);
+  await mount([a, b, legacy]);
+  assert.equal(calls.length, 3);
+
+  const replacement = makeEl({ "data-gox-effect-root": "second" });
+  elements = [replacement];
+  await mount([b, legacy]);
+  assert.equal(calls.length, 6);
+  assert.equal(calls[3][0], "cleanup");
+  assert.equal(calls[3][1], first);
+  assert.equal(calls[4][1], second);
+  assert.equal(calls[5], replacement);
+  await mount([]);
+  assert.equal(calls[6][1], replacement);
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
 const cases = [
   ["click", "data-gox-js-click"],
   ["input", "data-gox-js-input"],
