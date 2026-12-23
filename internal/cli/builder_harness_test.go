@@ -103,6 +103,14 @@ func TestEmbeddedSDKNumericBindHarness(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := `mod app
+export component GlowSlider(initial int = 40) {
+    state level = initial
+    return <input type="range" bind:live:30={level} aria-label="Level" />
+}
+component Toggle(initialOpen bool) {
+    state open = initialOpen
+    return <input type="checkbox" bind={open} aria-label="Open" />
+}
 export component App() {
     state qty = 1
     state total int64 = 0
@@ -114,6 +122,8 @@ export component App() {
             <input type="number" bind={total} />
             <input type="range" bind:live={volume} />
             <input type="number" bind={n} />
+            <GlowSlider />
+            <Toggle initialOpen={true} />
             <p>{qty * 2}</p>
             <p>n={n}</p>
         </div>
@@ -156,6 +166,14 @@ func TestNumericBinds(t *testing.T) {
         }
     }
     expect("value=\"1\"", "value=\"0\"", "value=\"0.5\"", "<p>2</p>")
+    expect("value=\"40\"", " checked")
+    if !h.SetBind("level", "65") || !h.SetBind("open", "false") {
+        t.Fatal("missing prop-initialized binder")
+    }
+    expect("value=\"65\"")
+    if strings.Contains(h.RenderedHTML(), " checked") {
+        t.Fatalf("checkbox still checked: %s", h.RenderedHTML())
+    }
 
     for _, set := range [][2]string{{"qty", "21"}, {"total", "9007199254740993"}, {"volume", "0.75"}} {
         if !h.SetBind(set[0], set[1]) { t.Fatalf("missing binder %s", set[0]) }

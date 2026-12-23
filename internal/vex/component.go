@@ -116,12 +116,11 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	c.numericStates = make(map[string]string)
 	for _, st := range comp.States {
 		c.stateNames[st.Name] = true
-		t := strings.TrimSpace(st.Type)
-		initVal := strings.TrimSpace(st.Init)
-		if t == "bool" || initVal == "true" || initVal == "false" {
+		switch t := bindStateType(st, comp.Params); t {
+		case "bool":
 			c.boolStates[st.Name] = true
-		} else if nt := numericBindType(st); nt != "" {
-			c.numericStates[st.Name] = nt
+		case "int", "int64", "float64":
+			c.numericStates[st.Name] = t
 		}
 	}
 
@@ -295,18 +294,25 @@ func (c *compiler) collectCSS(comp *parser.Component) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// numericBindType returns "int", "int64" or "float64" for a state that `bind` should parse as a number:
-// either an explicit numeric type (`state total int64 = 0`) or an untyped numeric initializer
-// (`state qty = 1`, `state volume = 0.5`, `state offset = -2`, `state big = int64(7)`). Otherwise it returns "".
-func numericBindType(st parser.StateDecl) string {
-	switch t := strings.TrimSpace(st.Type); t {
-	case "int", "int64", "float64":
+// bindStateType prefers the declared state type, then infers it from a direct
+// component parameter reference, a literal, or a numeric conversion.
+func bindStateType(st parser.StateDecl, params []parser.Param) string {
+	if t := strings.TrimSpace(st.Type); t != "" {
 		return t
-	case "":
-	default:
+	}
+	initVal := strings.TrimSpace(st.Init)
+	if token.IsIdentifier(initVal) {
+		for _, p := range params {
+			if p.Name == initVal {
+				return strings.TrimSpace(p.Type)
+			}
+		}
+		if initVal == "true" || initVal == "false" {
+			return "bool"
+		}
 		return ""
 	}
-	expr, err := goparser.ParseExpr(strings.TrimSpace(st.Init))
+	expr, err := goparser.ParseExpr(initVal)
 	if err != nil {
 		return ""
 	}

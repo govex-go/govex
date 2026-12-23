@@ -1449,6 +1449,46 @@ export component App() {
 	}
 }
 
+func TestBindFromComponentParams(t *testing.T) {
+	src := `mod input
+
+export component Fields(initial int, start int64, scale float64, initialOpen bool = false) {
+	state count = initial
+	state total = start
+	state ratio = scale
+	state open = initialOpen
+	state raw any = initial
+
+	return (
+		<div>
+			<input type="number" bind={count} aria-label="Count" />
+			<input type="number" bind={total} aria-label="Total" />
+			<input type="range" bind:live={ratio} aria-label="Ratio" />
+			<input type="checkbox" bind:live={open} aria-label="Open" />
+			<input bind={raw} aria-label="Raw" />
+		</div>
+	)
+}
+`
+	out, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(out)
+	for _, want := range []string{
+		`strconv.Atoi(v)`,
+		`strconv.ParseInt(v, 10, 64)`,
+		`strconv.ParseFloat(v, 64)`,
+		`open = (v == "true")`,
+		`if open {`,
+		`func(v string) { raw = v }`, // The explicit type overrides the int parameter.
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("expected %q in compiled code:\n%s", want, code)
+		}
+	}
+}
+
 func TestKeyAndFocusEventCodegen(t *testing.T) {
 	opts := DefaultOptions()
 	opts.SourceFile = "App.gox"
