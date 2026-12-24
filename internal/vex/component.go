@@ -184,7 +184,7 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	// Pre-render the main view into a buffer so we discover child components and event handlers
 	var viewBuf bytes.Buffer
 	if element, ok := comp.View.(*parser.ElementNode); ok {
-		if err := c.emitHTMLElement(&viewBuf, element, true); err != nil {
+		if err := c.emitHTMLElement(&viewBuf, element, true, componentUsesClientEffects(comp)); err != nil {
 			return err
 		}
 	} else if err := c.emitView(&viewBuf, comp.View); err != nil {
@@ -570,4 +570,108 @@ func buildVarsMap(vars []string) string {
 		parts = append(parts, fmt.Sprintf("%q: %s", v, v))
 	}
 	return "map[string]any{" + strings.Join(parts, ", ") + "}"
+}
+
+// componentUsesClientEffects reports whether the component source can register a
+// browser effect in its own scope, including render-time calls that happen after
+// the root opening tag has already been written.
+func componentUsesClientEffects(comp *parser.Component) bool {
+	return goCodeUsesClientEffects(comp.GoLogic) || viewUsesClientEffects(comp.View)
+}
+
+func viewUsesClientEffects(node parser.Node) bool {
+	switch n := node.(type) {
+	case *parser.ElementNode:
+		for _, attr := range n.Attrs {
+			if attr.Kind == parser.AttrExpr && goCodeUsesClientEffects(attr.Value) {
+				return true
+			}
+		}
+		for _, ch := range n.Children {
+			if viewUsesClientEffects(ch) {
+				return true
+			}
+		}
+	case *parser.ExprNode:
+		return goCodeUsesClientEffects(n.Expr)
+	case *parser.GoBlockNode:
+		for _, seg := range n.Segments {
+			if seg.Code != "" && goCodeUsesClientEffects(seg.Code) {
+				return true
+			}
+			if seg.Element != nil && viewUsesClientEffects(seg.Element) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func goCodeUsesClientEffects(code string) bool {
+	if !strings.Contains(code, "ClientEffect") {
+		return false
+	}
+	clean := stripGoForEffectScan(code)
+	return containsGoIdent(clean, "ClientEffect") || containsGoIdent(clean, "ClientEffectKey")
+}
+
+func containsGoIdent(s, name string) bool {
+	offset := 0
+	for {
+		idx := strings.Index(s[offset:], name)
+		if idx < 0 {
+			return false
+		}
+		idx += offset
+		after := idx + len(name)
+		if (idx == 0 || !isIdentChar(s[idx-1])) && (after == len(s) || !isIdentChar(s[after])) {
+			return true
+		}
+		offset = after
+	}
+}
+
+func stripGoForEffectScan(code string) string {
+	var b strings.Builder
+	b.Grow(len(code))
+	for i := 0; i < len(code); i++ {
+		ch := code[i]
+		switch {
+		case ch == '/' && i+1 < len(code) && code[i+1] == '/':
+			for i < len(code) && code[i] != '\n' {
+				i++
+			}
+			b.WriteByte('\n')
+		case ch == '/' && i+1 < len(code) && code[i+1] == '*':
+			i += 2
+			for i+1 < len(code) && !(code[i] == '*' && code[i+1] == '/') {
+				i++
+			}
+			i++
+			b.WriteByte(' ')
+		case ch == '"' || ch == '\'':
+			q := ch
+			i++
+			for i < len(code) {
+				if code[i] == '\\' {
+					i += 2
+					continue
+				}
+				if code[i] == q {
+					break
+				}
+				i++
+			}
+			b.WriteByte(' ')
+		case ch == '`':
+			i++
+			for i < len(code) && code[i] != '`' {
+				i++
+			}
+			b.WriteByte(' ')
+		default:
+			b.WriteByte(ch)
+		}
+	}
+	return b.String()
 }

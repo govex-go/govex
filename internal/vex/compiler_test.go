@@ -1950,6 +1950,45 @@ export component Home() {
 	}
 }
 
+func TestClientEffectRootMarkerEmittedForRenderTimeEffects(t *testing.T) {
+	src := `mod app
+
+export component Box() {
+    return (
+        <div>
+            @go(ctx.ClientEffectKey("k", "return () => {}"))
+            <span>box</span>
+        </div>
+    )
+}
+`
+	out, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatalf("CompileSource failed: %v", err)
+	}
+	code := string(out)
+	if !strings.Contains(code, "ctx.EffectScope()") || !strings.Contains(code, `goxrt.WriteAttr(w, "data-gox-effect-root", __root)`) {
+		t.Fatalf("expected unconditional effect root marker for render-time effects:\n%s", code)
+	}
+}
+
+func TestClientEffectRootMarkerKeepsDynamicFallbackForPlainComponents(t *testing.T) {
+	src := `mod app
+
+export component Plain() {
+    return <div>plain</div>
+}
+`
+	out, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatalf("CompileSource failed: %v", err)
+	}
+	code := string(out)
+	if strings.Contains(code, "ctx.EffectScope()") || !strings.Contains(code, "ctx.EffectRoot()") {
+		t.Fatalf("plain component should keep the conditional effect root lookup:\n%s", code)
+	}
+}
+
 func TestCompileWithLineMapTracksJSXLinesAndStripsMarkers(t *testing.T) {
 	src := "mod app\n\nexport component App() {\n\tn := 0\n\treturn (\n\t\t<div>\n\t\t\t<input onInput={(v string) => n += 1} />\n\t\t\t<span>{n}</span>\n\t\t</div>\n\t)\n}\n"
 	astFile, err := goxparser.Parse(src)

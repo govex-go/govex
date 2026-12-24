@@ -132,7 +132,7 @@ func (t *translator) call(x *ast.CallExpr) string {
 			switch sel.Sel.Name {
 			case "NextEventID", "RegisterHandler", "RegisterBinder", "BindKey":
 				return fmt.Sprintf("ctx.%s(%s)", sel.Sel.Name, t.args(x.Args))
-			case "EffectRoot":
+			case "EffectRoot", "EffectScope":
 				// Client-only components do not register server-side effects.
 				return `""`
 			case "RenderChild", "RenderChildProps":

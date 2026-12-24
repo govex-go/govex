@@ -133,6 +133,32 @@ func TestContextMountClientEffectPersistenceAndOverride(t *testing.T) {
 	}
 }
 
+func TestEffectScopeAvailableBeforeEffects(t *testing.T) {
+	var nilCtx *Context
+	if got := nilCtx.EffectScope(); got != "" {
+		t.Fatalf("nil context marker: %q", got)
+	}
+	ctx := &Context{}
+	root := ctx.EffectScope()
+	if root == "" {
+		t.Fatal("expected a root scope marker before any effect is registered")
+	}
+	if got := ctx.EffectRoot(); got != "" {
+		t.Fatalf("unexpected EffectRoot before registration: %q", got)
+	}
+	var child string
+	ctx.withScope("child", func() {
+		child = ctx.EffectScope()
+	})
+	if child == "" || child == root {
+		t.Fatalf("child marker = %q, root = %q", child, root)
+	}
+	ctx.ClientEffect("mount")
+	if got := ctx.EffectRoot(); got != root {
+		t.Fatalf("EffectRoot = %q, want scope marker %q", got, root)
+	}
+}
+
 func TestEffectRootFollowsComponentScope(t *testing.T) {
 	ctx := &Context{}
 	if got := ctx.EffectRoot(); got != "" {

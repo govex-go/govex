@@ -131,10 +131,10 @@ func (c *compiler) validateGoBlock(gb *parser.GoBlockNode) error {
 }
 
 func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {
-	return c.emitHTMLElement(w, el, false)
+	return c.emitHTMLElement(w, el, false, false)
 }
 
-func (c *compiler) emitHTMLElement(w *bytes.Buffer, el *parser.ElementNode, componentRoot bool) error {
+func (c *compiler) emitHTMLElement(w *bytes.Buffer, el *parser.ElementNode, componentRoot, effectRootAlways bool) error {
 	if el.Tag == "" && !el.IsComponent {
 		for _, ch := range el.Children {
 			if err := c.emitView(w, ch); err != nil {
@@ -149,7 +149,11 @@ func (c *compiler) emitHTMLElement(w *bytes.Buffer, el *parser.ElementNode, comp
 
 	fmt.Fprintf(w, "\t\tif _, err := io.WriteString(w, %q); err != nil { return err }\n", "<"+el.Tag)
 	if componentRoot {
-		w.WriteString("\t\tif __root := ctx.EffectRoot(); __root != \"\" { if err := goxrt.WriteAttr(w, \"data-gox-effect-root\", __root); err != nil { return err } }\n")
+		rootExpr := "ctx.EffectRoot()"
+		if effectRootAlways {
+			rootExpr = "ctx.EffectScope()"
+		}
+		w.WriteString("\t\tif __root := " + rootExpr + "; __root != \"\" { if err := goxrt.WriteAttr(w, \"data-gox-effect-root\", __root); err != nil { return err } }\n")
 	}
 
 	if len(c.flowActions) > 0 && len(el.Children) == 1 {

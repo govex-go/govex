@@ -236,6 +236,18 @@ func (c *Context) EffectRoot() string {
 	return ""
 }
 
+// EffectScope returns the DOM marker for the current component scope even before
+// a client effect is registered. The compiler emits it on the root of components
+// that register effects during rendering, after the opening tag was written.
+func (c *Context) EffectScope() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return scopeHash(c.scope)
+}
+
 // Effects returns a copy of the active client effects, combining persisted mount-time
 // effects with effects registered during the current render pass.
 func (c *Context) Effects() []ClientEffect {
