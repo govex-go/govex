@@ -158,6 +158,7 @@ var Card = styles.Style{
     Padding: "16px", Radius: "12px", Bg: "#fff", Color: "#0f172a",
     Border: "1px solid #e2e8f0",
     Md:    &styles.Style{Padding: "24px"},                 // from 768px (Sm 640, Md 768, Lg 1024, Xl 1280)
+    BelowMd: &styles.Style{Gap: "8px"},                   // up to 767px (BelowSm 639, BelowMd 767, BelowLg 1023, BelowXl 1279)
     Hover: &styles.Style{Shadow: "0 8px 24px rgba(0,0,0,.08)"},   // also Focus, Active
     Dark:  &styles.Style{Bg: "#0f172a", Color: "#f8fafc"},         // applies under body.dark
 }
@@ -181,7 +182,7 @@ var Card = styles.Style{
   - Wrapping (`WhiteSpace`, `TextOverflow`, `OverflowWrap`, `WordBreak`)
   - Containers (`ContainerType`, `ContainerName`)
 - `Bg`, `Radius` and `Shadow` set `background`, `border-radius` and `box-shadow`. `GridTemplateColumns` takes precedence over `GridCols`. Use `MixBlendMode` for `mix-blend-mode` and `TextShadow` for `text-shadow`.
-- Nested fields of type `*Style` are `Sm`, `Md`, `Lg`, `Xl`, `Hover`, `Focus`, `FocusVisible`, `Active`, `Disabled`, `Dark`, `ReducedMotion`, `MotionSafe`, `ForcedColors`, `Starting` (`@starting-style`), and `Exit` (`[data-gox-leaving]` exit animations before WebSocket DOM removal). Nesting supports up to 12 levels. Use `Rules map[string]*Style` for scoped selectors (use a single `&` to target an external ancestor, e.g. `"#gox-root[data-gox-state=\"reconnecting\"] &"` or `".group:hover & > span"`), `Themes map[string]*Style` for `[data-theme="<name>"]` overrides, `Container map[string]*Style` for container queries, and `Supports map[string]*Style` for `@supports (...)` queries.
+- Nested fields of type `*Style` are `Sm`, `Md`, `Lg`, `Xl`, `BelowSm`, `BelowMd`, `BelowLg`, `BelowXl`, `Hover`, `Focus`, `FocusVisible`, `Active`, `Disabled`, `Dark`, `ReducedMotion`, `MotionSafe`, `ForcedColors`, `Starting` (`@starting-style`), and `Exit` (`[data-gox-leaving]` exit animations before WebSocket DOM removal). Nesting supports up to 12 levels. Use `Rules map[string]*Style` for scoped selectors (use a single `&` to target an external ancestor, e.g. `"#gox-root[data-gox-state=\"reconnecting\"] &"` or `".group:hover & > span"`), `Themes map[string]*Style` for `[data-theme="<name>"]` overrides, `Container map[string]*Style` for container queries, and `Supports map[string]*Style` for `@supports (...)` queries.
 - Scroll-driven, 3D, background, and SVG stroke fields: `AnimationTimeline`, `AnimationRange`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `BackgroundSize`, `BackgroundPosition`, `WillChange`, `StrokeDasharray`, `StrokeDashoffset`.
 - Typed `@property` rules: `styles.DefineProperty("--angle", "<angle>", "0deg", false)` attached via `Property` or `Properties`.
 - Use `Order` for item ordering, `BackgroundImage` and `BackgroundRepeat` for backgrounds, and `TransitionBehavior` and `InterpolateSize` for transitions. Scroll containers support `ScrollbarWidth`, `ScrollbarColor`, `ScrollbarGutter`, `OverscrollBehavior` and `ScrollBehavior`.

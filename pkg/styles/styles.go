@@ -147,6 +147,12 @@ type Style struct {
 	Lg *Style
 	Xl *Style
 
+	// Desktop-first overrides (@media max-width: 639px, 767px, 1023px, 1279px).
+	BelowSm *Style
+	BelowMd *Style
+	BelowLg *Style
+	BelowXl *Style
+
 	// Interactive pseudo-states, accessibility, and dark mode.
 	Hover         *Style
 	Focus         *Style
@@ -398,13 +404,7 @@ func (s *Style) appendExtraCSS(dst []byte) []byte {
 // dark-mode overrides, reduced-motion rules, starting/exit styles, themes, container/supports
 // queries, @property rules, or keyframes requiring stylesheet injection.
 func (s Style) HasRules() bool {
-	return s.Sm != nil || s.Md != nil || s.Lg != nil || s.Xl != nil ||
-		s.Hover != nil || s.Focus != nil || s.FocusVisible != nil || s.Active != nil ||
-		s.Disabled != nil || s.Dark != nil || s.ReducedMotion != nil ||
-		s.MotionSafe != nil || s.ForcedColors != nil ||
-		s.Starting != nil || s.Exit != nil ||
-		len(s.Rules) > 0 || len(s.Themes) > 0 || len(s.ThemeDefs) > 0 ||
-		len(s.Container) > 0 || len(s.Supports) > 0 ||
+	return s.hasNestedSubStyles() || len(s.ThemeDefs) > 0 ||
 		s.Property != nil || len(s.Properties) > 0 ||
 		s.Keyframe != nil || len(s.Keyframes) > 0
 }

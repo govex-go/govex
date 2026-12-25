@@ -256,6 +256,44 @@ func TestIsolationMaskAndMediaRules(t *testing.T) {
 	}
 }
 
+func TestBelowBreakpoints(t *testing.T) {
+	s := Style{
+		BelowSm: &Style{Gap: "4px"},
+		BelowMd: &Style{Gap: "8px"},
+		BelowLg: &Style{Gap: "12px"},
+		BelowXl: &Style{Gap: "16px"},
+	}
+	cls, css := s.CompileClass()
+	want := "@media (max-width: 1279px){." + cls + "{gap:16px;}}\n" +
+		"@media (max-width: 1023px){." + cls + "{gap:12px;}}\n" +
+		"@media (max-width: 767px){." + cls + "{gap:8px;}}\n" +
+		"@media (max-width: 639px){." + cls + "{gap:4px;}}\n"
+	if cls == "" || css != want {
+		t.Fatalf("got %q, want widest to narrowest %q", css, want)
+	}
+
+	merged := s.Merge(Style{BelowMd: &Style{Color: "red"}})
+	other, rules := merged.CompileClass()
+	if other == cls || !strings.Contains(rules, "@media (max-width: 767px){."+other+"{gap:8px;color:red;}") {
+		t.Fatalf("missing merged override or stale class: %s", rules)
+	}
+}
+
+func TestNestedBelowBreakpoint(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	s := Style{Hover: &Style{BelowSm: &Style{Color: "red", Keyframe: &fade}}}
+	clone := s.Merge(Style{})
+	clone.Hover.BelowSm.Color = "blue"
+	cls, css := s.CompileClass()
+	if !strings.Contains(css, "@media (max-width: 639px){."+cls+":hover{color:red;}") {
+		t.Fatalf("missing or mutated nested rule: %s", css)
+	}
+	keys, _ := (Style{BelowSm: s.Hover.BelowSm}).CompileAtRules()
+	if len(keys) != 1 || keys[0] != "@keyframes fade" {
+		t.Fatalf("missing breakpoint keyframes: %v", keys)
+	}
+}
+
 func TestCompileAtRulesCollectsNestedSubStyles(t *testing.T) {
 	fade := DefineKeyframes("rmFade", map[string]Style{
 		"from": {Opacity: "0"},

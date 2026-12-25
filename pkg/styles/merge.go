@@ -139,6 +139,10 @@ func (s Style) Merge(override Style) Style {
 		Md:                   mergeStylePtr(s.Md, override.Md),
 		Lg:                   mergeStylePtr(s.Lg, override.Lg),
 		Xl:                   mergeStylePtr(s.Xl, override.Xl),
+		BelowSm:              mergeStylePtr(s.BelowSm, override.BelowSm),
+		BelowMd:              mergeStylePtr(s.BelowMd, override.BelowMd),
+		BelowLg:              mergeStylePtr(s.BelowLg, override.BelowLg),
+		BelowXl:              mergeStylePtr(s.BelowXl, override.BelowXl),
 		Hover:                mergeStylePtr(s.Hover, override.Hover),
 		Focus:                mergeStylePtr(s.Focus, override.Focus),
 		FocusVisible:         mergeStylePtr(s.FocusVisible, override.FocusVisible),
@@ -262,6 +266,18 @@ func cloneStyle(s *Style) *Style {
 	}
 	if cp.Xl != nil {
 		cp.Xl = cloneStyle(cp.Xl)
+	}
+	if cp.BelowSm != nil {
+		cp.BelowSm = cloneStyle(cp.BelowSm)
+	}
+	if cp.BelowMd != nil {
+		cp.BelowMd = cloneStyle(cp.BelowMd)
+	}
+	if cp.BelowLg != nil {
+		cp.BelowLg = cloneStyle(cp.BelowLg)
+	}
+	if cp.BelowXl != nil {
+		cp.BelowXl = cloneStyle(cp.BelowXl)
 	}
 	if cp.Hover != nil {
 		cp.Hover = cloneStyle(cp.Hover)

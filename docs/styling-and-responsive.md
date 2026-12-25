@@ -74,6 +74,10 @@ stickyHeader := styles.Style{
 | `Md *Style` | `@media (min-width: 768px) { .gx-... { ... } }` |
 | `Lg *Style` | `@media (min-width: 1024px) { .gx-... { ... } }` |
 | `Xl *Style` | `@media (min-width: 1280px) { .gx-... { ... } }` |
+| `BelowSm *Style` | `@media (max-width: 639px) { .gx-... { ... } }` |
+| `BelowMd *Style` | `@media (max-width: 767px) { .gx-... { ... } }` |
+| `BelowLg *Style` | `@media (max-width: 1023px) { .gx-... { ... } }` |
+| `BelowXl *Style` | `@media (max-width: 1279px) { .gx-... { ... } }` |
 | `Hover *Style` | `.gx-...:hover { ... }` |
 | `Focus *Style` | `.gx-...:focus { ... }` |
 | `FocusVisible *Style` | `.gx-...:focus-visible { ... }` |
@@ -95,7 +99,9 @@ stickyHeader := styles.Style{
 | `Container map[string]*Style` | `@container (min-width: ...) { .gx-... { ... } }` |
 | `Supports map[string]*Style` | `@supports (...) { .gx-... { ... } }` |
 
-Nested style blocks (`Dark`, `Themes`, `Sm`/`Md`/`Lg`/`Xl`, `Container`, `Supports`, `Rules`, `Hover`/`Focus`/..., `Starting`, `Exit`) can be stacked up to **12 levels deep**.
+Use `Md` for mobile-first layouts (768px and up) or `BelowMd` for desktop-first layouts (up to 767px). For example, `styles.Style{Display: "flex", BelowMd: &styles.Style{FlexDirection: "column"}}` stacks items on small screens. Each `Below*` rule stops one CSS pixel before its matching minimum. When several `Below*` rules match, the narrowest is emitted last.
+
+Nested style blocks (`Dark`, `Themes`, `Sm`/`Md`/`Lg`/`Xl`, `BelowSm`/`BelowMd`/`BelowLg`/`BelowXl`, `Container`, `Supports`, `Rules`, `Hover`/`Focus`/..., `Starting`, `Exit`) can be stacked up to **12 levels deep**.
 
 ### Example
 
@@ -140,7 +146,7 @@ layoutStyle := styles.Stack(styles.Px(16)) // column on mobile, row from md (768
   - `Px(n int)`, `Rem(n float64)`, `Pct(n float64)`.
   - `EdgeAll(v string)`, `EdgeXY(vertical, horizontal string)`, `Border(widthPx int, color string)`.
 - **Composition & conditional classes**:
-  - `base.Merge(override Style) Style` — copy-with composition that recursively merges sub-styles (`Sm`, `Md`, `Lg`, `Xl`, `Hover`, `Focus`, `Active`, `Dark`, `Container`, and `Extra`).
+  - `base.Merge(override Style) Style` — copy-with composition that recursively merges sub-styles (including both min- and max-width breakpoints, `Hover`, `Focus`, `Active`, `Dark`, `Container`, and `Extra`).
   - `Cx(classes ...string) string` — joins non-empty CSS class names cleanly (skipping blanks).
   - `If(cond bool, cls string) string` — returns `cls` when `cond` is true, `""` otherwise (e.g. `class={styles.Cx("seg-btn", styles.If(active, "active"))}`).
 - **Palette**: `styles.Colors` (`White`, `Black`, `Gray50`–`Gray900`, `Blue500`, `Blue600`, `Green600`, `Red600`).
