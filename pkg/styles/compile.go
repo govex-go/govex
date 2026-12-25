@@ -224,6 +224,9 @@ type Theme struct {
 
 	// InterpolateSize sets a root-only CSS property independently of Vars.
 	InterpolateSize string
+
+	// Keyframes defines global animations shared by components using this stylesheet.
+	Keyframes []Keyframes
 }
 
 // DefineRootVars creates a `:root` CSS custom-property block.
@@ -236,13 +239,31 @@ func DefineTheme(name string, vars map[string]string) Theme {
 	return Theme{Name: name, Vars: vars}
 }
 
-// CompileThemes serializes one or more Theme palettes into deterministic CSS.
+// CompileThemes writes the palettes, followed by one global @keyframes rule per animation name.
 func CompileThemes(themes ...Theme) string {
 	var b strings.Builder
+	var frames []Keyframes
 	for _, th := range themes {
-		b.WriteString(th.CSS())
+		b.WriteString(th.paletteCSS())
+		frames = append(frames, th.keyframeRules()...)
+	}
+	if len(frames) > 0 {
+		_, rules := (Style{Keyframes: frames}).CompileAtRules()
+		for _, rule := range rules {
+			b.WriteString(rule)
+		}
 	}
 	return b.String()
+}
+
+func (t Theme) keyframeRules() []Keyframes {
+	if len(t.Keyframes) == 0 {
+		return nil
+	}
+	if _, _, ok := t.selector(); !ok {
+		return nil
+	}
+	return t.Keyframes
 }
 
 func (t Theme) selector() (keyName, cssSel string, ok bool) {
@@ -256,9 +277,15 @@ func (t Theme) selector() (keyName, cssSel string, ok bool) {
 	return "", "", false
 }
 
-// CSS serializes Theme into a deterministic `:root{...}` or `[data-theme="..."]{...}` rule.
-// Returns "" when the theme name is invalid or no valid declarations are present.
+// CSS serializes the palette and any global keyframes attached to the theme.
 func (t Theme) CSS() string {
+	if len(t.Keyframes) == 0 {
+		return t.paletteCSS()
+	}
+	return CompileThemes(t)
+}
+
+func (t Theme) paletteCSS() string {
 	_, cssSel, ok := t.selector()
 	if !ok {
 		return ""
@@ -790,7 +817,7 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 				seen[key] = true
 				continue
 			}
-			css := th.CSS()
+			css := th.paletteCSS()
 			if css == "" {
 				continue
 			}
@@ -799,8 +826,8 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 			rules = append(rules, css)
 		}
 	}
-	emitFrames := func(st *Style) {
-		for _, kf := range st.keyframeRules() {
+	emitFrames := func(frames []Keyframes) {
+		for _, kf := range frames {
 			name := strings.TrimSpace(kf.Name)
 			if name == "" {
 				continue
@@ -823,16 +850,21 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 		}
 	}
 
+	emitStyle := func(st *Style) {
+		if st.Property != nil || len(st.Properties) > 0 {
+			emitProps(st)
+		}
+		if len(st.ThemeDefs) > 0 {
+			emitThemes(st)
+		}
+		emitFrames(st.keyframeRules())
+		for _, th := range st.ThemeDefs {
+			emitFrames(th.keyframeRules())
+		}
+	}
+
 	if !hasSub {
-		if hasProps {
-			emitProps(&s)
-		}
-		if hasThemes {
-			emitThemes(&s)
-		}
-		if hasFrames {
-			emitFrames(&s)
-		}
+		emitStyle(&s)
 		return keys, rules
 	}
 
@@ -843,15 +875,7 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 			return
 		}
 		visited[st] = true
-		if st.Property != nil || len(st.Properties) > 0 {
-			emitProps(st)
-		}
-		if len(st.ThemeDefs) > 0 {
-			emitThemes(st)
-		}
-		if st.Keyframe != nil || len(st.Keyframes) > 0 {
-			emitFrames(st)
-		}
+		emitStyle(st)
 		for _, sub := range []*Style{
 			st.Sm, st.Md, st.Lg, st.Xl,
 			st.Hover, st.Focus, st.FocusVisible, st.Active, st.Disabled,

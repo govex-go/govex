@@ -481,3 +481,69 @@ func TestRootInterpolateSize(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeKeyframes(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	root := Theme{Keyframes: []Keyframes{fade}}
+	ocean := DefineTheme("ocean", map[string]string{"accent": "blue"})
+	ocean.Keyframes = []Keyframes{fade}
+	const rule = "@keyframes fade{to{opacity:1;}}\n"
+
+	if got := root.CSS(); got != rule {
+		t.Fatalf("keyframes without variables: %q", got)
+	}
+	if got := CompileThemes(root, ocean); strings.Count(got, rule) != 1 || !strings.Contains(got, `[data-theme="ocean"]{--accent:blue;}`) {
+		t.Fatalf("expected one shared animation and the ocean palette: %q", got)
+	}
+	s := Style{ThemeDefs: []Theme{root, ocean}, Keyframe: &fade}
+	keys, rules := s.CompileAtRules()
+	if len(keys) != 2 || strings.Count(strings.Join(rules, ""), rule) != 1 {
+		t.Fatalf("expected one palette and one animation, got %v %v", keys, rules)
+	}
+	nested := Style{Hover: &Style{ThemeDefs: []Theme{root}}}
+	keys, rules = nested.CompileAtRules()
+	if len(keys) != 1 || keys[0] != "@keyframes fade" || rules[0] != rule {
+		t.Fatalf("unexpected nested rules: %v %v", keys, rules)
+	}
+	keys, _ = nested.CompileAtRulesIfMissing(func(key string) bool { return key == "@keyframes fade" })
+	if len(keys) != 0 {
+		t.Fatalf("re-emitted a registered animation: %v", keys)
+	}
+}
+
+func TestThemeKeyframesUseIndependentRuleKeys(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	dim := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "0.5"}})
+	invalid := Theme{Name: "bad;name", Keyframes: []Keyframes{dim}}
+	if got := invalid.CSS(); got != "" {
+		t.Fatalf("invalid theme emitted %q", got)
+	}
+	root := Theme{Vars: map[string]string{"ink": "blue"}, Keyframes: []Keyframes{fade}}
+	s := Style{ThemeDefs: []Theme{invalid, root}}
+	keys, rules := s.CompileAtRulesIfMissing(func(key string) bool { return key == "@theme :root" })
+	if len(keys) != 1 || keys[0] != "@keyframes fade" || rules[0] != fade.CSS() {
+		t.Fatalf("a cached palette must not hide new keyframes: %v %v", keys, rules)
+	}
+	s.Keyframe = &dim
+	_, rules = s.CompileAtRules()
+	if got := strings.Join(rules, ""); !strings.Contains(got, dim.CSS()) || strings.Contains(got, fade.CSS()) {
+		t.Fatalf("expected the style's explicit keyframe to win, got %q", got)
+	}
+}
+
+func TestMergeThemeKeyframes(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	dim := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "0.5"}})
+	base := Style{ThemeDefs: []Theme{{Keyframes: []Keyframes{fade}}}}
+	override := Style{ThemeDefs: []Theme{{Keyframes: []Keyframes{dim}}}}
+	merged := base.Merge(override)
+	nested := Style{Hover: &base}.Merge(Style{})
+	fade.Steps["to"] = Style{Opacity: "0"}
+	dim.Steps["to"] = Style{Opacity: "0"}
+	if got := merged.ThemeDefs[0].CSS(); got != "@keyframes fade{to{opacity:0.5;}}\n" {
+		t.Fatalf("expected an independent copy of the override, got %q", got)
+	}
+	if got := nested.Hover.ThemeDefs[0].CSS(); got != "@keyframes fade{to{opacity:1;}}\n" {
+		t.Fatalf("nested theme shared keyframe steps: %q", got)
+	}
+}

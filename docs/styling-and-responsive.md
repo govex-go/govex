@@ -171,6 +171,18 @@ var AnimatedCard = styles.Style{
 
 For multiple rules, use the slice field, for example `Keyframes: []styles.Keyframes{RiseKeyframes, FadeKeyframes}`. If both fields define the same name, `Keyframe` wins. `base.Merge(override)` collects rules in the resulting `Keyframes` slice, with the override winning by name.
 
+To share an animation across components or a loop, put the rule in a theme on the page's root style. Each child only needs the animation name and timing.
+
+```go
+var Page = styles.Style{
+    ThemeDefs: []styles.Theme{{Keyframes: []styles.Keyframes{RiseKeyframes}}},
+}
+
+var Card = styles.Style{Animation: "dm-rise .4s ease both"}
+```
+
+Keyframes are global in the resulting CSS, even on a named theme. They work without any theme variables. Within one style, an explicit `Keyframe` or `Keyframes` rule takes precedence over a theme rule with the same name. Across components, the first rule registered for that name wins for the render pass.
+
 ### Typed Custom Properties (`@property`)
 
 Register typed CSS custom properties so browsers can smoothly interpolate values like angles or colors:
