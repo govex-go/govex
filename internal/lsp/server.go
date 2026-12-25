@@ -27,12 +27,19 @@ type Server struct {
 
 // NewServer creates a new LSP server reading from in and writing to out.
 func NewServer(in io.Reader, out io.Writer) *Server {
-	return &Server{
+	s := &Server{
 		in:    bufio.NewReader(in),
 		out:   out,
 		docs:  make(map[string]string),
 		gopls: newGoplsManager(),
 	}
+	var warned sync.Once
+	s.gopls.onNewerSDK = func(message string) {
+		warned.Do(func() {
+			s.sendNotification("window/showMessage", map[string]any{"type": 2, "message": message})
+		})
+	}
+	return s
 }
 
 type rpcMessage struct {

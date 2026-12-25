@@ -26,7 +26,8 @@ func BenchmarkTypecheckGenerated(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	if d := typecheckGoInProject(path, app); len(d) != 0 {
+	m := newGoplsManager()
+	if d := m.typecheckGoInProject(path, app); len(d) != 0 {
 		b.Fatalf("warm-up diagnostics: %v", d)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".gox", "_auto", "main.go")); err != nil {
@@ -35,7 +36,7 @@ func BenchmarkTypecheckGenerated(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if d := typecheckGoInProject(path, app); len(d) != 0 {
+		if d := m.typecheckGoInProject(path, app); len(d) != 0 {
 			b.Fatalf("unexpected diagnostics: %v", d)
 		}
 	}

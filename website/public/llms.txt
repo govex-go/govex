@@ -40,6 +40,7 @@ Minimal apps have no `_app.gox`: the root component must be `export component Ap
 govex init [dir] [--template app|minimal|flow] [--force]
 govex dev [dir] [--port 3000]       hot-reload dev server
 govex check [dir]                   compile-check .gox files and aliases (fast, no Go build)
+govex check [dir] --refresh-cache   after checking, regenerate SDK and aliases and clear LSP shadows
 govex fmt [path] [--check]          format .gox files
 govex build [dir] [-o out] [--port 3000] [--client-js]   single production binary (PORT env var overrides at runtime)
 govex export [dir] [--out dist] [--base /sub] [--client-js]  static site export

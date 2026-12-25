@@ -111,7 +111,7 @@ export component App() {
 	appPath := filepath.Join(coreDir, "App.gox")
 	_ = os.WriteFile(appPath, []byte(src), 0o644)
 
-	diags := typecheckGoInProject(appPath, src)
+	diags := newGoplsManager().typecheckGoInProject(appPath, src)
 	if len(diags) == 0 {
 		t.Fatalf("expected Go compiler diagnostics for error.Sprintf, got none")
 	}

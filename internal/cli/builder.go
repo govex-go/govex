@@ -43,7 +43,11 @@ type Builder struct {
 	ClientJS         bool   // Runs components in the browser where possible
 	AllowLocalExt    bool   // Allows relative .. alias targets in _mod.gox for local extension testing
 	PreviewFile      string // Optional .gox file to preview inside a pkg { ... } extension repo
-	sources          map[goxSourceKey]*goxSource
+
+	// OnNewerSDK lets the LSP reuse a newer cached SDK and warn about its outdated binary.
+	OnNewerSDK func(string)
+
+	sources map[goxSourceKey]*goxSource
 }
 
 // BuildDir returns the Go module directory where `go build`, `go test`, and `gopls` run.

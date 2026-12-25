@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/govex-go/govex/internal/cli"
 	"github.com/govex-go/govex/internal/diag"
 	"github.com/govex-go/govex/internal/modfile"
 	"github.com/govex-go/govex/internal/parser"
@@ -19,7 +18,7 @@ func (s *Server) publishDiagnostics(uri, text string, runGoCheck bool) {
 	filePath := uriToPath(uri)
 	diags := ValidateDocument(filePath, text)
 	if !diags.HasErrors() && runGoCheck && filePath != "" && !modfile.IsModFile(filepath.Base(filePath)) {
-		diags = append(diags, typecheckGoInProject(filePath, text)...)
+		diags = append(diags, s.gopls.typecheckGoInProject(filePath, text)...)
 	}
 	diags = filterIgnoredDiagnostics(diags, text)
 	lspDiags := make([]lspDiagnostic, 0, len(diags))
@@ -217,12 +216,12 @@ func extractLineFromErr(msg string) int {
 
 // typecheckGoInProject compiles the project's .gox workspace and maps any Go compiler type errors
 // back to the corresponding line in the open .gox file.
-func typecheckGoInProject(filePath, goxText string) diag.List {
+func (m *goplsManager) typecheckGoInProject(filePath, goxText string) diag.List {
 	projDir := findProjectRoot(filepath.Dir(filePath))
 	if projDir == "" {
 		return nil
 	}
-	b, err := cli.NewBuilder(projDir)
+	b, err := m.newBuilder(projDir)
 	if err != nil {
 		return nil
 	}

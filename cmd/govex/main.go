@@ -40,6 +40,7 @@ func resolveVersionFrom(ldflagsVersion, moduleVersion string) string {
 }
 
 func main() {
+	cli.SDKVersion = resolveVersion()
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -201,7 +202,8 @@ func printUsage() {
 Usage:
   govex init [dir] [--template app|minimal|flow|fullstack|ext] [--force] Scaffold a new GoVex starter project
   govex dev [dir] [--port 3000] [--client-js] [--allow-local-ext] [--preview <file.gox>] Start dev server with live reload & zero-downtime proxy
-  govex check [dir] [--allow-local-ext]            Check project sources without building a binary
+  govex check [dir] [--allow-local-ext] [--refresh-cache]
+                                                   Check sources; optionally refresh SDK and clear LSP shadows
   govex doctor [dir]                               Diagnose local environment and project setup
   govex build [dir] [-o <binary>] [--port 3000] [--client-js] [--allow-local-ext] Compile .gox files with Vex and build a single native binary
   govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force] Export the app's pages as a static site (GitHub Pages, Netlify, ...)
@@ -376,17 +378,19 @@ func parseDevArgs(args []string) (devArgsConfig, error) {
 }
 
 func runCheck(args []string) error {
+	const usage = "usage: govex check [dir] [--allow-local-ext] [--refresh-cache]"
+	refreshCache := false
 	dir := "."
 	hasDir := false
 	allowLocalExt := false
 	for _, arg := range args {
 		switch {
+		case arg == "--refresh-cache":
+			refreshCache = true
 		case arg == "--allow-local-ext":
 			allowLocalExt = true
-		case strings.HasPrefix(arg, "-"):
-			return fmt.Errorf("usage: govex check [dir] [--allow-local-ext]")
-		case hasDir:
-			return fmt.Errorf("usage: govex check [dir] [--allow-local-ext]")
+		case strings.HasPrefix(arg, "-"), hasDir:
+			return fmt.Errorf(usage)
 		default:
 			dir = arg
 			hasDir = true
@@ -398,6 +402,9 @@ func runCheck(args []string) error {
 	}
 	b.AllowLocalExt = allowLocalExt
 	checked, err := b.Check()
+	if err == nil && refreshCache {
+		err = b.RefreshCache()
+	}
 	if err == nil {
 		fmt.Printf("Checked %d .gox file(s)\n", checked)
 	}

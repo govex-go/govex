@@ -67,14 +67,24 @@ func pathToFileURI(p string) string {
 }
 
 type goplsManager struct {
-	mu      sync.Mutex
-	clients map[string]*goplsClient
+	mu         sync.Mutex
+	clients    map[string]*goplsClient
+	onNewerSDK func(string)
 }
 
 func newGoplsManager() *goplsManager {
 	return &goplsManager{
 		clients: make(map[string]*goplsClient),
 	}
+}
+
+func (m *goplsManager) newBuilder(dir string) (*cli.Builder, error) {
+	b, err := cli.NewBuilder(dir)
+	if err != nil {
+		return nil, err
+	}
+	b.OnNewerSDK = m.onNewerSDK
+	return b, nil
 }
 
 func (m *goplsManager) ClientFor(goxFilePath string) (*goplsClient, error) {
@@ -90,7 +100,7 @@ func (m *goplsManager) ClientFor(goxFilePath string) (*goplsClient, error) {
 		return c, nil
 	}
 
-	b, err := cli.NewBuilder(projDir)
+	b, err := m.newBuilder(projDir)
 	if err != nil {
 		return nil, err
 	}
