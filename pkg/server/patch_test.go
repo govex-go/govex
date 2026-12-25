@@ -58,6 +58,48 @@ func FuzzSplitPatch(f *testing.F) {
 	})
 }
 
+type stepComp struct {
+	ctx    *goxrt.Context
+	active bool
+}
+
+func (c *stepComp) Render(w io.Writer) error {
+	id := c.ctx.NextEventID()
+	c.ctx.RegisterHandler(id, func([]any) { c.active = !c.active })
+	if _, err := fmt.Fprintf(w, `<button type="button" data-gox-on-click=%q`, id); err != nil {
+		return err
+	}
+	if err := goxrt.WriteAttr(w, "aria-current", goxrt.Ternary(c.active, "step", "")); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, `>Toggle</button>`)
+	return err
+}
+
+func TestPatchRemovesAndRestoresAriaCurrent(t *testing.T) {
+	ts := httptest.NewServer(New("Test", func(ctx *goxrt.Context) goxrt.Component {
+		return &stepComp{ctx: ctx, active: true}
+	}))
+	defer ts.Close()
+	conn, br := dialTestWSPath(t, ts.URL, "/_gox/ws?partial=1")
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+
+	first := readTestWSMessage(t, br)
+	page := first.HTML
+	if !strings.Contains(page, ` aria-current="step"`) {
+		t.Fatalf("initial page: %s", page)
+	}
+	for i, want := range []string{strings.Replace(page, ` aria-current="step"`, "", 1), page} {
+		sendTestWSMessage(t, conn, clientMessage{Type: "event", ID: "evt_1", Gen: first.Gen, Seq: uint64(i + 1)})
+		patch := readTestWSMessage(t, br)
+		page = applyPatch(page, patch.HTML, patch.Keep)
+		if page != want {
+			t.Fatalf("patch %d: got %q, want %q", i+1, page, want)
+		}
+	}
+}
+
 type longListComp struct {
 	ctx  *goxrt.Context
 	done [500]bool

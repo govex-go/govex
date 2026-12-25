@@ -139,6 +139,7 @@ Two-way binding on form fields:
 ```
 
 Boolean attributes (`disabled={busy}`, `checked={...}`, `selected={...}`) are omitted when false.
+Dynamic `aria-*` attributes are omitted for empty strings, e.g. `aria-current={active ? "step" : ""}`. Literal `aria-label=""` and `aria-expanded={false}` (rendered as `"false"`) stay present.
 
 ## Embedding Go, JS and CSS in markup
 

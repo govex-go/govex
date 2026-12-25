@@ -198,6 +198,8 @@ from "css" use { "reset.css", "theme.css" }
 
 - **Escaping and attributes**: `{expr}` is always HTML-escaped. To render markup you produced and trust, such as Markdown rendered in Go, return `runtime.HTML` (from `github.com/govex-go/govex/pkg/runtime`). Never wrap user input in it. Boolean attributes such as `disabled={busy}` are left out when the value is false.
 
+- **Conditional ARIA attributes**: `aria-current={active ? "step" : ""}` omits the attribute when inactive and removes it on live updates. Only an empty string expression omits an `aria-*` attribute. A literal `aria-label=""` stays present, and `aria-expanded={false}` renders as `aria-expanded="false"`.
+
 ---
 
 ## Call a server function from an event handler

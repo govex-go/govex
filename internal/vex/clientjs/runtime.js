@@ -186,6 +186,7 @@ const $rt = (() => {
 
   const attr = (w, name, value) => {
     const key = name.toLowerCase().trim();
+    if (value === "" && key.startsWith("aria-")) return;
     if (typeof value === "boolean") {
       if (booleans.has(key)) {
         if (value) w.s += ` ${name}=""`;

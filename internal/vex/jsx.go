@@ -599,6 +599,11 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 		return nil
 
 	case parser.AttrString:
+		// Preserve explicit empty ARIA literals; WriteAttr omits empty expressions.
+		if attr.Value == "" && strings.HasPrefix(strings.ToLower(attr.Name), "aria-") {
+			fmt.Fprintf(w, "\t\tif _, err := io.WriteString(w, %q); err != nil { return err }\n", " "+attr.Name+`=""`)
+			return nil
+		}
 		fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, %q, %q); err != nil { return err }\n", attr.Name, attr.Value)
 		return nil
 

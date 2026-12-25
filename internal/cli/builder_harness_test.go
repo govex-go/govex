@@ -27,7 +27,7 @@ export component App() {
         <form onSubmit={submit}>
             <input bind={name} />
             <button type="submit">Greet</button>
-            <p class="greeting">{greeting}</p>
+            <p class="greeting" aria-current={greeting == "Waiting" ? "" : "step"} aria-label="" aria-busy={false} title={""}>{greeting}</p>
         </form>
     )
 }
@@ -75,12 +75,16 @@ func TestGreeting(t *testing.T) {
     if !strings.Contains(h.RenderedHTML(), "Waiting") || !strings.Contains(h.CollectedCSS(), ".greeting") {
         t.Fatalf("missing initial content or component styles: %s / %s", h.RenderedHTML(), h.CollectedCSS())
     }
+    if strings.Contains(h.RenderedHTML(), "aria-current") || !strings.Contains(h.RenderedHTML(), "aria-label=\"\" aria-busy=\"false\" title=\"\"") {
+        t.Fatalf("unexpected initial attributes: %s", h.RenderedHTML())
+    }
     match := regexp.MustCompile("data-gox-on-submit=\"([^\"]+)\"").FindStringSubmatch(h.RenderedHTML())
     if len(match) != 2 || !h.SetBind("name", "Ada") {
         t.Fatalf("missing submit ID or binding: %s", h.RenderedHTML())
     }
     ok, err := h.Dispatch(match[1])
     if !ok || err != nil || !strings.Contains(h.RenderedHTML(), "Hello Ada") ||
+        !strings.Contains(h.RenderedHTML(), "aria-current=\"step\"") ||
         stub.calls != 1 || stub.vars["name"] != "Ada" {
         t.Fatalf("dispatch %v/%v, HTML %s, bridge %+v", ok, err, h.RenderedHTML(), stub)
     }
