@@ -128,6 +128,7 @@ onFocus={f} / onBlur={f}         // zero-arg
 
 Two-way binding on form fields:
 - `bind={x}`: buffered. The value is sent on click/submit (no traffic while typing). Use for normal forms.
+- File uploads & drag-and-drop: `<input type="file" onUpload={handleFiles} />` or `<div onDropFiles={handleFiles}>` (`handleFiles func(files []runtime.UploadFile)` with `ReadAll()`, `Open()`, `SaveTo(dst)`, `Cleanup()`) posts to `/_gox/upload` automatically; or use `upload:to="/upload"` + `upload:onDone={onDone}` (with optional `data-upload-*` metadata) to post `FormData` to a custom HTTP route.
 - `bind:live={x}` or `bind:live:300={x}`: debounced live sync (default 150 ms). Use for search boxes.
 - `string` state binds the value; `bool` binds a checkbox's `checked`; `int`, `int64`, `float64` are parsed (invalid input is ignored and the last valid value stays).
 - A binding only accepts values while its input is rendered.

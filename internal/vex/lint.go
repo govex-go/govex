@@ -448,6 +448,8 @@ var supportedNativeEvents = map[string]bool{
 	"pointerleave": true,
 	"mouseenter":   true,
 	"mouseleave":   true,
+	"upload":       true,
+	"dropfiles":    true,
 }
 
 func isUnsupportedNativeEventAttr(attr parser.Attr) bool {

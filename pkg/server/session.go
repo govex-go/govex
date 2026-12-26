@@ -87,6 +87,7 @@ type genHandlerEntry struct {
 
 // wsSession manages one live browser tab's WebSocket connection, component instance, and @js bridge.
 type wsSession struct {
+	id               string
 	app              *App
 	ws               *wsConn
 	ctx              context.Context
@@ -191,6 +192,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(r.Context())
 	sess := &wsSession{
+		id:          r.URL.Query().Get("sid"),
 		app:         a,
 		ws:          ws,
 		ctx:         ctx,
