@@ -82,17 +82,18 @@ type JSBridge interface {
 
 // Context holds per-instance reactivity, event dispatch, child reconciliation, routing, and @js bridge hooks.
 type Context struct {
-	ReqCtx     context.Context // HTTP/WebSocket request context (carries auth middleware values and cancellation)
-	Bridge     JSBridge
-	OnDirty    func()
-	OnNavigate func(target string, replace bool)
-	OnUpdate   func(fn func()) bool // Set by a live session to run Update callbacks on its worker goroutine
-	Handlers   map[string]func(args []any)
-	Binders    map[string]func(val string)
-	Path       string
-	RawQuery   string
-	Status     int
-	PageTitle  string
+	ReqCtx         context.Context // HTTP/WebSocket request context (carries auth middleware values and cancellation)
+	Bridge         JSBridge
+	OnDirty        func()
+	OnNavigate     func(target string, replace bool)
+	OnUpdate       func(fn func()) bool // Set by a live session to run Update callbacks on its worker goroutine
+	Handlers       map[string]func(args []any)
+	UploadHandlers map[string]func(files []UploadFile)
+	Binders        map[string]func(val string)
+	Path           string
+	RawQuery       string
+	Status         int
+	PageTitle      string
 
 	mu           sync.Mutex
 	pageHead     []HeadTag
@@ -128,11 +129,12 @@ type Context struct {
 // NewContext creates a new component runtime context.
 func NewContext() *Context {
 	return &Context{
-		Handlers:     make(map[string]func(args []any)),
-		Binders:      make(map[string]func(val string)),
-		children:     make(map[string]*childEntry),
-		styleRules:   make(map[string]string),
-		devTelemetry: os.Getenv("GOX_DEV") == "1",
+		Handlers:       make(map[string]func(args []any)),
+		UploadHandlers: make(map[string]func(files []UploadFile)),
+		Binders:        make(map[string]func(val string)),
+		children:       make(map[string]*childEntry),
+		styleRules:     make(map[string]string),
+		devTelemetry:   os.Getenv("GOX_DEVTOOLS") == "1",
 	}
 }
 
@@ -148,6 +150,7 @@ func (c *Context) BeginRender() {
 		entry.seen = false
 	}
 	c.Handlers = make(map[string]func(args []any))
+	c.UploadHandlers = make(map[string]func(files []UploadFile))
 	if c.Binders == nil {
 		c.Binders = make(map[string]func(val string))
 	} else {

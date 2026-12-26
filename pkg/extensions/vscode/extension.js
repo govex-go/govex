@@ -1056,6 +1056,20 @@ function toVSCodeCompletionItem(it) {
   if (it.kind && lspKindMap[it.kind] !== undefined) {
     ci.kind = lspKindMap[it.kind];
   }
+  if (Array.isArray(it.additionalTextEdits) && it.additionalTextEdits.length > 0) {
+    ci.additionalTextEdits = it.additionalTextEdits
+      .filter((e) => e && e.range && e.range.start && e.range.end && typeof e.newText === "string")
+      .map(
+        (e) =>
+          new vscode.TextEdit(
+            new vscode.Range(
+              new vscode.Position(e.range.start.line, e.range.start.character),
+              new vscode.Position(e.range.end.line, e.range.end.character)
+            ),
+            e.newText
+          )
+      );
+  }
   return ci;
 }
 

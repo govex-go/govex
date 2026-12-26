@@ -391,13 +391,23 @@
   }
   if (!isStatic) window.addEventListener("beforeunload", () => syncClientEffects([]));
 
+  const clientSessionID = (() => {
+    try {
+      const b = new Uint8Array(16);
+      crypto.getRandomValues(b);
+      return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+    } catch {
+      return Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+  })();
+
   function connect() {
     const isReconnect = hasConnectedOnce;
     setState(isReconnect ? "reconnecting" : "connecting");
     const loc = encodeURIComponent(location.pathname + location.search);
     const ssrHash = !isReconnect ? initialSSRHash : "";
     const ssrParam = ssrHash ? `&ssr=${encodeURIComponent(ssrHash)}` : "";
-    const wsPath = `/_gox/ws?partial=2&path=${loc}${ssrParam}${isReconnect && !isDev ? "&recover=1" : ""}`;
+    const wsPath = `/_gox/ws?partial=2&path=${loc}${ssrParam}&sid=${encodeURIComponent(clientSessionID)}${isReconnect && !isDev ? "&recover=1" : ""}`;
     ws = new WebSocket(`${proto}//${location.host}${wsPath}`);
 
     ws.onopen = () => {
@@ -1170,6 +1180,14 @@
 
   // Delegated change handler for client @js, onChange={...}, and immediate live sync on commit/select/checkbox
   root.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t && t.tagName === "INPUT" && t.type === "file" &&
+        (t.hasAttribute("data-gox-on-upload") || t.hasAttribute("data-gox-upload-to"))) {
+      const files = t.files ? Array.from(t.files) : [];
+      t.value = "";
+      performUpload(t, files, "data-gox-on-upload");
+      return;
+    }
     const jsTarget = e.target.closest("[data-gox-js-change]");
     if (jsTarget && root.contains(jsTarget)) {
       runJS(jsTarget.getAttribute("data-gox-js-change"), {}, false, jsTarget, e);
@@ -1263,6 +1281,55 @@
   delegateHoverEvent("pointerout", "pointerleave");
   delegateHoverEvent("mouseover", "mouseenter");
   delegateHoverEvent("mouseout", "mouseleave");
+
+  // Built-in (onUpload / onDropFiles -> /_gox/upload) and custom (upload:to + upload:onDone) file uploads.
+  async function performUpload(target, files, handlerAttr) {
+    if (!files || !files.length) return;
+    const customURL = target.getAttribute("data-gox-upload-to");
+    const doneID = target.getAttribute("data-gox-on-upload-done");
+    const handlerID = target.getAttribute(handlerAttr);
+    const fd = new FormData();
+    if (!customURL) {
+      if (!handlerID) return;
+      fd.append("sid", clientSessionID);
+      fd.append("id", handlerID);
+    }
+    if (target.dataset) {
+      for (const [k, v] of Object.entries(target.dataset)) {
+        if (k.startsWith("upload") && k.length > 6) {
+          const field = k.slice(6, 7).toLowerCase() + k.slice(7);
+          fd.append(field, v);
+        }
+      }
+    }
+    for (let i = 0; i < files.length; i++) {
+      fd.append("files", files[i], files[i].name);
+    }
+    try {
+      const res = await fetch(customURL || "/_gox/upload", { method: "POST", body: fd });
+      if (!res.ok) return;
+      if (customURL && doneID) {
+        const seq = ++clientSeq;
+        send({ type: "event", id: doneID, seq, binds: collectBinds(root, seq) }, target, "upload-done");
+      }
+    } catch {}
+  }
+
+  root.addEventListener("dragover", (e) => {
+    if (!e.target || typeof e.target.closest !== "function") return;
+    const zone = e.target.closest("[data-gox-on-dropfiles], [data-gox-upload-to]");
+    if (zone && e.dataTransfer && Array.prototype.includes.call(e.dataTransfer.types || [], "Files")) {
+      e.preventDefault();
+    }
+  });
+
+  root.addEventListener("drop", (e) => {
+    if (!e.target || typeof e.target.closest !== "function") return;
+    const zone = e.target.closest("[data-gox-on-dropfiles], [data-gox-upload-to]");
+    if (!zone || !e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    performUpload(zone, Array.from(e.dataTransfer.files), "data-gox-on-dropfiles");
+  });
 
   // Lightweight DOM morphing (preserves focus & unchanged nodes).
   // Patch nodes are parsed as <template> content, so SVG children are created
