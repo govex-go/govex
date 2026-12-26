@@ -599,6 +599,10 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 		return nil
 
 	case parser.AttrString:
+		if strings.EqualFold(attr.Name, "upload:to") {
+			fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, \"data-gox-upload-to\", %q); err != nil { return err }\n", attr.Value)
+			return nil
+		}
 		// Preserve explicit empty ARIA literals; WriteAttr omits empty expressions.
 		if attr.Value == "" && strings.HasPrefix(strings.ToLower(attr.Name), "aria-") {
 			fmt.Fprintf(w, "\t\tif _, err := io.WriteString(w, %q); err != nil { return err }\n", " "+attr.Name+`=""`)
@@ -641,6 +645,55 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 			} else if !c.inTextareaBind {
 				fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, \"value\", %s); err != nil { return err }\n", varName)
 			}
+			c.endLine(w, attr.Line)
+			return nil
+		}
+
+		if strings.EqualFold(attr.Name, "upload:to") {
+			expr := translateExpr(attr.Value)
+			c.beginLine(w, attr.Line, attr.Line)
+			fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, \"data-gox-upload-to\", %s); err != nil { return err }\n", expr)
+			c.endLine(w, attr.Line)
+			return nil
+		}
+
+		if strings.EqualFold(attr.Name, "upload:onDone") {
+			c.evtCounter++
+			paramName, handlerCall := translateEventHandler(attr.Value)
+			c.beginLine(w, attr.Line, attr.Line+strings.Count(attr.Value, "\n"))
+			fmt.Fprintf(w, "\t\t__evtID_%d := ctx.NextEventID()\n", c.evtCounter)
+			if paramName != "" {
+				fmt.Fprintf(w, "\t\tctx.RegisterHandler(__evtID_%d, func(__args []any) { %s := \"\"; if len(__args) > 0 { if __v, ok := __args[0].(string); ok { %s = __v } }; %s })\n",
+					c.evtCounter, paramName, paramName, handlerCall)
+			} else {
+				rawIdent := strings.TrimSpace(attr.Value)
+				if c.funcParams[rawIdent] {
+					handlerCall = fmt.Sprintf("if %s != nil { %s() }", rawIdent, rawIdent)
+				}
+				fmt.Fprintf(w, "\t\tctx.RegisterHandler(__evtID_%d, func(_ []any) { %s })\n", c.evtCounter, handlerCall)
+			}
+			fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, \"data-gox-on-upload-done\", __evtID_%d); err != nil { return err }\n", c.evtCounter)
+			c.endLine(w, attr.Line)
+			return nil
+		}
+
+		if strings.EqualFold(attr.Name, "onUpload") || strings.EqualFold(attr.Name, "onDropFiles") {
+			c.evtCounter++
+			eventName := strings.ToLower(strings.TrimPrefix(attr.Name, "on"))
+			paramName, handlerCall := translateEventHandler(attr.Value)
+			c.beginLine(w, attr.Line, attr.Line+strings.Count(attr.Value, "\n"))
+			fmt.Fprintf(w, "\t\t__evtID_%d := ctx.NextEventID()\n", c.evtCounter)
+			rawIdent := strings.TrimSpace(attr.Value)
+			if paramName != "" {
+				fmt.Fprintf(w, "\t\tctx.RegisterUploadHandler(__evtID_%d, func(%s []goxrt.UploadFile) { %s })\n",
+					c.evtCounter, paramName, handlerCall)
+			} else if isSimpleIdent(rawIdent) {
+				fmt.Fprintf(w, "\t\tctx.RegisterUploadHandler(__evtID_%d, %s)\n", c.evtCounter, rawIdent)
+			} else {
+				fmt.Fprintf(w, "\t\tctx.RegisterUploadHandler(__evtID_%d, func(_ []goxrt.UploadFile) { %s })\n",
+					c.evtCounter, handlerCall)
+			}
+			fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(w, %q, __evtID_%d); err != nil { return err }\n", "data-gox-on-"+eventName, c.evtCounter)
 			c.endLine(w, attr.Line)
 			return nil
 		}

@@ -152,7 +152,7 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 	}
 
 	// 3d. JSX component tags & govex/router attributes (`<router.Outlet />`, `<router.Link ...>`, `<Navbar />`)
-	if items, handled := completeJSXTag(text, lines, line, char, mf); handled {
+	if items, handled := completeJSXTag(filePath, text, lines, line, char, mf); handled {
 		return items
 	}
 
@@ -451,7 +451,7 @@ func detectRouterImportAlias(text string) string {
 	return ""
 }
 
-func completeJSXTag(text string, lines []string, line, char int, mf *modfile.ModFile) ([]completionItem, bool) {
+func completeJSXTag(filePath, text string, lines []string, line, char int, mf *modfile.ModFile) ([]completionItem, bool) {
 	if line < 0 || line >= len(lines) {
 		return nil, false
 	}
@@ -556,16 +556,30 @@ func completeJSXTag(text string, lines []string, line, char int, mf *modfile.Mod
 			)
 		}
 		if mf != nil {
+			curDir := ""
+			if filePath != "" {
+				curDir = filepath.Clean(filepath.Dir(filePath))
+			}
 			for _, alias := range mf.AliasNames() {
 				targetDir, err := mf.Resolve(alias)
 				if err != nil {
 					continue
 				}
+				sameModule := curDir != "" && filepath.Clean(targetDir) == curDir
 				for _, comp := range exportedComponentsInDir(targetDir) {
 					if seen[comp.Label] {
 						continue
 					}
 					seen[comp.Label] = true
+					if sameModule {
+						items = append(items, completionItem{
+							Label:         comp.Label,
+							Kind:          7,
+							Detail:        "Component in current module",
+							Documentation: comp.Documentation,
+						})
+						continue
+					}
 					edits := buildAutoImportEdits(lines, alias, comp.Label)
 					items = append(items, completionItem{
 						Label:               comp.Label,

@@ -165,6 +165,9 @@ from "css" use { "reset.css", "theme.css" }
   - Click & form submit: `<button type="button" onClick={onSave}>Save</button>`, `<button type="button" onClick={() => onToggle(task.ID)}>Toggle</button>`, `<form onSubmit={onSave}>...</form>`
   - Live input & change events: `<input onInput={(v) => query = v} />` (debounced `150ms`), `<select onChange={(v) => filter = v}>...</select>`, or zero-arg handlers (`onChange={onCategory}`). A local closure such as `handleInput := func(v string) { query = v }` can also be passed directly as `onInput={handleInput}`.
   - Keyboard & focus events: `<input onKeyDown={(key string) => { if key == "Enter" { onSave() } }} />` receives the browser's `event.key` (`onKeyUp` too); `onFocus` / `onBlur` take zero-arg handlers and, like `focusin` / `focusout`, also fire when focus moves into or out of a child element.
+  - **File uploads & drag-and-drop (built-in or custom route)**:
+    - Built-in (`/_gox/upload`, zero JS): `<input type="file" multiple onUpload={handleFiles} />` or `<main onDropFiles={handleFiles}>` where `handleFiles` is `func(files []runtime.UploadFile)` (`Name`, `Size`, `MIME`, `TempPath`, plus `ReadAll()`, `Open()`, `SaveTo(dst)`, `Cleanup()`). Temp files are cleaned up automatically after the handler returns (`server.App.MaxUploadBytes`, default `32 MiB`).
+    - Custom HTTP route: `<input type="file" multiple upload:to="/upload" data-upload-chat={chatID} upload:onDone={onDone} />` (also works on drop zones) posts `FormData` (`files` + any `data-upload-*` fields) to `/upload` and triggers `onDone()` over WebSocket.
 - **Client-only events**:
   ```html
   <button type="button" onClick={@js(document.body.classList.toggle("dark"))}>Toggle Theme</button>
