@@ -161,6 +161,7 @@ export component App() {
  <main>
  <!-- Keep this comment.
       And its contents. -->
+ {/* Keep this JSX comment. */}
  <p>Hello <strong>GoVex</strong>! {name}</p>
  <ul>
  @go(
@@ -180,6 +181,7 @@ export component App() {
         <main>
             <!-- Keep this comment.
       And its contents. -->
+            {/* Keep this JSX comment. */}
             <p>Hello <strong>GoVex</strong>! {name}</p>
             <ul>
                 @go(

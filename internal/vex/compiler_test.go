@@ -1914,6 +1914,31 @@ export component App(a bool, b bool) {
 	}
 }
 
+func TestJSXCommentsDoNotEmitExpressions(t *testing.T) {
+	src := `mod app
+
+export component App() {
+	title := "nav"
+	return (
+		<div>
+			{/* Far-left Navigation Rail */}
+			{ /* a } inside
+			     a comment */ /* another */ }
+			<span>{/* label */ title}</span>
+		</div>
+	)
+}
+`
+	code, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(code)
+	if strings.Count(out, "goxrt.WriteEscaped(") != 1 || !strings.Contains(out, ", title)") {
+		t.Fatalf("expected only the label expression to render:\n%s", out)
+	}
+}
+
 func TestJSXInsideExprReportsE039(t *testing.T) {
 	src := `mod app
 

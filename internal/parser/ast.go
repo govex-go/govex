@@ -218,7 +218,7 @@ type ElementNode struct {
 	Start, End int   // Source byte offsets, end exclusive.
 	OpenClose  int   // Offset of > or /> in the opening tag.
 	Close      int   // Offset of </ in a paired element.
-	Comments   []int // Child HTML comment offsets.
+	Comments   []int // Child HTML and JSX comment offsets.
 }
 
 func (*ElementNode) nodeKind() string { return "element" }
