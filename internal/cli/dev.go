@@ -103,8 +103,21 @@ func RunDev(opts DevOptions) error {
 	}()
 
 	// File watcher loop (150ms poll — zero external deps, works everywhere)
+	staticDir := resolveAppStaticDir(builder.ProjectDir)
 	go watchLoop(ctx, builder.ProjectDir, 150*time.Millisecond, func(changed []string) {
 		fmt.Printf("  %s %s\n", Yellow("↻ Changed:"), Bold(strings.Join(changed, ", ")))
+		if !builder.HasCustomMain && isStaticOnlyChange(builder.ProjectDir, staticDir, changed) {
+			if staticDir != "" {
+				if _, err := builder.syncStaticAssets(staticDir); err != nil {
+					PrintBuildError("Static Sync Error", err)
+					return
+				}
+			}
+			runner.bumpCSSEpoch(strings.Join(changed, ", "))
+			fmt.Printf("  %s %s\n", BoldGreen("✓ CSS/Static hot-swapped"), Dim("(no Go rebuild)"))
+			return
+		}
+		runner.setChanged(strings.Join(changed, ", "))
 		if err := runner.rebuildAndSwap(); err != nil {
 			stage := classifyErrorStage(err)
 			runner.setError(stage, err.Error())
@@ -133,14 +146,35 @@ type devRunner struct {
 	childDone    chan error
 	ready        bool
 	readyCh      chan struct{}
+	building     bool
+	buildStage   string
+	buildStarted time.Time
+	lastReadyMs  int64
+	lastChanged  string
+	cssEpoch     int64
 	lastErrStage string
 	lastErrMsg   string
+}
+
+func (r *devRunner) setChanged(changed string) {
+	r.mu.Lock()
+	r.lastChanged = changed
+	r.mu.Unlock()
+}
+
+func (r *devRunner) bumpCSSEpoch(changed string) {
+	r.mu.Lock()
+	r.cssEpoch++
+	r.lastChanged = changed
+	r.mu.Unlock()
 }
 
 func (r *devRunner) setError(stage, msg string) {
 	// Stop the old child process so connected browser tabs immediately see the error overlay
 	r.stopChild()
 	r.mu.Lock()
+	r.building = false
+	r.buildStage = stage
 	r.lastErrStage = stage
 	r.lastErrMsg = msg
 	if !r.ready {
@@ -148,6 +182,26 @@ func (r *devRunner) setError(stage, msg string) {
 		close(r.readyCh)
 	}
 	r.mu.Unlock()
+}
+
+func (r *devRunner) devStatusSnapshot() map[string]any {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var elapsedMs int64
+	if r.building && !r.buildStarted.IsZero() {
+		elapsedMs = time.Since(r.buildStarted).Milliseconds()
+	}
+	return map[string]any{
+		"ok":          r.lastErrMsg == "",
+		"stage":       r.lastErrStage,
+		"error":       r.lastErrMsg,
+		"building":    r.building,
+		"buildStage":  r.buildStage,
+		"elapsedMs":   elapsedMs,
+		"lastReadyMs": r.lastReadyMs,
+		"changed":     r.lastChanged,
+		"cssEpoch":    r.cssEpoch,
+	}
 }
 
 func (r *devRunner) getError() (string, string) {
@@ -455,12 +509,11 @@ func newDevProxyHandler(runner *devRunner, rp http.Handler) http.Handler {
 		if r.URL.Path == "/_gox/dev-status" {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
-			stage, errMsg := runner.getError()
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"ok":    errMsg == "",
-				"stage": stage,
-				"error": errMsg,
-			})
+			_ = json.NewEncoder(w).Encode(runner.devStatusSnapshot())
+			return
+		}
+		if r.URL.Path == "/_gox/open" {
+			handleDevOpenInEditor(w, r, runner.builder.ProjectDir)
 			return
 		}
 
@@ -493,4 +546,52 @@ func newDevProxyHandler(runner *devRunner, rp http.Handler) http.Handler {
 		}
 		rp.ServeHTTP(w, r)
 	})
+}
+
+func isStaticOnlyChange(projectDir, staticDir string, changed []string) bool {
+	if len(changed) == 0 {
+		return false
+	}
+	for _, rel := range changed {
+		if strings.HasSuffix(rel, " (deleted)") {
+			return false
+		}
+		if strings.EqualFold(filepath.Ext(rel), ".css") {
+			continue
+		}
+		if staticDir != "" {
+			abs := filepath.Clean(filepath.Join(projectDir, filepath.FromSlash(rel)))
+			if abs == staticDir || strings.HasPrefix(abs, staticDir+string(filepath.Separator)) {
+				continue
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func handleDevOpenInEditor(w http.ResponseWriter, r *http.Request, projectDir string) {
+	file := strings.TrimSpace(r.URL.Query().Get("file"))
+	if file == "" {
+		http.Error(w, "missing file", http.StatusBadRequest)
+		return
+	}
+	line := strings.TrimSpace(r.URL.Query().Get("line"))
+	if line == "" {
+		line = "1"
+	}
+	abs := file
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(projectDir, filepath.FromSlash(file))
+	}
+	abs = filepath.Clean(abs)
+	rootClean := filepath.Clean(projectDir)
+	if abs != rootClean && !strings.HasPrefix(abs, rootClean+string(filepath.Separator)) {
+		http.Error(w, "path outside project", http.StatusForbidden)
+		return
+	}
+	if codeBin, err := exec.LookPath("code"); err == nil {
+		_ = exec.Command(codeBin, "-g", abs+":"+line).Start()
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

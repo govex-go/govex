@@ -605,13 +605,85 @@
           prevDynamicCSS = "";
           stopped = false;
           shownHTML = html;
-          runComponents();
+          let dtState = null;
+  function updateDevTools(dt) {
+    if (!dt || typeof document.createElement !== "function") return;
+    if (!dtState) {
+      dtState = { open: false, inspect: false, cssEpoch: 0, last: dt, wsLog: [] };
+      const host = document.createElement("div");
+      host.setAttribute("data-gox-ignore", "1");
+      host.style.cssText = "position:fixed;bottom:14px;right:14px;z-index:99999;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;";
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.style.cssText = "background:#111827;color:#f9fafb;border:1px solid #374151;border-radius:9999px;padding:6px 12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;gap:6px;";
+      pill.textContent = "⚡ GoVex DevTools";
+      const panel = document.createElement("div");
+      panel.style.cssText = "display:none;position:fixed;bottom:52px;right:14px;width:360px;max-height:420px;overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);";
+      const renderPanel = () => {
+        const d = dtState.last || {};
+        const scopes = (d.scopes || []).slice().sort((a, b) => b.us - a.us);
+        const rows = scopes.map((s) =>
+          `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1e293b;"><span>${s.scope || "root"}</span><span style="color:#38bdf8;">${s.us}µs (${s.renders}x)</span></div>`
+        ).join("");
+        panel.innerHTML =
+          `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>GoVex DevTools Pro</strong><button type="button" data-dt-inspect="1" style="background:${dtState.inspect ? "#2563eb" : "#1e293b"};color:#fff;border:1px solid #475569;border-radius:6px;padding:2px 8px;cursor:pointer;">${dtState.inspect ? "Inspecting…" : "Inspect"}</button></div>` +
+          `<div style="color:#94a3b8;margin-bottom:8px;">Patch: ${d.patchBytes || 0} B · Effects: ${d.effects || 0}</div>` +
+          `<div>${rows || "<span style='color:#64748b'>No scoped renders yet</span>"}</div>`;
+        const btn = panel.querySelector("[data-dt-inspect]");
+        if (btn) btn.onclick = () => { dtState.inspect = !dtState.inspect; renderPanel(); };
+      };
+      pill.onclick = () => { dtState.open = !dtState.open; panel.style.display = dtState.open ? "block" : "none"; if (dtState.open) renderPanel(); };
+      document.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.shiftKey && (e.key === "G" || e.key === "g")) { e.preventDefault(); pill.click(); }
+      });
+      document.addEventListener("click", (e) => {
+        if (!dtState.inspect || host.contains(e.target)) return;
+        e.preventDefault(); e.stopPropagation();
+        dtState.inspect = false;
+        const el = e.target.closest("[data-gox-effect-root]") || e.target;
+        const root = el.getAttribute && el.getAttribute("data-gox-effect-root");
+        if (root) fetch("/_gox/open?file=" + encodeURIComponent(root) + "&line=1").catch(() => {});
+        renderPanel();
+      }, true);
+      setInterval(async () => {
+        try {
+          const res = await fetch("/_gox/dev-status", { cache: "no-store" });
+          if (!res.ok) return;
+          const st = await res.json();
+          if (st.building) {
+            pill.textContent = `⏳ Building… (${st.elapsedMs || 0}ms)`;
+          } else if (!st.ok) {
+            pill.textContent = `✗ ${st.stage || "Error"}`;
+          } else {
+            pill.textContent = st.lastReadyMs ? `⚡ Ready (${st.lastReadyMs}ms)` : "⚡ GoVex DevTools";
+          }
+          if (st.cssEpoch && st.cssEpoch !== dtState.cssEpoch) {
+            dtState.cssEpoch = st.cssEpoch;
+            document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => {
+              const u = new URL(lnk.href, location.origin);
+              u.searchParams.set("_gox_css", String(st.cssEpoch));
+              lnk.href = u.toString();
+            });
+          }
+        } catch {}
+      }, 600);
+      host.appendChild(pill);
+      host.appendChild(panel);
+      document.body.appendChild(host);
+      dtState.renderPanel = renderPanel;
+    }
+    dtState.last = dt;
+    if (dtState.open && dtState.renderPanel) dtState.renderPanel();
+  }
+
+  runComponents();
           drawEchoes();
           if (msg.nav) {
             handleRouteNavigation(msg.title);
           }
           dispatchServerEvents(msg.events);
           syncClientEffects(msg.effects);
+          if (msg.devtools) updateDevTools(msg.devtools);
         };
 
         const reduceMotion =
@@ -1860,6 +1932,77 @@
         // read-only or detached control: leave the caret at the default spot
       }
     }
+  }
+
+  let dtState = null;
+  function updateDevTools(dt) {
+    if (!dt || typeof document.createElement !== "function") return;
+    if (!dtState) {
+      dtState = { open: false, inspect: false, cssEpoch: 0, last: dt, wsLog: [] };
+      const host = document.createElement("div");
+      host.setAttribute("data-gox-ignore", "1");
+      host.style.cssText = "position:fixed;bottom:14px;right:14px;z-index:99999;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;";
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.style.cssText = "background:#111827;color:#f9fafb;border:1px solid #374151;border-radius:9999px;padding:6px 12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;gap:6px;";
+      pill.textContent = "⚡ GoVex DevTools";
+      const panel = document.createElement("div");
+      panel.style.cssText = "display:none;position:fixed;bottom:52px;right:14px;width:360px;max-height:420px;overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);";
+      const renderPanel = () => {
+        const d = dtState.last || {};
+        const scopes = (d.scopes || []).slice().sort((a, b) => b.us - a.us);
+        const rows = scopes.map((s) =>
+          `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1e293b;"><span>${s.scope || "root"}</span><span style="color:#38bdf8;">${s.us}µs (${s.renders}x)</span></div>`
+        ).join("");
+        panel.innerHTML =
+          `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>GoVex DevTools Pro</strong><button type="button" data-dt-inspect="1" style="background:${dtState.inspect ? "#2563eb" : "#1e293b"};color:#fff;border:1px solid #475569;border-radius:6px;padding:2px 8px;cursor:pointer;">${dtState.inspect ? "Inspecting…" : "Inspect"}</button></div>` +
+          `<div style="color:#94a3b8;margin-bottom:8px;">Patch: ${d.patchBytes || 0} B · Effects: ${d.effects || 0}</div>` +
+          `<div>${rows || "<span style='color:#64748b'>No scoped renders yet</span>"}</div>`;
+        const btn = panel.querySelector("[data-dt-inspect]");
+        if (btn) btn.onclick = () => { dtState.inspect = !dtState.inspect; renderPanel(); };
+      };
+      pill.onclick = () => { dtState.open = !dtState.open; panel.style.display = dtState.open ? "block" : "none"; if (dtState.open) renderPanel(); };
+      document.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.shiftKey && (e.key === "G" || e.key === "g")) { e.preventDefault(); pill.click(); }
+      });
+      document.addEventListener("click", (e) => {
+        if (!dtState.inspect || host.contains(e.target)) return;
+        e.preventDefault(); e.stopPropagation();
+        dtState.inspect = false;
+        const el = e.target.closest("[data-gox-effect-root]") || e.target;
+        const root = el.getAttribute && el.getAttribute("data-gox-effect-root");
+        if (root) fetch("/_gox/open?file=" + encodeURIComponent(root) + "&line=1").catch(() => {});
+        renderPanel();
+      }, true);
+      setInterval(async () => {
+        try {
+          const res = await fetch("/_gox/dev-status", { cache: "no-store" });
+          if (!res.ok) return;
+          const st = await res.json();
+          if (st.building) {
+            pill.textContent = `⏳ Building… (${st.elapsedMs || 0}ms)`;
+          } else if (!st.ok) {
+            pill.textContent = `✗ ${st.stage || "Error"}`;
+          } else {
+            pill.textContent = st.lastReadyMs ? `⚡ Ready (${st.lastReadyMs}ms)` : "⚡ GoVex DevTools";
+          }
+          if (st.cssEpoch && st.cssEpoch !== dtState.cssEpoch) {
+            dtState.cssEpoch = st.cssEpoch;
+            document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => {
+              const u = new URL(lnk.href, location.origin);
+              u.searchParams.set("_gox_css", String(st.cssEpoch));
+              lnk.href = u.toString();
+            });
+          }
+        } catch {}
+      }, 600);
+      host.appendChild(pill);
+      host.appendChild(panel);
+      document.body.appendChild(host);
+      dtState.renderPanel = renderPanel;
+    }
+    dtState.last = dt;
+    if (dtState.open && dtState.renderPanel) dtState.renderPanel();
   }
 
   runComponents();

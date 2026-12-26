@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type childEntry struct {
@@ -21,6 +22,24 @@ type scopedComponent struct {
 }
 
 func (s *scopedComponent) Render(w io.Writer) (err error) {
+	if s.ctx != nil && s.ctx.devTelemetry {
+		start := time.Now()
+		s.ctx.withScope(s.scope, func() { err = s.comp.Render(w) })
+		us := time.Since(start).Microseconds()
+		s.ctx.mu.Lock()
+		if s.ctx.scopeTimings == nil {
+			s.ctx.scopeTimings = make(map[string]*ScopeTiming)
+		}
+		st := s.ctx.scopeTimings[s.scope]
+		if st == nil {
+			st = &ScopeTiming{Scope: s.scope}
+			s.ctx.scopeTimings[s.scope] = st
+		}
+		st.DurationUs = us
+		st.Renders++
+		s.ctx.mu.Unlock()
+		return err
+	}
 	s.ctx.withScope(s.scope, func() { err = s.comp.Render(w) })
 	return err
 }

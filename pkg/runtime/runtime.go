@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"io"
+	"os"
 	"sync"
 )
 
@@ -15,6 +16,13 @@ type Component interface {
 type EmittedEvent struct {
 	Name    string `json:"name"`
 	Payload any    `json:"payload,omitempty"`
+}
+
+// ScopeTiming records dev-mode render timing for a component scope.
+type ScopeTiming struct {
+	Scope      string `json:"scope"`
+	DurationUs int64  `json:"us"`
+	Renders    int    `json:"renders"`
 }
 
 // ClientEffect registers a scoped browser JavaScript snippet executed on component mount.
@@ -113,15 +121,18 @@ type Context struct {
 	usesDark     bool
 	batchDepth   int
 	batchDirty   bool
+	devTelemetry bool
+	scopeTimings map[string]*ScopeTiming
 }
 
 // NewContext creates a new component runtime context.
 func NewContext() *Context {
 	return &Context{
-		Handlers:   make(map[string]func(args []any)),
-		Binders:    make(map[string]func(val string)),
-		children:   make(map[string]*childEntry),
-		styleRules: make(map[string]string),
+		Handlers:     make(map[string]func(args []any)),
+		Binders:      make(map[string]func(val string)),
+		children:     make(map[string]*childEntry),
+		styleRules:   make(map[string]string),
+		devTelemetry: os.Getenv("GOX_DEV") == "1",
 	}
 }
 
@@ -177,9 +188,27 @@ func (c *Context) EndRender() {
 			delete(c.children, k)
 			delete(c.mounted, k)
 			delete(c.mountEffects, k)
+			delete(c.scopeTimings, k)
 			c.dropBindersLocked(k)
 		}
 	}
+}
+
+// ScopeTimings returns a snapshot of dev-mode per-scope render timings (nil in production).
+func (c *Context) ScopeTimings() []ScopeTiming {
+	if c == nil || !c.devTelemetry {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.scopeTimings) == 0 {
+		return nil
+	}
+	out := make([]ScopeTiming, 0, len(c.scopeTimings))
+	for _, st := range c.scopeTimings {
+		out = append(out, *st)
+	}
+	return out
 }
 
 // OnMount runs fn once when the current component scope mounts, and resets if the component unmounts.
