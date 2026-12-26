@@ -102,7 +102,7 @@ func TestCompleteJSXTagSkipsAttributeMenuInsideExpr(t *testing.T) {
 	src := "mod App\nimport \"github.com/govex-go/govex/pkg/router\"\nexport component Nav() {\n\treturn (<router.Link style={theme.} />)\n}\n"
 	lines := strings.Split(src, "\n")
 	col := strings.Index(lines[3], "theme.") + len("theme.")
-	if items, handled := completeJSXTag(src, lines, 3, col, nil); handled {
+	if items, handled := completeJSXTag("", src, lines, 3, col, nil); handled {
 		t.Fatalf("expected completeJSXTag to defer to gopls inside {...}, got handled=true (%d items)", len(items))
 	}
 }
