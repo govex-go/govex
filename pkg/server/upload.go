@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,7 +24,17 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sidParam := strings.TrimSpace(r.URL.Query().Get("sid"))
+	var sess *wsSession
+	if sidParam != "" {
+		sess = a.lookupWSSession(sidParam)
+	}
 	maxBytes := a.MaxUploadBytes
+	if sess != nil {
+		if perSess := sess.rtCtx.MaxUploadBytesLimit(); perSess > 0 {
+			maxBytes = perSess
+		}
+	}
 	if maxBytes <= 0 {
 		maxBytes = defaultMaxUploadBytes
 	}
@@ -31,11 +42,13 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	mr, err := r.MultipartReader()
 	if err != nil {
+		log.Printf("gox: upload rejected (sid=%q): invalid multipart: %v", sidParam, err)
 		http.Error(w, "invalid multipart upload", http.StatusBadRequest)
 		return
 	}
 
 	var sid, handlerID string
+	meta := make(map[string]string)
 	var files []goxrt.UploadFile
 	cleanupAll := func() {
 		for _, f := range files {
@@ -50,6 +63,7 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			cleanupAll()
+			log.Printf("gox: upload rejected (sid=%q, limit=%d): %v", sid, maxBytes, err)
 			http.Error(w, "upload failed or exceeds size limit", http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -63,11 +77,16 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "invalid upload field", http.StatusBadRequest)
 				return
 			}
+			val := strings.TrimSpace(string(valBytes))
 			switch name {
 			case "sid":
-				sid = strings.TrimSpace(string(valBytes))
+				sid = val
 			case "id":
-				handlerID = strings.TrimSpace(string(valBytes))
+				handlerID = val
+			default:
+				if name != "" {
+					meta[name] = val
+				}
 			}
 			continue
 		}
@@ -85,6 +104,7 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 		if copyErr != nil || closeErr != nil {
 			_ = os.Remove(tmp.Name())
 			cleanupAll()
+			log.Printf("gox: upload rejected (sid=%q, limit=%d): %v", sid, maxBytes, copyErr)
 			http.Error(w, "upload write failed or exceeds size limit", http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -101,11 +121,16 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cleanupAll()
 
+	if sid == "" {
+		sid = sidParam
+	}
 	if sid == "" || handlerID == "" {
 		http.Error(w, "missing upload session or handler id", http.StatusBadRequest)
 		return
 	}
-	sess := a.lookupWSSession(sid)
+	if sess == nil {
+		sess = a.lookupWSSession(sid)
+	}
 	if sess == nil {
 		http.Error(w, "active session not found", http.StatusNotFound)
 		return
@@ -113,6 +138,8 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	done := make(chan bool, 1)
 	queued := sess.rtCtx.Update(func() {
+		sess.rtCtx.SetUploadMeta(meta)
+		defer sess.rtCtx.SetUploadMeta(nil)
 		done <- sess.rtCtx.DispatchUpload(handlerID, files)
 	})
 	if !queued {

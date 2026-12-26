@@ -101,3 +101,43 @@ func (c *Context) DispatchUpload(id string, files []UploadFile) bool {
 	fn(files)
 	return true
 }
+
+// SetMaxUploadBytes configures the per-session maximum multipart upload size in bytes.
+func (c *Context) SetMaxUploadBytes(n int64) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.maxUploadBytes = n
+	c.mu.Unlock()
+}
+
+// MaxUploadBytesLimit returns the per-session upload limit in bytes (0 means use server default).
+func (c *Context) MaxUploadBytesLimit() int64 {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.maxUploadBytes
+}
+
+// SetUploadMeta stores metadata fields received with the active upload request.
+func (c *Context) SetUploadMeta(meta map[string]string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.uploadMeta = meta
+	c.mu.Unlock()
+}
+
+// UploadMeta returns a metadata field sent with the current upload (from `data-upload-*` attributes).
+func (c *Context) UploadMeta(key string) string {
+	if c == nil || key == "" {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.uploadMeta[key]
+}

@@ -1285,6 +1285,21 @@
   // Built-in (onUpload / onDropFiles -> /_gox/upload) and custom (upload:to + upload:onDone) file uploads.
   async function performUpload(target, files, handlerAttr) {
     if (!files || !files.length) return;
+    const errID = target.getAttribute("data-gox-on-upload-error");
+    const emitUploadError = (msg) => {
+      if (!errID) return;
+      const seq = ++clientSeq;
+      send({ type: "event", id: errID, value: msg, seq, binds: collectBinds(root, seq) }, target, "upload-error");
+    };
+    const maxBytes = Number(target.getAttribute("data-gox-upload-max-bytes") || "0");
+    if (maxBytes > 0) {
+      for (let i = 0; i < files.length; i++) {
+        if (files[i].size > maxBytes) {
+          emitUploadError(`file "${files[i].name}" exceeds max size (${maxBytes} bytes)`);
+          return;
+        }
+      }
+    }
     const customURL = target.getAttribute("data-gox-upload-to");
     const doneID = target.getAttribute("data-gox-on-upload-done");
     const handlerID = target.getAttribute(handlerAttr);
@@ -1306,13 +1321,20 @@
       fd.append("files", files[i], files[i].name);
     }
     try {
-      const res = await fetch(customURL || "/_gox/upload", { method: "POST", body: fd });
-      if (!res.ok) return;
+      const url = customURL || `/_gox/upload?sid=${encodeURIComponent(clientSessionID)}`;
+      const res = await fetch(url, { method: "POST", body: fd });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        emitUploadError((txt || `upload failed (HTTP ${res.status})`).trim());
+        return;
+      }
       if (customURL && doneID) {
         const seq = ++clientSeq;
         send({ type: "event", id: doneID, seq, binds: collectBinds(root, seq) }, target, "upload-done");
       }
-    } catch {}
+    } catch (err) {
+      emitUploadError(err && err.message ? err.message : "upload network error");
+    }
   }
 
   root.addEventListener("dragover", (e) => {

@@ -95,35 +95,37 @@ type Context struct {
 	Status         int
 	PageTitle      string
 
-	mu           sync.Mutex
-	pageHead     []HeadTag
-	evtSeq       int
-	evtPrefix    string // Set while a component the browser can run is rendered
-	children     map[string]*childEntry
-	styleRules   map[string]string
-	styleOrder   []string
-	outletStack  []Component
-	outletIdx    int
-	vault        map[any]any
-	scope        string            // Absolute key of the component being constructed or rendered ("" at the root)
-	binderScope  map[string]string // Scope that registered each binder, so it can be pruned with its component
-	mounted      map[string]bool   // Scopes whose OnMount callback has already fired
-	emitted      []EmittedEvent
-	effects      []ClientEffect
-	mountEffects map[string][]ClientEffect
-	effectSeq    int
-	inRender     bool
-	inMount      bool
-	viewport     Viewport
-	usesViewport bool
-	dark         bool
-	darkSet      bool
-	darkPersist  bool
-	usesDark     bool
-	batchDepth   int
-	batchDirty   bool
-	devTelemetry bool
-	scopeTimings map[string]*ScopeTiming
+	mu             sync.Mutex
+	pageHead       []HeadTag
+	evtSeq         int
+	evtPrefix      string // Set while a component the browser can run is rendered
+	children       map[string]*childEntry
+	styleRules     map[string]string
+	styleOrder     []string
+	outletStack    []Component
+	outletIdx      int
+	vault          map[any]any
+	scope          string            // Absolute key of the component being constructed or rendered ("" at the root)
+	binderScope    map[string]string // Scope that registered each binder, so it can be pruned with its component
+	mounted        map[string]bool   // Scopes whose OnMount callback has already fired
+	emitted        []EmittedEvent
+	effects        []ClientEffect
+	mountEffects   map[string][]ClientEffect
+	effectSeq      int
+	inRender       bool
+	inMount        bool
+	viewport       Viewport
+	usesViewport   bool
+	dark           bool
+	darkSet        bool
+	darkPersist    bool
+	usesDark       bool
+	batchDepth     int
+	batchDirty     bool
+	devTelemetry   bool
+	scopeTimings   map[string]*ScopeTiming
+	maxUploadBytes int64
+	uploadMeta     map[string]string
 }
 
 // NewContext creates a new component runtime context.
