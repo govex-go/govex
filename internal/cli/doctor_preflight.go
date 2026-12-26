@@ -20,11 +20,23 @@ const expectedSDKModule = "github.com/govex-go/govex"
 // DoctorPreflight verifies that this machine can build a fresh GoVex project end to end.
 func DoctorPreflight(projectDir string) int {
 	goRes := checkGoVersion()
-	buildRes := checkResult{statusWarn, "starter template build: skipped (go toolchain check failed)"}
+	buildRes := checkResult{
+		statusWarn,
+		"starter template build: skipped (go toolchain check failed)",
+	}
 	if goRes.status != statusFail {
 		buildRes = checkStarterTemplateBuild()
 	}
-	if printDoctorResults([]checkResult{goRes, checkGoEnv(), checkGovexBinary(), checkPreflightSDK(projectDir), buildRes, checkRegistryReachability()}) {
+	if printDoctorResults(
+		[]checkResult{
+			goRes,
+			checkGoEnv(),
+			checkGovexBinary(),
+			checkPreflightSDK(projectDir),
+			buildRes,
+			checkRegistryReachability(),
+		},
+	) {
 		return 1
 	}
 	return 0
@@ -33,7 +45,10 @@ func DoctorPreflight(projectDir string) int {
 func checkGoEnv() checkResult {
 	var warns, notes []string
 	if v := strings.TrimSpace(os.Getenv("GO111MODULE")); v != "" && v != "on" {
-		warns = append(warns, fmt.Sprintf("GO111MODULE=%q (requires module mode; unset or set on)", v))
+		warns = append(
+			warns,
+			fmt.Sprintf("GO111MODULE=%q (requires module mode; unset or set on)", v),
+		)
 	}
 	if v := strings.TrimSpace(os.Getenv("GOFLAGS")); v != "" {
 		warns = append(warns, fmt.Sprintf("GOFLAGS=%q may affect govex builds", v))
@@ -42,7 +57,10 @@ func checkGoEnv() checkResult {
 		notes = append(notes, "CGO_ENABLED=0 (supported; pure Go stdlib)")
 	}
 	if len(warns) > 0 {
-		return checkResult{statusWarn, "go env: WARN - " + strings.Join(append(warns, notes...), "; ")}
+		return checkResult{
+			statusWarn,
+			"go env: WARN - " + strings.Join(append(warns, notes...), "; "),
+		}
 	}
 	msg := "default toolchain flags look clean"
 	if len(notes) > 0 {
@@ -54,7 +72,10 @@ func checkGoEnv() checkResult {
 func checkPreflightSDK(projectDir string) checkResult {
 	for _, rel := range []string{"runtime/runtime.go", "router/radix.go", "server/server.go", "styles/styles.go"} {
 		if _, err := fs.Stat(goxpkg.EmbeddedSDK, rel); err != nil {
-			return checkResult{statusFail, fmt.Sprintf("embedded SDK: FAIL - missing %s (%v)", rel, err)}
+			return checkResult{
+				statusFail,
+				fmt.Sprintf("embedded SDK: FAIL - missing %s (%v)", rel, err),
+			}
 		}
 	}
 	tmp, err := os.MkdirTemp("", "govex-sdk-*")
@@ -66,8 +87,12 @@ func checkPreflightSDK(projectDir string) checkResult {
 	if err := b.extractEmbeddedSDK(); err != nil {
 		return checkResult{statusFail, "embedded SDK: FAIL - " + err.Error()}
 	}
-	if goMod, err := os.ReadFile(filepath.Join(b.WorkDir, "_sdk", "go.mod")); err != nil || !strings.Contains(string(goMod), "module "+expectedSDKModule) {
-		return checkResult{statusFail, "embedded SDK: FAIL - go.mod missing module " + expectedSDKModule}
+	if goMod, err := os.ReadFile(filepath.Join(b.WorkDir, "_sdk", "go.mod")); err != nil ||
+		!strings.Contains(string(goMod), "module "+expectedSDKModule) {
+		return checkResult{
+			statusFail,
+			"embedded SDK: FAIL - go.mod missing module " + expectedSDKModule,
+		}
 	}
 	lf, err := modfile.LoadLock(projectDir)
 	if err != nil {
@@ -85,7 +110,10 @@ func checkPreflightSDK(projectDir string) checkResult {
 		sort.Strings(bad)
 		return checkResult{statusFail, "module resolution: FAIL - " + strings.Join(bad, "; ")}
 	}
-	return checkResult{statusOK, "module resolution: embedded SDK extracts module " + expectedSDKModule}
+	return checkResult{
+		statusOK,
+		"module resolution: embedded SDK extracts module " + expectedSDKModule,
+	}
 }
 
 func checkStarterTemplateBuild() checkResult {
@@ -112,18 +140,31 @@ func checkStarterTemplateBuild() checkResult {
 	if err != nil {
 		return checkResult{statusFail, "starter template build: FAIL - " + err.Error()}
 	}
-	return checkResult{statusOK, "starter template build: minimal project init + check + build succeeded"}
+	return checkResult{
+		statusOK,
+		"starter template build: minimal project init + check + build succeeded",
+	}
 }
 
 func checkRegistryReachability() checkResult {
 	url := registryBaseURL() + "/index.json"
 	resp, err := (&http.Client{Timeout: 2 * time.Second}).Get(url)
 	if err != nil {
-		return checkResult{statusOK, fmt.Sprintf("registry: unreachable (%v) - optional; offline builds still work", err)}
+		return checkResult{
+			statusOK,
+			fmt.Sprintf("registry: unreachable (%v) - optional; offline builds still work", err),
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return checkResult{statusOK, fmt.Sprintf("registry: HTTP %d at %s - optional; offline builds still work", resp.StatusCode, url)}
+		return checkResult{
+			statusOK,
+			fmt.Sprintf(
+				"registry: HTTP %d at %s - optional; offline builds still work",
+				resp.StatusCode,
+				url,
+			),
+		}
 	}
 	return checkResult{statusOK, fmt.Sprintf("registry: reachable (%s)", url)}
 }

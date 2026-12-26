@@ -30,7 +30,7 @@ func TestJSXAutoImportCompletion(t *testing.T) {
 
 	// 1. No existing `from "ui"` -> inserts new import line after `mod`.
 	src1 := "mod pages\n\nexport component Home() {\n    return <Ba\n}\n"
-	items1, ok := completeJSXTag(src1, strings.Split(src1, "\n"), 3, 14, mf)
+	items1, ok := completeJSXTag(filepath.Join(dir, "pages", "Home.gox"), src1, strings.Split(src1, "\n"), 3, 14, mf)
 	if !ok {
 		t.Fatal("expected JSX tag completions")
 	}
@@ -50,7 +50,7 @@ func TestJSXAutoImportCompletion(t *testing.T) {
 
 	// 2. Existing `from "ui" use { Button }` -> appends `, Badge` before `}`, and does not duplicate Button.
 	src2 := "mod pages\nfrom \"ui\" use { Button }\n\nexport component Home() {\n    return <Ba\n}\n"
-	items2, ok := completeJSXTag(src2, strings.Split(src2, "\n"), 4, 14, mf)
+	items2, ok := completeJSXTag(filepath.Join(dir, "pages", "Home.gox"), src2, strings.Split(src2, "\n"), 4, 14, mf)
 	if !ok {
 		t.Fatal("expected JSX tag completions")
 	}
@@ -69,5 +69,18 @@ func TestJSXAutoImportCompletion(t *testing.T) {
 	}
 	if badge2 == nil || len(badge2.AdditionalTextEdits) != 1 || badge2.AdditionalTextEdits[0].NewText != ", Badge" {
 		t.Fatalf("expected `, Badge` edit, got %+v", badge2)
+	}
+
+	// 3. Component in the same directory/module must NOT generate Auto-import edits.
+	items3, ok := completeJSXTag(filepath.Join(dir, "ui", "Button.gox"), src1, strings.Split(src1, "\n"), 3, 14, mf)
+	if !ok {
+		t.Fatal("expected JSX tag completions in same module")
+	}
+	for _, it := range items3 {
+		if it.Label == "Badge" {
+			if len(it.AdditionalTextEdits) != 0 || it.Detail != "Component in current module" {
+				t.Fatalf("same-module component must not auto-import: %+v", it)
+			}
+		}
 	}
 }
