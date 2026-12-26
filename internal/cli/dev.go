@@ -31,6 +31,7 @@ type DevOptions struct {
 	ClientJS      bool
 	AllowLocalExt bool
 	PreviewFile   string
+	DevTools      bool
 }
 
 func newDevBuilder(opts DevOptions) (*Builder, error) {
@@ -74,6 +75,7 @@ func RunDev(opts DevOptions) error {
 		binPath:      binPath,
 		internalAddr: internalAddr,
 		readyCh:      make(chan struct{}),
+		devTools:     opts.DevTools,
 	}
 
 	// Initial build & start
@@ -140,6 +142,7 @@ type devRunner struct {
 	builder      *Builder
 	binPath      string
 	internalAddr string
+	devTools     bool
 
 	mu           sync.Mutex
 	cmd          *exec.Cmd
@@ -309,6 +312,9 @@ func (r *devRunner) rebuildAndSwap() error {
 	cmd := exec.Command(r.binPath)
 	cmd.Dir = r.builder.ProjectDir
 	cmd.Env = append(os.Environ(), "GOX_ADDR="+r.internalAddr, "GOX_DEV=1")
+	if r.devTools {
+		cmd.Env = append(cmd.Env, "GOX_DEVTOOLS=1")
+	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {

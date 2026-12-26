@@ -50,6 +50,12 @@ func run(args []string) int {
 		return 1
 	}
 
+	if len(args) > 1 && hasHelpFlag(args[1:]) {
+		if printCommandHelp(args[0]) {
+			return 0
+		}
+	}
+
 	switch args[0] {
 	case "init":
 		if err := runInit(args[1:]); err != nil {
@@ -79,6 +85,7 @@ func run(args []string) int {
 			ClientJS:      cfg.clientJS,
 			AllowLocalExt: cfg.allowLocalExt,
 			PreviewFile:   cfg.previewFile,
+			DevTools:      cfg.devTools,
 		}); err != nil {
 			fmt.Fprintf(os.Stderr, "govex dev error: %v\n", err)
 			return 1
@@ -187,6 +194,9 @@ func run(args []string) int {
 	case "version", "-v", "--version":
 		fmt.Printf("govex %s\n", resolveVersion())
 	case "help", "-h", "--help":
+		if len(args) > 1 && printCommandHelp(args[1]) {
+			return 0
+		}
 		printUsage()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", args[0])
@@ -201,7 +211,7 @@ func printUsage() {
 
 Usage:
   govex init [dir] [--template app|minimal|flow|fullstack|ext] [--force] Scaffold a new GoVex starter project
-  govex dev [dir] [--port 3000] [--client-js] [--allow-local-ext] [--preview <file.gox>] Start dev server with live reload & zero-downtime proxy
+  govex dev [dir] [--port 3000] [--client-js] [--allow-local-ext] [--preview <file.gox>] [--devtools] Start dev server with live reload & zero-downtime proxy
   govex check [dir] [--allow-local-ext] [--refresh-cache]
                                                    Check sources; optionally refresh SDK and clear LSP shadows
   govex doctor [dir] [--preflight]                 Diagnose project setup or run first-run environment preflight
@@ -217,6 +227,122 @@ Usage:
   govex compile <file.gox> [--out <dir>] [--stdout] Compile a .gox file to Go using Vex
   govex version                                    Print the GoVex CLI version
   govex fmt [dir] [--check]                          Format a .gox file or directory`)
+}
+
+func hasHelpFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == "-h" || a == "--help" {
+			return true
+		}
+	}
+	return false
+}
+
+var commandHelpText = map[string]string{
+	"init": `Usage: govex init [dir] [--template app|minimal|flow|fullstack|ext] [--force]
+
+Scaffold a new GoVex starter project.
+
+Flags:
+  --template <name>   Template: app (default), minimal, flow, fullstack, ext
+  --force             Overwrite existing files in target directory
+  -h, --help          Show this help message`,
+	"dev": `Usage: govex dev [dir] [--port 3000] [--client-js] [--allow-local-ext] [--preview <file.gox>] [--devtools]
+
+Start the GoVex dev server with live reload and zero-downtime reverse proxy.
+
+Flags:
+  -p, --port <port>       Public dev proxy port (default: 3000)
+  --client-js             Print translated client-side JS summary on build
+  --allow-local-ext       Allow relative local extension paths outside project root
+  --preview <file.gox>    Preview a single .gox file inside a pkg { ... } extension repo
+  --devtools              Enable the in-browser GoVex DevTools Pro HUD & render telemetry
+  -h, --help              Show this help message`,
+	"check": `Usage: govex check [dir] [--allow-local-ext] [--refresh-cache]
+
+Validate _mod.gox, .gox syntax, Vex compilation, and lint rules without building a binary.
+
+Flags:
+  --allow-local-ext       Allow relative local extension paths outside project root
+  --refresh-cache         Regenerate .gox/_sdk, .gox/_govex, and purge lsp_shadow_v2
+  -h, --help              Show this help message`,
+	"doctor": `Usage: govex doctor [dir] [--preflight]
+
+Diagnose local Go/GoVex environment and project configuration.
+
+Flags:
+  --preflight             Run strict first-run preflight checks (Go version, module, starter build)
+  -h, --help              Show this help message`,
+	"build": `Usage: govex build [dir] [-o <binary>] [--port 3000] [--client-js] [--allow-local-ext]
+
+Compile .gox files with Vex and build a single native Go binary.
+
+Flags:
+  -o, --out <path>        Output binary path (resolved relative to current directory)
+  -p, --port <port>       Default HTTP listen port baked into the binary (default: 3000)
+  --client-js             Print translated client-side JS summary
+  --allow-local-ext       Allow relative local extension paths outside project root
+  -h, --help              Show this help message`,
+	"export": `Usage: govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force]
+
+Export the app's routes as a static site.
+
+Flags:
+  -o, --out <dir>         Output directory (default: dist)
+  --base <path>           Base URL subpath (e.g. /my-repo)
+  --client-js             Include client JS output
+  --force                 Overwrite existing output directory
+  -h, --help              Show this help message`,
+	"add": `Usage: govex add <name|url[@version]> [--as <alias>] [--allow-insecure-http] [dir]
+
+Install a GoVex extension (by registry short name or repository URL) into .gox/pkg/ and record it in _mod.gox / _mod.lock.
+
+Flags:
+  --as <alias>            Override the _mod.gox alias name
+  --allow-insecure-http   Allow plain http:// archive URLs
+  -h, --help              Show this help message`,
+	"search": `Usage: govex search [query]
+
+Search packages in the GoVex package registry (govex-go/registry).
+
+Flags:
+  -h, --help              Show this help message`,
+	"remove": `Usage: govex remove <alias> [dir]
+
+Remove an installed GoVex package and prune unused dependencies.`,
+	"pkg": `Usage: govex pkg rm <alias> [dir]
+
+Manage installed GoVex packages (alias for govex remove).`,
+	"install": `Usage: govex install [dir]
+
+Restore locked GoVex packages from _mod.lock into .gox/pkg/.`,
+	"lsp": `Usage: govex lsp
+
+Start the GoVex Language Server (LSP over stdio).`,
+	"parse": `Usage: govex parse <file.gox> [--json]
+
+Parse a .gox file and inspect its AST and resolved imports.`,
+	"compile": `Usage: govex compile <file.gox> [--out <dir>] [--stdout]
+
+Compile a single .gox file to Go source using Vex.`,
+	"fmt": `Usage: govex fmt [dir] [--check]
+
+Format .gox files in place (or verify formatting with --check).`,
+	"version": `Usage: govex version
+
+Print the GoVex CLI version.`,
+}
+
+func printCommandHelp(cmd string) bool {
+	txt, ok := commandHelpText[cmd]
+	if !ok {
+		return false
+	}
+	fmt.Println(txt)
+	return true
 }
 func runFmt(args []string) error {
 	dir := "."
@@ -326,6 +452,7 @@ type devArgsConfig struct {
 	clientJS      bool
 	allowLocalExt bool
 	previewFile   string
+	devTools      bool
 }
 
 func parseDevArgs(args []string) (devArgsConfig, error) {
@@ -335,6 +462,8 @@ func parseDevArgs(args []string) (devArgsConfig, error) {
 		switch {
 		case arg == "--client-js":
 			cfg.clientJS = true
+		case arg == "--devtools":
+			cfg.devTools = true
 		case arg == "--allow-local-ext":
 			cfg.allowLocalExt = true
 		case arg == "--preview":
