@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/govex-go/govex/internal/diag"
 	"github.com/govex-go/govex/internal/modfile"
 	"github.com/govex-go/govex/internal/parser"
 	"github.com/govex-go/govex/internal/vex"
@@ -355,7 +356,8 @@ func (b *Builder) Check() (int, error) {
 	results := make([]checkResult, len(tasks))
 	runWorkerPool(len(tasks), func(i int) {
 		t := tasks[i]
-		file, err := parser.Parse(string(t.data))
+		text := string(t.data)
+		file, err := parser.Parse(text)
 		if err != nil {
 			results[i].err = fmt.Errorf("vex parse %s: %w", t.path, err)
 			return
@@ -367,7 +369,7 @@ func (b *Builder) Check() (int, error) {
 			results[i].err = fmt.Errorf("vex compile %s: %w", t.path, err)
 			return
 		}
-		for _, w := range vex.Lint(file, opts) {
+		for _, w := range diag.FilterIgnored(vex.Lint(file, opts), text) {
 			results[i].warnings = append(results[i].warnings, w.Format())
 		}
 		results[i].ok = true

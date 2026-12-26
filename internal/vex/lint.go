@@ -11,8 +11,7 @@ import (
 	"github.com/govex-go/govex/internal/parser"
 )
 
-// Lint inspects a parsed .gox AST for non-fatal warnings (such as W033: stale derived state,
-// W034-W038: HTML/router accessibility checks, and W039: unsupported native DOM events).
+// Lint inspects a parsed .gox AST for non-fatal warnings.
 func Lint(file *parser.File, opts Options) diag.List {
 	if file == nil {
 		return nil
@@ -23,11 +22,35 @@ func Lint(file *parser.File, opts Options) diag.List {
 	a11y.collectLabelTargets(file)
 
 	for _, comp := range file.Components {
+		warnings = append(warnings, lintTooManyProps(comp, fileName)...)
 		warnings = append(warnings, lintStaleDerived(comp, fileName)...)
 		warnings = append(warnings, lintComponentA11y(comp, fileName, a11y)...)
 	}
 
 	return warnings
+}
+
+func lintTooManyProps(comp *parser.Component, fileName string) diag.List {
+	const maxProps = 7
+	if comp == nil || len(comp.Params) <= maxProps {
+		return nil
+	}
+	n := 0
+	for _, p := range comp.Params {
+		if p.Name != "children" && p.Name != "nav" {
+			n++
+		}
+	}
+	if n <= maxProps {
+		return nil
+	}
+	return diag.List{{
+		File:     fileName,
+		Line:     comp.Line,
+		Code:     "W040",
+		Severity: diag.Warning,
+		Message:  fmt.Sprintf("component %q declares %d props; consider grouping related props in a struct or using pkg/flow for shared state", comp.Name, n),
+	}}
 }
 
 func lintStaleDerived(comp *parser.Component, fileName string) diag.List {

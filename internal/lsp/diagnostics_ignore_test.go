@@ -30,7 +30,7 @@ export component Home() {
 		{Line: 13, Code: "W036", Severity: diag.Warning, Message: "img missing alt"},
 	}
 
-	got := filterIgnoredDiagnostics(in, text)
+	got := diag.FilterIgnored(in, text)
 	if len(got) != 1 || got[0].Line != 10 || got[0].Code != "E000" {
 		t.Fatalf("expected only line 10 E000 to remain, got %+v", got)
 	}
