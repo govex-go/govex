@@ -33,22 +33,36 @@ Use the fields below for CSS declarations. Each accepts a string, and `Style.CSS
 | Group | Fields |
 | --- | --- |
 | Layout | `Display`, `FlexDirection`, `JustifyContent`, `AlignItems`, `FlexWrap`, `Gap`, `Flex`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `JustifySelf` |
-| Grid | `GridCols`, `GridTemplateColumns`, `GridTemplateRows`, `GridColumn`, `GridRow`, `GridAutoFlow` |
+| Grid | `GridCols`, `GridTemplateColumns`, `GridTemplateRows`, `GridColumn`, `GridRow`, `GridAutoFlow`, `Order` |
 | Size | `Width`, `Height`, `MinWidth`, `MaxWidth`, `MinHeight`, `MaxHeight` |
 | Position | `Position`, `Inset`, `Top`, `Right`, `Bottom`, `Left`, `ZIndex` |
 | Box model | `Overflow`, `OverflowX`, `OverflowY`, `BoxSizing`, `ObjectFit`, `AspectRatio` |
 | Margins | `Margin`, `MarginTop`, `MarginRight`, `MarginBottom`, `MarginLeft`, `ScrollMarginTop` |
 | Padding | `Padding`, `PaddingTop`, `PaddingRight`, `PaddingBottom`, `PaddingLeft` |
 | Borders | `Border`, `BorderTop`, `BorderRight`, `BorderBottom`, `BorderLeft`, `BorderColor`, `BorderCollapse`, `Radius` |
-| Color and effects | `Bg`, `BackgroundSize`, `BackgroundPosition`, `Color`, `Shadow`, `BackdropFilter`, `Filter`, `MixBlendMode`, `Isolation`, `Opacity`, `ClipPath`, `MaskImage`, `WebkitMaskImage` |
+| Color and effects | `Bg`, `BackgroundImage`, `BackgroundRepeat`, `BackgroundSize`, `BackgroundPosition`, `Color`, `Shadow`, `BackdropFilter`, `Filter`, `MixBlendMode`, `Isolation`, `Opacity`, `ClipPath`, `MaskImage`, `WebkitMaskImage` |
 | SVG | `StrokeDasharray`, `StrokeDashoffset` |
 | Interaction | `Content`, `Cursor`, `PointerEvents`, `Visibility`, `UserSelect`, `Resize`, `Appearance`, `AccentColor`, `ListStyle` |
 | Outline | `Outline`, `OutlineColor`, `OutlineOffset` |
-| Motion | `Transform`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `Transition`, `Animation`, `AnimationTimeline`, `AnimationRange`, `WillChange` |
+| Motion | `Transform`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `Transition`, `TransitionBehavior`, `Animation`, `AnimationTimeline`, `AnimationRange`, `WillChange` |
+| Scroll | `ScrollbarWidth`, `ScrollbarColor`, `ScrollbarGutter`, `OverscrollBehavior`, `ScrollBehavior`, `InterpolateSize` |
 | Font | `FontFamily`, `FontSize`, `FontWeight`, `FontStyle`, `FontVariantNumeric` |
 | Text | `TextAlign`, `TextDecoration`, `TextDecorationColor`, `TextUnderlineOffset`, `TextTransform`, `TextShadow`, `LineHeight`, `LetterSpacing`, `VerticalAlign` |
 | Wrapping | `WhiteSpace`, `TextOverflow`, `OverflowWrap`, `WordBreak` |
 | Containers | `ContainerType`, `ContainerName` |
+
+| Campo Go | CSS |
+| --- | --- |
+| `Order` | `order` |
+| `BackgroundImage` | `background-image` |
+| `BackgroundRepeat` | `background-repeat` |
+| `TransitionBehavior` | `transition-behavior` |
+| `ScrollbarWidth` | `scrollbar-width` |
+| `ScrollbarColor` | `scrollbar-color` |
+| `ScrollbarGutter` | `scrollbar-gutter` |
+| `OverscrollBehavior` | `overscroll-behavior` |
+| `ScrollBehavior` | `scroll-behavior` |
+| `InterpolateSize` | `interpolate-size` |
 
 Most field names map directly to CSS in kebab case, such as `MixBlendMode` → `mix-blend-mode` and `TextShadow` → `text-shadow`. The short names `Bg`, `Radius` and `Shadow` set `background`, `border-radius` and `box-shadow`. Both `GridCols` and `GridTemplateColumns` set `grid-template-columns`. If both are present, `GridTemplateColumns` wins.
 
@@ -228,6 +242,7 @@ var Shell = styles.Style{
     },
 }
 ```
+`DefineRootVars` and `ThemeDefs` also accept the safe global property `interpolate-size` (emitted as `interpolate-size:allow-keywords;` on `:root`).
 
 ### Feature Queries (`Supports`) and Scroll-Driven Animations
 

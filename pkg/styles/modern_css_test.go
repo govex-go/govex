@@ -5,6 +5,63 @@ import (
 	"testing"
 )
 
+func TestModernCSSFieldsEmit(t *testing.T) {
+	s := Style{
+		Order:              "1",
+		BackgroundImage:    "url(x.svg)",
+		BackgroundRepeat:   "no-repeat",
+		TransitionBehavior: "allow-discrete",
+		ScrollbarWidth:     "thin",
+		ScrollbarColor:     "red blue",
+		ScrollbarGutter:    "stable",
+		OverscrollBehavior: "contain",
+		ScrollBehavior:     "smooth",
+		InterpolateSize:    "allow-keywords",
+	}
+	css := s.CSS()
+	for _, want := range []string{
+		"order:1;",
+		"background-image:url(x.svg);",
+		"background-repeat:no-repeat;",
+		"transition-behavior:allow-discrete;",
+		"scrollbar-width:thin;",
+		"scrollbar-color:red blue;",
+		"scrollbar-gutter:stable;",
+		"overscroll-behavior:contain;",
+		"scroll-behavior:smooth;",
+		"interpolate-size:allow-keywords;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("expected %q in %q", want, css)
+		}
+	}
+}
+
+func TestModernCSSFieldsMerge(t *testing.T) {
+	base := Style{Order: "1", ScrollBehavior: "smooth"}
+	ovr := Style{Order: "2", OverscrollBehavior: "contain"}
+	m := base.Merge(ovr)
+	if m.Order != "2" || m.ScrollBehavior != "smooth" || m.OverscrollBehavior != "contain" {
+		t.Fatalf("unexpected merge: %+v", m)
+	}
+}
+
+func TestRootAllowsInterpolateSize(t *testing.T) {
+	css := DefineRootVars(map[string]string{
+		"interpolate-size": "allow-keywords",
+		"brand":            "#fff",
+	}).CSS()
+	if !strings.Contains(css, "interpolate-size:allow-keywords;") {
+		t.Errorf("expected raw interpolate-size, got %q", css)
+	}
+	if !strings.Contains(css, "--brand:#fff;") {
+		t.Errorf("expected --brand custom prop, got %q", css)
+	}
+	if strings.Contains(css, "--interpolate-size") {
+		t.Errorf("interpolate-size must not be prefixed, got %q", css)
+	}
+}
+
 func TestCSSPropertyAndAtRules(t *testing.T) {
 	angle := DefineProperty("--angle", "<angle>", "0deg", false)
 	want := "@property --angle{syntax:\"<angle>\";inherits:false;initial-value:0deg;}\n"

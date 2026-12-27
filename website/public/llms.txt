@@ -175,6 +175,7 @@ var Card = styles.Style{
   - Interaction (`Content`, `Cursor`, `PointerEvents`, `Visibility`, `UserSelect`, `Resize`, `Appearance`, `AccentColor`, `ListStyle`)
   - Outline (`Outline`, `OutlineColor`, `OutlineOffset`)
   - Motion (`Transform`, `Transition`, `Animation`)
+  - Modern CSS (`Order`, `BackgroundImage`, `BackgroundRepeat`, `TransitionBehavior`, `ScrollbarWidth`, `ScrollbarColor`, `ScrollbarGutter`, `OverscrollBehavior`, `ScrollBehavior`, `InterpolateSize`)
   - Font (`FontFamily`, `FontSize`, `FontWeight`, `FontStyle`, `FontVariantNumeric`)
   - Text (`TextAlign`, `TextDecoration`, `TextUnderlineOffset`, `TextTransform`, `TextShadow`, `LineHeight`, `LetterSpacing`, `VerticalAlign`)
   - Wrapping (`WhiteSpace`, `TextOverflow`, `OverflowWrap`, `WordBreak`)
@@ -183,7 +184,7 @@ var Card = styles.Style{
 - Nested fields of type `*Style` are `Sm`, `Md`, `Lg`, `Xl`, `Hover`, `Focus`, `FocusVisible`, `Active`, `Disabled`, `Dark`, `ReducedMotion`, `MotionSafe`, `ForcedColors`, `Starting` (`@starting-style`), and `Exit` (`[data-gox-leaving]` exit animations before WebSocket DOM removal). Nesting supports up to 12 levels. Use `Rules map[string]*Style` for scoped selectors (use a single `&` to target an external ancestor, e.g. `"#gox-root[data-gox-state=\"reconnecting\"] &"` or `".group:hover & > span"`), `Themes map[string]*Style` for `[data-theme="<name>"]` overrides, `Container map[string]*Style` for container queries, and `Supports map[string]*Style` for `@supports (...)` queries.
 - Scroll-driven, 3D, background, and SVG stroke fields: `AnimationTimeline`, `AnimationRange`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `BackgroundSize`, `BackgroundPosition`, `WillChange`, `StrokeDasharray`, `StrokeDashoffset`.
 - Typed `@property` rules: `styles.DefineProperty("--angle", "<angle>", "0deg", false)` attached via `Property` or `Properties`.
-- Global multi-theme palettes: `styles.DefineRootVars(vars)` / `styles.DefineTheme("ocean", vars)` attached via `ThemeDefs` (or compiled with `styles.CompileThemes(...)`), referenced with `styles.Var("surface", "#fff")`.
+- Global multi-theme palettes: `styles.DefineRootVars(vars)` / `styles.DefineTheme("ocean", vars)` attached via `ThemeDefs` (or compiled with `styles.CompileThemes(...)`), referenced with `styles.Var("surface", "#fff")`.  `DefineRootVars`/`ThemeDefs` also accept the safe global property `interpolate-size` (emitted as `interpolate-size:allow-keywords;` on `:root`).
 - Use `Extra map[string]string` for properties without a typed field, e.g. `styles.Style{Extra: map[string]string{"isolation": "isolate"}}`.
 - Style helpers compose with `Merge`, e.g. `styles.Glass("#ffffff80", "12px").Merge(styles.BorderBottom("1px solid white"))`. Other helpers include `styles.BorderTop("none")` and `styles.TextGlow("0.5rem", "cyan")`.
 - `style` and `activeStyle` props take a `styles.Style` value (import `govex/styles` in the file that names the type).

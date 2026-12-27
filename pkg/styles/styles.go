@@ -129,10 +129,12 @@ type Style struct {
 	StrokeDasharray     string
 	StrokeDashoffset    string
 
-	ScrollbarWidth  string
-	ScrollbarColor  string
-	ScrollbarGutter string
-	InterpolateSize string
+	ScrollbarWidth     string
+	ScrollbarColor     string
+	ScrollbarGutter    string
+	OverscrollBehavior string // novo
+	ScrollBehavior     string // novo
+	InterpolateSize    string
 
 	ContainerType string
 	ContainerName string
@@ -339,6 +341,8 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("scrollbar-width", s.ScrollbarWidth)
 	writeProp("scrollbar-color", s.ScrollbarColor)
 	writeProp("scrollbar-gutter", s.ScrollbarGutter)
+	writeProp("overscroll-behavior", s.OverscrollBehavior) // novo
+	writeProp("scroll-behavior", s.ScrollBehavior)         // novo
 	writeProp("interpolate-size", s.InterpolateSize)
 
 	writeProp("container-type", s.ContainerType)
