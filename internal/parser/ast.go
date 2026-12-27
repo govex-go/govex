@@ -96,6 +96,7 @@ type GoxImport struct {
 	Items      []ImportItem
 	Files      []string
 	Line       int
+	Start, End int // Byte offsets of the contents between braces, excluding the braces.
 }
 
 // ImportItem is a single imported or re-exported symbol with an optional alias.
