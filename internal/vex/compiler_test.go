@@ -117,7 +117,7 @@ func TestCompileTaskBoard(t *testing.T) {
 		`data-gox-on-click`,
 		`data-gox-js-click`,
 		`data-gox-bind`,
-		`goxrt.WriteEscaped(w, item.Title)`,
+		`goxrt.WriteEscaped(__w, item.Title)`,
 	}
 
 	for _, want := range checks {
@@ -441,10 +441,10 @@ export component App() {
 	if _, err := parser.ParseFile(token.NewFileSet(), "app.go", code, parser.AllErrors); err != nil {
 		t.Fatalf("generated Go invalid: %v\n%s", err, code)
 	}
-	if !strings.Contains(code, `goxrt.WriteClassAndStyle(w, ctx, "hero", cardStyle)`) {
+	if !strings.Contains(code, `goxrt.WriteClassAndStyle(__w, ctx, "hero", cardStyle)`) {
 		t.Errorf("expected WriteClassAndStyle with merged class 'hero', got:\n%s", code)
 	}
-	if !strings.Contains(code, `goxrt.WriteClassAndStyle(w, ctx, "", plainStyle)`) {
+	if !strings.Contains(code, `goxrt.WriteClassAndStyle(__w, ctx, "", plainStyle)`) {
 		t.Errorf("expected WriteClassAndStyle for dynamic plainStyle without class, got:\n%s", code)
 	}
 }
@@ -1301,10 +1301,10 @@ export component App() {
 	}
 
 	for _, want := range []string{
-		`goxrt.WriteAttr(w, "data-gox-bind", ctx.BindKey("search"))`,
-		`goxrt.WriteAttr(w, "data-gox-live", "150")`,
-		`goxrt.WriteAttr(w, "data-gox-bind", ctx.BindKey("custom"))`,
-		`goxrt.WriteAttr(w, "data-gox-live", "300")`,
+		`goxrt.WriteAttr(__w, "data-gox-bind", ctx.BindKey("search"))`,
+		`goxrt.WriteAttr(__w, "data-gox-live", "150")`,
+		`goxrt.WriteAttr(__w, "data-gox-bind", ctx.BindKey("custom"))`,
+		`goxrt.WriteAttr(__w, "data-gox-live", "300")`,
 		`func(v string) { onlyOpen = (v == "true") }`,
 		`if onlyOpen {`,
 		`" checked"`,
@@ -1412,8 +1412,8 @@ export component App() {
 			}`,
 		`func(v string) { name = v }`,
 		`func(v string) { agree = (v == "true") }`,
-		`goxrt.WriteAttr(w, "value", qty)`,
-		`goxrt.WriteAttr(w, "value", volume)`,
+		`goxrt.WriteAttr(__w, "value", qty)`,
+		`goxrt.WriteAttr(__w, "value", volume)`,
 	} {
 		if !strings.Contains(code, want) {
 			t.Fatalf("expected %q in compiled code:\n%s", want, code)
@@ -1579,7 +1579,7 @@ export component App() {
 		t.Fatalf("compiled Go output failed go/parser.ParseFile: %v\n%s", parseErr, code)
 	}
 
-	renderIdx := strings.Index(code, "comp.render = func(w io.Writer) error {")
+	renderIdx := strings.Index(code, "comp.render = func(__w io.Writer) error {")
 	if renderIdx == -1 {
 		t.Fatalf("missing render closure:\n%s", code)
 	}
@@ -1589,7 +1589,7 @@ export component App() {
 			t.Fatalf("expected exactly one %s, got %d:\n%s", reg, n, code)
 		}
 		regIdx := strings.Index(code, reg)
-		attrIdx := strings.Index(code, fmt.Sprintf("goxrt.WriteAttr(w, \"data-gox-bind\", ctx.BindKey(%q))", name))
+		attrIdx := strings.Index(code, fmt.Sprintf("goxrt.WriteAttr(__w, \"data-gox-bind\", ctx.BindKey(%q))", name))
 		// The binder is registered during render, right where its input is emitted, not once in the constructor.
 		if regIdx < renderIdx || attrIdx == -1 || regIdx > attrIdx {
 			t.Fatalf("expected %s inside the render closure before its data-gox-bind attr:\n%s", reg, code)
@@ -1914,6 +1914,31 @@ export component App(a bool, b bool) {
 	}
 }
 
+func TestJSXCommentsDoNotEmitExpressions(t *testing.T) {
+	src := `mod app
+
+export component App() {
+	title := "nav"
+	return (
+		<div>
+			{/* Far-left Navigation Rail */}
+			{ /* a } inside
+			     a comment */ /* another */ }
+			<span>{/* label */ title}</span>
+		</div>
+	)
+}
+`
+	code, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(code)
+	if strings.Count(out, "goxrt.WriteEscaped(") != 1 || !strings.Contains(out, ", title)") {
+		t.Fatalf("expected only the label expression to render:\n%s", out)
+	}
+}
+
 func TestJSXInsideExprReportsE039(t *testing.T) {
 	src := `mod app
 
@@ -1950,6 +1975,45 @@ export component Home() {
 	}
 }
 
+func TestClientEffectRootMarkerEmittedForRenderTimeEffects(t *testing.T) {
+	src := `mod app
+
+export component Box() {
+    return (
+        <div>
+            @go(ctx.ClientEffectKey("k", "return () => {}"))
+            <span>box</span>
+        </div>
+    )
+}
+`
+	out, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatalf("CompileSource failed: %v", err)
+	}
+	code := string(out)
+	if !strings.Contains(code, "ctx.EffectScope()") || !strings.Contains(code, `goxrt.WriteAttr(__w, "data-gox-effect-root", __root)`) {
+		t.Fatalf("expected unconditional effect root marker for render-time effects:\n%s", code)
+	}
+}
+
+func TestClientEffectRootMarkerKeepsDynamicFallbackForPlainComponents(t *testing.T) {
+	src := `mod app
+
+export component Plain() {
+    return <div>plain</div>
+}
+`
+	out, err := CompileSource(src, DefaultOptions())
+	if err != nil {
+		t.Fatalf("CompileSource failed: %v", err)
+	}
+	code := string(out)
+	if strings.Contains(code, "ctx.EffectScope()") || !strings.Contains(code, "ctx.EffectRoot()") {
+		t.Fatalf("plain component should keep the conditional effect root lookup:\n%s", code)
+	}
+}
+
 func TestCompileWithLineMapTracksJSXLinesAndStripsMarkers(t *testing.T) {
 	src := "mod app\n\nexport component App() {\n\tn := 0\n\treturn (\n\t\t<div>\n\t\t\t<input onInput={(v string) => n += 1} />\n\t\t\t<span>{n}</span>\n\t\t</div>\n\t)\n}\n"
 	astFile, err := goxparser.Parse(src)
@@ -1969,7 +2033,7 @@ func TestCompileWithLineMapTracksJSXLinesAndStripsMarkers(t *testing.T) {
 				t.Fatalf("handler line %d mapped to %+v (ok=%v), want 7..7", i+1, lr, ok)
 			}
 		}
-		if strings.Contains(l, "goxrt.WriteEscaped(w, n)") {
+		if strings.Contains(l, "goxrt.WriteEscaped(__w, n)") {
 			if lr, ok := lm.Range(i + 1); !ok || lr.Start != 8 || lr.End != 8 {
 				t.Fatalf("expr line %d mapped to %+v (ok=%v), want 8..8", i+1, lr, ok)
 			}

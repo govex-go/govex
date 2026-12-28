@@ -8,19 +8,19 @@ import (
 
 // PicksSection renders the featured example cards on the home page.
 export component PicksSection() {
-	return (
-		<section style={theme.Section}>
-			<div style={theme.TitleRow}>
-				<h2 style={theme.SectionTitle}>Thirteen small apps, with their source</h2>
-				<router.Link to="/examples" class="more">All examples<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
-			</div>
-			<div style={theme.Picks}>
-				@go(for _, slug := range []string{"minesweeper", "undo-board", "reading-list"} {
+    return (
+        <section style={theme.Section}>
+            <div style={theme.TitleRow}>
+                <h2 style={theme.SectionTitle}>Thirteen small apps, with their source</h2>
+                <router.Link to="/examples" class="more">All examples<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
+            </div>
+            <div style={theme.Picks}>
+                @go(for _, slug := range []string{"minesweeper", "undo-board", "reading-list"} {
 					if e, _, _, ok := catalog.Find(slug); ok {
-						<ExampleCard key={slug} example={e} />
+                            <ExampleCard key={slug} example={e} />
 					}
 				})
-			</div>
-		</section>
-	)
+            </div>
+        </section>
+    )
 }

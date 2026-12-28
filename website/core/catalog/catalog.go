@@ -10,7 +10,7 @@ import (
 	"website/core/demos"
 	"website/core/play"
 
-	"github.com/newoxanamerym/GoVex/pkg/runtime"
+	"github.com/govex-go/govex/pkg/runtime"
 )
 
 // File is one highlighted source file.

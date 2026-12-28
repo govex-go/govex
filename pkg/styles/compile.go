@@ -231,6 +231,12 @@ func isAllowedRootProp(name string) bool {
 type Theme struct {
 	Name string
 	Vars map[string]string
+
+	// InterpolateSize sets a root-only CSS property independently of Vars.
+	InterpolateSize string
+
+	// Keyframes defines global animations shared by components using this stylesheet.
+	Keyframes []Keyframes
 }
 
 // DefineRootVars creates a `:root` CSS custom-property block.
@@ -243,13 +249,31 @@ func DefineTheme(name string, vars map[string]string) Theme {
 	return Theme{Name: name, Vars: vars}
 }
 
-// CompileThemes serializes one or more Theme palettes into deterministic CSS.
+// CompileThemes writes the palettes, followed by one global @keyframes rule per animation name.
 func CompileThemes(themes ...Theme) string {
 	var b strings.Builder
+	var frames []Keyframes
 	for _, th := range themes {
-		b.WriteString(th.CSS())
+		b.WriteString(th.paletteCSS())
+		frames = append(frames, th.keyframeRules()...)
+	}
+	if len(frames) > 0 {
+		_, rules := (Style{Keyframes: frames}).CompileAtRules()
+		for _, rule := range rules {
+			b.WriteString(rule)
+		}
 	}
 	return b.String()
+}
+
+func (t Theme) keyframeRules() []Keyframes {
+	if len(t.Keyframes) == 0 {
+		return nil
+	}
+	if _, _, ok := t.selector(); !ok {
+		return nil
+	}
+	return t.Keyframes
 }
 
 func (t Theme) selector() (keyName, cssSel string, ok bool) {
@@ -263,15 +287,27 @@ func (t Theme) selector() (keyName, cssSel string, ok bool) {
 	return "", "", false
 }
 
-// CSS serializes Theme into a deterministic `:root{...}` or `[data-theme="..."]{...}` rule.
-// Returns "" when the theme name is invalid or no valid variables are present.
+// CSS serializes the palette and any global keyframes attached to the theme.
 func (t Theme) CSS() string {
+	if len(t.Keyframes) == 0 {
+		return t.paletteCSS()
+	}
+	return CompileThemes(t)
+}
+
+func (t Theme) paletteCSS() string {
 	_, cssSel, ok := t.selector()
-	if !ok || len(t.Vars) == 0 {
+	if !ok {
 		return ""
 	}
 	norm := make(map[string]string, len(t.Vars))
 	explicit := make(map[string]bool, len(t.Vars))
+	if cssSel == ":root" {
+		switch v := strings.TrimSpace(t.InterpolateSize); v {
+		case "allow-keywords", "numeric-only":
+			norm["interpolate-size"] = v
+		}
+	}
 	for rawK, rawV := range t.Vars {
 		k := strings.TrimSpace(rawK)
 		isExplicit := strings.HasPrefix(k, "--")
@@ -454,14 +490,12 @@ func emitStyle(rules []byte, classOffsets []int, ec emitCtx, sub *Style, visitin
 	if !ec.hasMedia {
 		next.hasMedia = true
 		next.atEnd = "}" + ec.atEnd
-		next.atPrefix = ec.atPrefix + "@media (min-width: 640px){"
-		rules, classOffsets = emitStyle(rules, classOffsets, next, sub.Sm, visiting)
-		next.atPrefix = ec.atPrefix + "@media (min-width: 768px){"
-		rules, classOffsets = emitStyle(rules, classOffsets, next, sub.Md, visiting)
-		next.atPrefix = ec.atPrefix + "@media (min-width: 1024px){"
-		rules, classOffsets = emitStyle(rules, classOffsets, next, sub.Lg, visiting)
-		next.atPrefix = ec.atPrefix + "@media (min-width: 1280px){"
-		rules, classOffsets = emitStyle(rules, classOffsets, next, sub.Xl, visiting)
+		for _, bp := range sub.breakpoints() {
+			if bp.style != nil {
+				next.atPrefix = ec.atPrefix + bp.query
+				rules, classOffsets = emitStyle(rules, classOffsets, next, bp.style, visiting)
+			}
+		}
 		next.atPrefix = ec.atPrefix + "@media (prefers-reduced-motion: no-preference){"
 		rules, classOffsets = emitStyle(rules, classOffsets, next, sub.MotionSafe, visiting)
 		next.atPrefix = ec.atPrefix + "@media (forced-colors: active){"
@@ -542,6 +576,25 @@ func emitStyle(rules []byte, classOffsets []int, ec emitCtx, sub *Style, visitin
 	return rules, classOffsets
 }
 
+type breakpoint struct {
+	query string
+	style *Style
+}
+
+// Emit narrower max-width overrides last so they win on small screens.
+func (s *Style) breakpoints() [8]breakpoint {
+	return [...]breakpoint{
+		{"@media (min-width: 640px){", s.Sm},
+		{"@media (min-width: 768px){", s.Md},
+		{"@media (min-width: 1024px){", s.Lg},
+		{"@media (min-width: 1280px){", s.Xl},
+		{"@media (max-width: 1279px){", s.BelowXl},
+		{"@media (max-width: 1023px){", s.BelowLg},
+		{"@media (max-width: 767px){", s.BelowMd},
+		{"@media (max-width: 639px){", s.BelowSm},
+	}
+}
+
 // CompileClass compiles responsive, pseudo-state, dark-mode, theme, container, supports,
 // starting-style, exit, and reduced-motion rules into a deterministic CSS class name
 // (gx-xxxxxxxx) and stylesheet block.
@@ -606,10 +659,11 @@ func (s Style) CompileClass() (string, string) {
 		}
 	}
 
-	rules, classOffsets = emitStyle(rules, classOffsets, emitCtx{atPrefix: "@media (min-width: 640px){", atEnd: "}}\n", depth: 1, hasMedia: true}, s.Sm, visiting)
-	rules, classOffsets = emitStyle(rules, classOffsets, emitCtx{atPrefix: "@media (min-width: 768px){", atEnd: "}}\n", depth: 1, hasMedia: true}, s.Md, visiting)
-	rules, classOffsets = emitStyle(rules, classOffsets, emitCtx{atPrefix: "@media (min-width: 1024px){", atEnd: "}}\n", depth: 1, hasMedia: true}, s.Lg, visiting)
-	rules, classOffsets = emitStyle(rules, classOffsets, emitCtx{atPrefix: "@media (min-width: 1280px){", atEnd: "}}\n", depth: 1, hasMedia: true}, s.Xl, visiting)
+	for _, bp := range s.breakpoints() {
+		if bp.style != nil {
+			rules, classOffsets = emitStyle(rules, classOffsets, emitCtx{atPrefix: bp.query, atEnd: "}}\n", depth: 1, hasMedia: true}, bp.style, visiting)
+		}
+	}
 
 	if len(s.Container) > 0 {
 		var keyScratch [8]string
@@ -736,15 +790,16 @@ func (s Style) CompileAtRules() (keys []string, rules []string) {
 // CompileAtRulesIfMissing compiles attached @property, theme, and @keyframes rules,
 // skipping any rule whose key already satisfies has(key).
 func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string, rules []string) {
+	hasSub := s.hasNestedSubStyles()
 	hasProps := s.Property != nil || len(s.Properties) > 0
 	hasThemes := len(s.ThemeDefs) > 0
 	hasFrames := s.Keyframe != nil || len(s.Keyframes) > 0
-	if !hasProps && !hasThemes && !hasFrames {
+	if !hasProps && !hasThemes && !hasFrames && !hasSub {
 		return nil, nil
 	}
 
 	// Fast path for a single keyframe rule (common case).
-	if !hasProps && !hasThemes {
+	if !hasProps && !hasThemes && !hasSub {
 		frames := s.keyframeRules()
 		if len(frames) == 1 {
 			name := strings.TrimSpace(frames[0].Name)
@@ -764,8 +819,8 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 	}
 
 	seen := make(map[string]bool)
-	if hasProps {
-		for _, p := range s.propertyRules() {
+	emitProps := func(st *Style) {
+		for _, p := range st.propertyRules() {
 			name := strings.TrimSpace(p.Name)
 			if name == "" {
 				continue
@@ -787,8 +842,8 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 			rules = append(rules, css)
 		}
 	}
-	if hasThemes {
-		for _, th := range s.ThemeDefs {
+	emitThemes := func(st *Style) {
+		for _, th := range st.ThemeDefs {
 			keyName, _, ok := th.selector()
 			if !ok {
 				continue
@@ -801,7 +856,7 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 				seen[key] = true
 				continue
 			}
-			css := th.CSS()
+			css := th.paletteCSS()
 			if css == "" {
 				continue
 			}
@@ -810,8 +865,8 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 			rules = append(rules, css)
 		}
 	}
-	if hasFrames {
-		for _, kf := range s.keyframeRules() {
+	emitFrames := func(frames []Keyframes) {
+		for _, kf := range frames {
 			name := strings.TrimSpace(kf.Name)
 			if name == "" {
 				continue
@@ -833,7 +888,60 @@ func (s Style) CompileAtRulesIfMissing(has func(key string) bool) (keys []string
 			rules = append(rules, css)
 		}
 	}
+
+	emitStyle := func(st *Style) {
+		if st.Property != nil || len(st.Properties) > 0 {
+			emitProps(st)
+		}
+		if len(st.ThemeDefs) > 0 {
+			emitThemes(st)
+		}
+		emitFrames(st.keyframeRules())
+		for _, th := range st.ThemeDefs {
+			emitFrames(th.keyframeRules())
+		}
+	}
+
+	if !hasSub {
+		emitStyle(&s)
+		return keys, rules
+	}
+
+	visited := make(map[*Style]bool)
+	var walk func(st *Style)
+	walk = func(st *Style) {
+		if st == nil || visited[st] {
+			return
+		}
+		visited[st] = true
+		emitStyle(st)
+		for _, sub := range []*Style{
+			st.Sm, st.Md, st.Lg, st.Xl,
+			st.BelowSm, st.BelowMd, st.BelowLg, st.BelowXl,
+			st.Hover, st.Focus, st.FocusVisible, st.Active, st.Disabled,
+			st.Dark, st.ReducedMotion, st.MotionSafe, st.ForcedColors,
+			st.Starting, st.Exit,
+		} {
+			walk(sub)
+		}
+		for _, m := range []map[string]*Style{st.Rules, st.Themes, st.Container, st.Supports} {
+			for _, sub := range m {
+				walk(sub)
+			}
+		}
+	}
+	walk(&s)
 	return keys, rules
+}
+
+func (s Style) hasNestedSubStyles() bool {
+	return s.Sm != nil || s.Md != nil || s.Lg != nil || s.Xl != nil ||
+		s.BelowSm != nil || s.BelowMd != nil || s.BelowLg != nil || s.BelowXl != nil ||
+		s.Hover != nil || s.Focus != nil || s.FocusVisible != nil || s.Active != nil ||
+		s.Disabled != nil || s.Dark != nil || s.ReducedMotion != nil ||
+		s.MotionSafe != nil || s.ForcedColors != nil ||
+		s.Starting != nil || s.Exit != nil ||
+		len(s.Rules) > 0 || len(s.Themes) > 0 || len(s.Container) > 0 || len(s.Supports) > 0
 }
 
 // appendContainerQuery appends the @container query for a Container map key.

@@ -232,6 +232,12 @@ func (p *parser) parseChildren(el *ElementNode) ([]Node, error) {
 			p.advance()
 			savedPos, savedLine := p.pos, p.line
 			p.skipWhitespaceAndComments()
+			// A comment-only child has no value to render. Keep its offset for govex fmt.
+			if p.peek() == '}' && strings.TrimSpace(p.src[savedPos:p.pos]) != "" {
+				el.Comments = append(el.Comments, start)
+				p.advance()
+				continue
+			}
 			if strings.HasPrefix(p.src[p.pos:], "@go") {
 				gb, err := p.parseGoBlock()
 				if err != nil {

@@ -32,6 +32,7 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 	isNamed := false
 	isCSS := false
 	isWildcard := false
+	var listStart, listEnd int
 	if p.consume('*') {
 		if !isExport {
 			return GoxImport{}, p.errf("wildcard '*' is only supported with 'export'")
@@ -43,6 +44,7 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 		isWildcard = true
 	} else if p.consume('{') {
 		isNamed = true
+		listStart = p.pos
 		p.skipWhitespaceAndComments()
 		if p.peek() == '"' {
 			isCSS = true
@@ -89,6 +91,7 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 		if isExport && len(items) == 0 && len(files) == 0 {
 			return GoxImport{}, p.errf("expected at least one symbol or CSS file in export list")
 		}
+		listEnd = p.pos - 1
 	} else if p.peek() == '"' {
 		isCSS = true
 		f, err := p.readQuotedString()
@@ -115,6 +118,8 @@ func (p *parser) parseGoxImport() (GoxImport, error) {
 		Items:      items,
 		Files:      files,
 		Line:       line,
+		Start:      listStart,
+		End:        listEnd,
 	}, nil
 }
 

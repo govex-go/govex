@@ -7,7 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/newoxanamerym/GoVex/pkg/runtime"
+	"github.com/govex-go/govex/pkg/runtime"
 )
 
 var keywords = words(`break case chan const continue default defer else export fallthrough for from

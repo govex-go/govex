@@ -21,6 +21,7 @@ var reservedCompilerAliases = map[string]bool{
 	"io":        true,
 	"fmt":       true,
 	"strconv":   true,
+	"strings":   true,
 	"math":      true,
 	"json":      true,
 	"goxrt":     true,
@@ -54,7 +55,7 @@ func (c *compiler) ensureResolvedImport(preferredAlias, importPath string) strin
 			used[imp.Alias] = true
 			continue
 		}
-		used[path.Base(resolveBuiltinImport(imp.Path))] = true
+		used[path.Base(c.resolveGoImport(imp.Path))] = true
 	}
 
 	base := preferredAlias
@@ -122,6 +123,11 @@ func (c *compiler) emitImports() {
 		seen["strconv|strconv"] = true
 	}
 
+	if c.usesStrings {
+		c.buf.WriteString("\t\"strings\"\n")
+		seen["strings|strings"] = true
+	}
+
 	if c.usesMath {
 		c.buf.WriteString("\t\"math\"\n")
 		seen["math|math"] = true
@@ -161,7 +167,7 @@ func (c *compiler) emitImports() {
 	}
 
 	for _, imp := range c.file.GoImports {
-		resolvedPath := resolveBuiltinImport(imp.Path)
+		resolvedPath := c.resolveGoImport(imp.Path)
 		aliasKey := imp.Alias
 		if aliasKey == "" {
 			aliasKey = path.Base(resolvedPath)
@@ -207,6 +213,18 @@ func IsLegacyStylesImport(path string) bool {
 func resolveBuiltinImport(path string) string {
 	resolved, _ := ResolveBuiltinImport(path)
 	return resolved
+}
+
+func (c *compiler) resolveGoImport(impPath string) string {
+	if resolved, ok := ResolveBuiltinImport(impPath); ok {
+		return resolved
+	}
+	if c.opts.ModFile != nil {
+		if resolved, ok := c.opts.ModFile.ResolveGoModuleAlias(impPath); ok {
+			return resolved
+		}
+	}
+	return impPath
 }
 
 // validateAndResolveImports enforces Vex validation rules:

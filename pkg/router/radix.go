@@ -192,13 +192,17 @@ func (t *Tree) Mount(prefix string, sub *Tree, opts ...RouteOption) error {
 
 func (t *Tree) insert(pattern string, rec routeRecord) error {
 	segs := splitSegments(pattern)
-	cur := t.root
+	// Reject invalid catch-alls before creating nodes that would reserve
+	// parameter names even though the route was never registered.
 	for i, seg := range segs {
+		if _, catchAll, ok := parseParamSegment(seg); ok && catchAll && i != len(segs)-1 {
+			return fmt.Errorf("router: catch-all segment %q must be the final segment in %q", seg, pattern)
+		}
+	}
+	cur := t.root
+	for _, seg := range segs {
 		if name, isCatchAll, ok := parseParamSegment(seg); ok {
 			if isCatchAll {
-				if i != len(segs)-1 {
-					return fmt.Errorf("router: catch-all segment %q must be the final segment in %q", seg, pattern)
-				}
 				if cur.catchAllChild == nil {
 					cur.catchAllChild = &node{staticChildren: make(map[string]*node)}
 					cur.catchAllName = name

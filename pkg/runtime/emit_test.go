@@ -132,3 +132,50 @@ func TestContextMountClientEffectPersistenceAndOverride(t *testing.T) {
 		t.Fatalf("expected failed TryMountChild effects dropped, got %+v", fx)
 	}
 }
+
+func TestEffectScopeAvailableBeforeEffects(t *testing.T) {
+	var nilCtx *Context
+	if got := nilCtx.EffectScope(); got != "" {
+		t.Fatalf("nil context marker: %q", got)
+	}
+	ctx := &Context{}
+	root := ctx.EffectScope()
+	if root == "" {
+		t.Fatal("expected a root scope marker before any effect is registered")
+	}
+	if got := ctx.EffectRoot(); got != "" {
+		t.Fatalf("unexpected EffectRoot before registration: %q", got)
+	}
+	var child string
+	ctx.withScope("child", func() {
+		child = ctx.EffectScope()
+	})
+	if child == "" || child == root {
+		t.Fatalf("child marker = %q, root = %q", child, root)
+	}
+	ctx.ClientEffect("mount")
+	if got := ctx.EffectRoot(); got != root {
+		t.Fatalf("EffectRoot = %q, want scope marker %q", got, root)
+	}
+}
+
+func TestEffectRootFollowsComponentScope(t *testing.T) {
+	ctx := &Context{}
+	if got := ctx.EffectRoot(); got != "" {
+		t.Fatalf("unused root marker: %q", got)
+	}
+	ctx.ClientEffect("mount")
+	root := ctx.EffectRoot()
+	var child string
+	ctx.withScope("child", func() {
+		ctx.ClientEffectKey("mount", "child mount")
+		child = ctx.EffectRoot()
+	})
+	if root == "" || child == "" || root == child || ctx.EffectRoot() != root {
+		t.Fatalf("root and child markers: %q, %q", root, child)
+	}
+	effects := ctx.Effects()
+	if len(effects) != 2 || effects[0].Root != root || effects[1].Root != child {
+		t.Fatalf("effect markers do not match rendered scope: %+v", effects)
+	}
+}

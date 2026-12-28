@@ -23,16 +23,24 @@ type Server struct {
 	navImports      map[string]navigationImportEntry // URI -> imports for an open document
 	gopls           *goplsManager
 	watchDynamicReg bool
+	diagnosticQueue diagnosticsQueue
 }
 
 // NewServer creates a new LSP server reading from in and writing to out.
 func NewServer(in io.Reader, out io.Writer) *Server {
-	return &Server{
+	s := &Server{
 		in:    bufio.NewReader(in),
 		out:   out,
 		docs:  make(map[string]string),
 		gopls: newGoplsManager(),
 	}
+	var warned sync.Once
+	s.gopls.onNewerSDK = func(message string) {
+		warned.Do(func() {
+			s.sendNotification("window/showMessage", map[string]any{"type": 2, "message": message})
+		})
+	}
+	return s
 }
 
 type rpcMessage struct {
@@ -46,6 +54,7 @@ type rpcMessage struct {
 // Serve runs the main JSON-RPC message loop until EOF or exit.
 func (s *Server) Serve() error {
 	defer func() {
+		s.stopDiagnostics()
 		if s.gopls != nil {
 			s.gopls.CloseAll()
 		}
@@ -146,12 +155,14 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 		}
 
 	case "shutdown":
+		s.stopDiagnostics()
 		if s.gopls != nil {
 			s.gopls.CloseAll()
 		}
 		s.sendResponse(msg.ID, nil)
 
 	case "exit":
+		s.stopDiagnostics()
 		if s.gopls != nil {
 			s.gopls.CloseAll()
 		}
@@ -165,6 +176,7 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 			} `json:"textDocument"`
 		}
 		if json.Unmarshal(msg.Params, &p) == nil {
+			s.cancelDiagnostics(p.TextDocument.URI)
 			delete(s.navImports, p.TextDocument.URI)
 			s.docs[p.TextDocument.URI] = p.TextDocument.Text
 			s.syncShadow(p.TextDocument.URI, p.TextDocument.Text)
@@ -182,6 +194,7 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 		}
 		if json.Unmarshal(msg.Params, &p) == nil && len(p.ContentChanges) > 0 {
 			text := p.ContentChanges[len(p.ContentChanges)-1].Text
+			s.cancelDiagnostics(p.TextDocument.URI)
 			delete(s.navImports, p.TextDocument.URI)
 			s.docs[p.TextDocument.URI] = text
 			s.syncShadow(p.TextDocument.URI, text)
@@ -196,6 +209,7 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 		}
 		if json.Unmarshal(msg.Params, &p) == nil {
 			if text, ok := s.docs[p.TextDocument.URI]; ok {
+				s.cancelDiagnostics(p.TextDocument.URI)
 				s.syncShadow(p.TextDocument.URI, text)
 				s.publishDiagnostics(p.TextDocument.URI, text, true)
 			}
@@ -205,6 +219,7 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 		var p struct{ TextDocument struct{ URI string } }
 		if json.Unmarshal(msg.Params, &p) == nil && p.TextDocument.URI != "" {
 			uri := p.TextDocument.URI
+			s.cancelDiagnostics(uri)
 			delete(s.docs, uri)
 			delete(s.navImports, uri)
 			if s.gopls != nil {

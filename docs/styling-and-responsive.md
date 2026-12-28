@@ -40,7 +40,7 @@ Use the fields below for CSS declarations. Each accepts a string, and `Style.CSS
 | Margins | `Margin`, `MarginTop`, `MarginRight`, `MarginBottom`, `MarginLeft`, `ScrollMarginTop` |
 | Padding | `Padding`, `PaddingTop`, `PaddingRight`, `PaddingBottom`, `PaddingLeft` |
 | Borders | `Border`, `BorderTop`, `BorderRight`, `BorderBottom`, `BorderLeft`, `BorderColor`, `BorderCollapse`, `Radius` |
-| Color and effects | `Bg`, `BackgroundImage`, `BackgroundRepeat`, `BackgroundSize`, `BackgroundPosition`, `Color`, `Shadow`, `BackdropFilter`, `Filter`, `MixBlendMode`, `Isolation`, `Opacity`, `ClipPath`, `MaskImage`, `WebkitMaskImage` |
+| Color and effects | `Bg`, `BackgroundImage`, `BackgroundRepeat`, `BackgroundSize`, `BackgroundPosition`, `BackgroundClip`, `WebkitBackgroundClip`, `WebkitTextFillColor`, `Color`, `Shadow`, `BackdropFilter`, `Filter`, `MixBlendMode`, `Isolation`, `Opacity`, `ClipPath`, `MaskImage`, `WebkitMaskImage` |
 | SVG | `StrokeDasharray`, `StrokeDashoffset` |
 | Interaction | `Content`, `Cursor`, `PointerEvents`, `Visibility`, `UserSelect`, `Resize`, `Appearance`, `AccentColor`, `ListStyle` |
 | Outline | `Outline`, `OutlineColor`, `OutlineOffset` |
@@ -88,6 +88,10 @@ stickyHeader := styles.Style{
 | `Md *Style` | `@media (min-width: 768px) { .gx-... { ... } }` |
 | `Lg *Style` | `@media (min-width: 1024px) { .gx-... { ... } }` |
 | `Xl *Style` | `@media (min-width: 1280px) { .gx-... { ... } }` |
+| `BelowSm *Style` | `@media (max-width: 639px) { .gx-... { ... } }` |
+| `BelowMd *Style` | `@media (max-width: 767px) { .gx-... { ... } }` |
+| `BelowLg *Style` | `@media (max-width: 1023px) { .gx-... { ... } }` |
+| `BelowXl *Style` | `@media (max-width: 1279px) { .gx-... { ... } }` |
 | `Hover *Style` | `.gx-...:hover { ... }` |
 | `Focus *Style` | `.gx-...:focus { ... }` |
 | `FocusVisible *Style` | `.gx-...:focus-visible { ... }` |
@@ -109,7 +113,9 @@ stickyHeader := styles.Style{
 | `Container map[string]*Style` | `@container (min-width: ...) { .gx-... { ... } }` |
 | `Supports map[string]*Style` | `@supports (...) { .gx-... { ... } }` |
 
-Nested style blocks (`Dark`, `Themes`, `Sm`/`Md`/`Lg`/`Xl`, `Container`, `Supports`, `Rules`, `Hover`/`Focus`/..., `Starting`, `Exit`) can be stacked up to **12 levels deep**.
+Use `Md` for mobile-first layouts (768px and up) or `BelowMd` for desktop-first layouts (up to 767px). For example, `styles.Style{Display: "flex", BelowMd: &styles.Style{FlexDirection: "column"}}` stacks items on small screens. Each `Below*` rule stops one CSS pixel before its matching minimum. When several `Below*` rules match, the narrowest is emitted last.
+
+Nested style blocks (`Dark`, `Themes`, `Sm`/`Md`/`Lg`/`Xl`, `BelowSm`/`BelowMd`/`BelowLg`/`BelowXl`, `Container`, `Supports`, `Rules`, `Hover`/`Focus`/..., `Starting`, `Exit`) can be stacked up to **12 levels deep**.
 
 ### Example
 
@@ -154,7 +160,7 @@ layoutStyle := styles.Stack(styles.Px(16)) // column on mobile, row from md (768
   - `Px(n int)`, `Rem(n float64)`, `Pct(n float64)`.
   - `EdgeAll(v string)`, `EdgeXY(vertical, horizontal string)`, `Border(widthPx int, color string)`.
 - **Composition & conditional classes**:
-  - `base.Merge(override Style) Style` — copy-with composition that recursively merges sub-styles (`Sm`, `Md`, `Lg`, `Xl`, `Hover`, `Focus`, `Active`, `Dark`, `Container`, and `Extra`).
+  - `base.Merge(override Style) Style` — copy-with composition that recursively merges sub-styles (including both min- and max-width breakpoints, `Hover`, `Focus`, `Active`, `Dark`, `Container`, and `Extra`).
   - `Cx(classes ...string) string` — joins non-empty CSS class names cleanly (skipping blanks).
   - `If(cond bool, cls string) string` — returns `cls` when `cond` is true, `""` otherwise (e.g. `class={styles.Cx("seg-btn", styles.If(active, "active"))}`).
 - **Palette**: `styles.Colors` (`White`, `Black`, `Gray50`–`Gray900`, `Blue500`, `Blue600`, `Green600`, `Red600`).
@@ -184,6 +190,18 @@ var AnimatedCard = styles.Style{
 ```
 
 For multiple rules, use the slice field, for example `Keyframes: []styles.Keyframes{RiseKeyframes, FadeKeyframes}`. If both fields define the same name, `Keyframe` wins. `base.Merge(override)` collects rules in the resulting `Keyframes` slice, with the override winning by name.
+
+To share an animation across components or a loop, put the rule in a theme on the page's root style. Each child only needs the animation name and timing.
+
+```go
+var Page = styles.Style{
+    ThemeDefs: []styles.Theme{{Keyframes: []styles.Keyframes{RiseKeyframes}}},
+}
+
+var Card = styles.Style{Animation: "dm-rise .4s ease both"}
+```
+
+Keyframes are global in the resulting CSS, even on a named theme. They work without any theme variables. Within one style, an explicit `Keyframe` or `Keyframes` rule takes precedence over a theme rule with the same name. Across components, the first rule registered for that name wins for the render pass.
 
 ### Typed Custom Properties (`@property`)
 
@@ -220,6 +238,10 @@ var ToastStyle = styles.Style{
 ```
 
 ### Multi-Theme Palettes (`:root`, `[data-theme="..."]`, and `styles.Var`)
+
+Use `Order` for item ordering, `BackgroundImage` and `BackgroundRepeat` for backgrounds, and `TransitionBehavior` and `InterpolateSize` for transitions. Scroll containers support `ScrollbarWidth`, `ScrollbarColor`, `ScrollbarGutter`, `OverscrollBehavior` and `ScrollBehavior`.
+
+To opt into intrinsic size transitions globally, set `root.InterpolateSize = "allow-keywords"` on the theme returned by `styles.DefineRootVars` before adding it to `ThemeDefs`. Only `allow-keywords` and `numeric-only` are emitted on `:root`. Named themes ignore this field. A key called `interpolate-size` in the variables map still defines `--interpolate-size`.
 
 Define global CSS custom-property themes and reference them with `styles.Var(...)`. Attach them to a root style via `ThemeDefs` (or serialize them with `styles.CompileThemes(...)`), and override individual styles per theme via `Themes`:
 
@@ -330,7 +352,7 @@ go 1.22
 package theme
 
 import (
-    goxstyles "github.com/newoxanamerym/GoVex/pkg/styles"
+    goxstyles "github.com/govex-go/govex/pkg/styles"
 )
 
 var FadeIn = goxstyles.DefineKeyframes("fade-in", map[string]goxstyles.Style{
@@ -427,7 +449,7 @@ export component App() {
 
 ### 4. How GoVex resolves the SDK (no manual `replace` or `go mod tidy`)
 
-If your project has a root `go.mod` and a Go file imports `govex/styles` or `github.com/newoxanamerym/GoVex/pkg/...`, both `govex build` and `govex dev` set up the SDK even when you provide your own `main.go`.
+If your project has a root `go.mod` and a Go file imports `govex/styles` or `github.com/govex-go/govex/pkg/...`, both `govex build` and `govex dev` set up the SDK even when you provide your own `main.go`.
 
 1. GoVex extracts the SDK into `.gox/_sdk/` and generates the `govex` alias module in `.gox/_govex/`.
 2. GoVex writes a managed root `go.work` linking `.`, `./.gox/_sdk`, and `./.gox/_govex`. This lets `go build`, `go vet`, `go test`, and `gopls` resolve the imports offline.

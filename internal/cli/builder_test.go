@@ -319,7 +319,7 @@ import (
 
 export component App() {
     msg := fmt.Sprintf("Hello %s", "Portable GoX")
-    st := styles.Style{Bg: styles.Colors.Blue600, Color: styles.Colors.White}
+    st := styles.Style{Bg: styles.Colors.Blue600, Color: styles.Colors.White, BelowMd: &styles.Style{Padding: "8px"}}
     return (
         <div style={st} class="main"><h1>{msg}</h1></div>
     )

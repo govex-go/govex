@@ -8,6 +8,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/govex-go/govex/internal/modfile"
 )
 
 // shadowDoc is a line-preserving Go translation of a .gox file so `gopls` can provide
@@ -34,27 +36,48 @@ func (d shadowDoc) shadowColumn(line, char int) int {
 }
 
 var (
-	reModDecl         = regexp.MustCompile(`^(\s*)mod(\s+)([a-zA-Z_][a-zA-Z0-9_]*)`)
-	reComponent       = regexp.MustCompile(`^(\s*)(?:export\s+)?component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
-	reServerFunc      = regexp.MustCompile(`^(\s*)server\s+(func\s.*)$`)
-	reAppBlockStart   = regexp.MustCompile(`^\s*app\s*\{`)
-	reRoutesStart     = regexp.MustCompile(`^\s*(?:export\s+)?routes(?:\s+([a-zA-Z_][a-zA-Z0-9_]*))?\s*\{`)
-	reGuardStmt       = regexp.MustCompile(`^(\s*)guard(\s+)(.*)$`)
-	reStateTyped      = regexp.MustCompile(`^(\s*)state(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s+([^=]+)=\s*(.*)$`)
-	reStateInferred   = regexp.MustCompile(`^(\s*)state(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$`)
-	reDerivedTyped    = regexp.MustCompile(`^(\s*)derived(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s+([^=]+)=\s*(.*)$`)
-	reDerivedInferred = regexp.MustCompile(`^(\s*)derived(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$`)
-	reDerivedFlow     = regexp.MustCompile(`^(\s*)derived\s+flow(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$`)
-	reFlowDecl        = regexp.MustCompile(`^(\s*)flow(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$`)
-	reFromImport      = regexp.MustCompile(`^\s*from\s+"`)
-	reGoxStyleImp     = regexp.MustCompile(`"((?:govex|gox)/(?:pkg/)?(styles|runtime|server|router|flow))"`)
-	reJSTyped         = regexp.MustCompile(`@js\[([^\]]+)\]\(`)
-	reJSUntyped       = regexp.MustCompile(`@js\(`)
+	reModDecl            = regexp.MustCompile(`^(\s*)mod(\s+)([a-zA-Z_][a-zA-Z0-9_]*)`)
+	reComponent          = regexp.MustCompile(`^(\s*)(?:export\s+)?component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
+	reServerFunc         = regexp.MustCompile(`^(\s*)server\s+(func\s.*)$`)
+	reAppBlockStart      = regexp.MustCompile(`^\s*app\s*\{`)
+	reRoutesStart        = regexp.MustCompile(`^\s*(?:export\s+)?routes(?:\s+([a-zA-Z_][a-zA-Z0-9_]*))?\s*\{`)
+	reGuardStmt          = regexp.MustCompile(`^(\s*)guard(\s+)(.*)$`)
+	reStateTyped         = regexp.MustCompile(`^(\s*)state(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s+([^=]+)=\s*(.*)$`)
+	reStateInferred      = regexp.MustCompile(`^(\s*)state(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$`)
+	reDerivedTyped       = regexp.MustCompile(`^(\s*)derived(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s+([^=]+)=\s*(.*)$`)
+	reDerivedInferred    = regexp.MustCompile(`^(\s*)derived(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$`)
+	reDerivedFlow        = regexp.MustCompile(`^(\s*)derived\s+flow(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$`)
+	reFlowDecl           = regexp.MustCompile(`^(\s*)flow(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$`)
+	reFromImport         = regexp.MustCompile(`^\s*from\s+"`)
+	reSingleGoImport     = regexp.MustCompile(`^(\s*import\s+(?:(?:[a-zA-Z_][a-zA-Z0-9_]*|\.|_)\s+)?)"([^"]+)"`)
+	reGoImportBlockStart = regexp.MustCompile(`^\s*import\s*\(`)
+	reGoImportBlockLine  = regexp.MustCompile(`^(\s*(?:(?:[a-zA-Z_][a-zA-Z0-9_]*|\.|_)\s+)?)"([^"]+)"`)
+	reGoxStyleImp        = regexp.MustCompile(`"((?:govex|gox)/(?:pkg/)?(styles|runtime|server|router|flow))"`)
+	reJSTyped            = regexp.MustCompile(`@js\[([^\]]+)\]\(`)
+	reJSUntyped          = regexp.MustCompile(`@js\(`)
 )
 
 // buildShadowGo transforms a .gox file into a line-for-line Go file for `gopls`.
 // Every Go line preserves its exact line number (and tracks column delta if a prefix changed length).
 func buildShadowGo(goxText string) shadowDoc {
+	return buildShadowGoWithMod(goxText, nil)
+}
+
+func rewriteGoImportLine(line string, re *regexp.Regexp, mf *modfile.ModFile) string {
+	loc := re.FindStringSubmatchIndex(line)
+	if len(loc) < 6 {
+		return line
+	}
+	raw := line[loc[4]:loc[5]]
+	resolved, ok := mf.ResolveGoModuleAlias(raw)
+	if !ok {
+		return line
+	}
+	// loc[4]-1 .. loc[5]+1 includes the surrounding double quotes.
+	return line[:loc[4]-1] + fmt.Sprintf("%q", resolved) + line[loc[5]+1:]
+}
+
+func buildShadowGoWithMod(goxText string, mf *modfile.ModFile) shadowDoc {
 	lines := strings.Split(goxText, "\n")
 	out := make([]string, len(lines))
 	deltas := make(map[int]int)
@@ -72,12 +95,14 @@ func buildShadowGo(goxText string) shadowDoc {
 	inHTMLReturn := false
 	htmlParenDepth := 0
 	htmlExprBraceDepth := 0
+	htmlExprInRaw := false
 	inGoBlock := false
 	goBlockParenDepth := 0
 	goJSXTagKind := 0
 	goJSXElemDepth := 0
 	goJSXBraceDepth := 0
 	importDepth := 0
+	inGoImportBlock := false
 	inComponent := false
 	compBraceDepth := 0
 	updateCompBrace := func(s string) {
@@ -198,7 +223,17 @@ func buildShadowGo(goxText string) shadowDoc {
 			}
 
 			if htmlExprBraceDepth > 0 {
-				htmlExprBraceDepth += countBraceDelta(line)
+				wasInRaw := htmlExprInRaw
+				delta := countBraceDeltaRaw(line, &htmlExprInRaw)
+				if wasInRaw {
+					htmlExprBraceDepth += delta
+					if htmlExprBraceDepth <= 0 {
+						htmlExprBraceDepth = 0
+					}
+					out[i] = ""
+					continue
+				}
+				htmlExprBraceDepth += delta
 				if htmlExprBraceDepth <= 0 {
 					htmlExprBraceDepth = 0
 					out[i] = stripLastOuterJSXBrace(line)
@@ -212,12 +247,19 @@ func buildShadowGo(goxText string) shadowDoc {
 			if htmlParenDepth <= 0 {
 				inHTMLReturn = false
 				htmlExprBraceDepth = 0
+				htmlExprInRaw = false
 				out[i] = "}"
 				continue
 			}
 
-			if delta := countBraceDelta(line); delta > 0 {
+			rawState := false
+			if delta := countBraceDeltaRaw(line, &rawState); delta > 0 {
 				htmlExprBraceDepth = delta
+				htmlExprInRaw = rawState
+				if htmlExprInRaw {
+					out[i] = extractGoExprStatements(line)
+					continue
+				}
 				if arrowLine, ok := rewriteMultilineArrowStart(line); ok {
 					out[i] = arrowLine
 					continue
@@ -276,17 +318,40 @@ func buildShadowGo(goxText string) shadowDoc {
 			continue
 		}
 
-		// 5. Rewrite shorthand `govex/styles` / `gox/styles` -> full module path
-		if reGoxStyleImp.MatchString(line) {
-			line = reGoxStyleImp.ReplaceAllStringFunc(line, func(match string) string {
-				sub := reGoxStyleImp.FindStringSubmatch(match)
-				if len(sub) >= 3 {
-					return fmt.Sprintf(`"github.com/govex-go/govex/pkg/%s"`, sub[2])
+		// 5. Rewrite shorthand `govex/styles` / `gox/styles` and extension Go import aliases
+		if !inComponent {
+			origLine := line
+			if inGoImportBlock {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, ")") {
+					inGoImportBlock = false
+				} else if mf != nil {
+					line = rewriteGoImportLine(line, reGoImportBlockLine, mf)
 				}
-				return match
-			})
-			out[i] = line
-			continue
+			} else if reGoImportBlockStart.MatchString(line) {
+				if !strings.Contains(line, ")") {
+					inGoImportBlock = true
+				} else if mf != nil {
+					if openIdx := strings.IndexByte(line, '('); openIdx >= 0 {
+						line = line[:openIdx+1] + rewriteGoImportLine(line[openIdx+1:], reGoImportBlockLine, mf)
+					}
+				}
+			} else if mf != nil {
+				line = rewriteGoImportLine(line, reSingleGoImport, mf)
+			}
+			if reGoxStyleImp.MatchString(line) {
+				line = reGoxStyleImp.ReplaceAllStringFunc(line, func(match string) string {
+					sub := reGoxStyleImp.FindStringSubmatch(match)
+					if len(sub) >= 3 {
+						return fmt.Sprintf(`"github.com/govex-go/govex/pkg/%s"`, sub[2])
+					}
+					return match
+				})
+			}
+			if line != origLine {
+				out[i] = line
+				continue
+			}
 		}
 
 		// 6b. `server func Name(...)` -> `func Name(...)` (drop the `server ` prefix, keep columns tracked)
@@ -534,6 +599,45 @@ func countBraceDelta(s string) int {
 		} else if ch == '}' {
 			delta--
 		}
+	}
+	return delta
+}
+
+// countBraceDeltaRaw counts { and } outside comments and string literals,
+// carrying raw backtick string state across lines.
+func countBraceDeltaRaw(s string, inRaw *bool) int {
+	delta := 0
+	inStr := byte(0)
+	if inRaw != nil && *inRaw {
+		inStr = '`'
+	}
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if inStr != 0 {
+			if ch == '\\' && inStr != '`' {
+				i++
+				continue
+			}
+			if ch == inStr {
+				inStr = 0
+			}
+			continue
+		}
+		if ch == '/' && i+1 < len(s) && s[i+1] == '/' {
+			break
+		}
+		if ch == '"' || ch == '\'' || ch == '`' {
+			inStr = ch
+			continue
+		}
+		if ch == '{' {
+			delta++
+		} else if ch == '}' {
+			delta--
+		}
+	}
+	if inRaw != nil {
+		*inRaw = inStr == '`'
 	}
 	return delta
 }

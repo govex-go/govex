@@ -3,7 +3,7 @@ package play
 import (
 	"fmt"
 
-	"github.com/newoxanamerym/GoVex/pkg/flow"
+	"github.com/govex-go/govex/pkg/flow"
 )
 
 const WallRows, WallCols = 12, 20

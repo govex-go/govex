@@ -96,6 +96,7 @@ type GoxImport struct {
 	Items      []ImportItem
 	Files      []string
 	Line       int
+	Start, End int // Byte offsets of the contents between braces, excluding the braces.
 }
 
 // ImportItem is a single imported or re-exported symbol with an optional alias.
@@ -218,7 +219,7 @@ type ElementNode struct {
 	Start, End int   // Source byte offsets, end exclusive.
 	OpenClose  int   // Offset of > or /> in the opening tag.
 	Close      int   // Offset of </ in a paired element.
-	Comments   []int // Child HTML comment offsets.
+	Comments   []int // Child HTML and JSX comment offsets.
 }
 
 func (*ElementNode) nodeKind() string { return "element" }

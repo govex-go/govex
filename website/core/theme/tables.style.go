@@ -1,6 +1,6 @@
 package theme
 
-import "github.com/newoxanamerym/GoVex/pkg/styles"
+import "github.com/govex-go/govex/pkg/styles"
 
 // Table, severity badge, and responsive records styles (migrated from tables.css).
 var (

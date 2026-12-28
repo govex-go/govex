@@ -62,6 +62,19 @@ func Doctor(projectDir string) int {
 		results = append(results, check())
 	}
 
+	hasFail := printDoctorResults(results)
+	if hasFail && !hasModFile(abs) {
+		if _, err := os.Stat(filepath.Join(abs, "go.mod")); err != nil {
+			fmt.Println("  hint: not in a GoVex project directory; run `govex doctor --preflight` to check your environment")
+		}
+	}
+	if hasFail {
+		return 1
+	}
+	return 0
+}
+
+func printDoctorResults(results []checkResult) bool {
 	hasFail := false
 	for _, r := range results {
 		tag := "[OK]"
@@ -74,11 +87,7 @@ func Doctor(projectDir string) int {
 		}
 		fmt.Printf("  %s %s\n", tag, r.label)
 	}
-
-	if hasFail {
-		return 1
-	}
-	return 0
+	return hasFail
 }
 
 func checkGoVersion() checkResult {

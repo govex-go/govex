@@ -18,6 +18,7 @@ type Style struct {
 	FlexShrink     string
 	AlignSelf      string
 	JustifySelf    string
+	Order          string
 	GridCols       string
 
 	GridTemplateColumns string
@@ -35,19 +36,24 @@ type Style struct {
 	MaxHeight string
 
 	// Positioning, stacking and box model.
-	Position    string
-	Inset       string
-	Top         string
-	Right       string
-	Bottom      string
-	Left        string
-	ZIndex      string
-	Overflow    string
-	OverflowX   string
-	OverflowY   string
-	BoxSizing   string
-	ObjectFit   string
-	AspectRatio string
+	Position           string
+	Inset              string
+	Top                string
+	Right              string
+	Bottom             string
+	Left               string
+	ZIndex             string
+	Overflow           string
+	OverflowX          string
+	OverflowY          string
+	ScrollbarWidth     string
+	ScrollbarColor     string
+	ScrollbarGutter    string
+	OverscrollBehavior string
+	ScrollBehavior     string
+	BoxSizing          string
+	ObjectFit          string
+	AspectRatio        string
 
 	Margin          string
 	MarginTop       string
@@ -61,73 +67,119 @@ type Style struct {
 	PaddingBottom   string
 	PaddingLeft     string
 
-	Bg                 string
-	BackgroundImage    string
-	BackgroundRepeat   string
-	BackgroundSize     string
-	BackgroundPosition string
-	Color              string
-	Border             string
-	BorderTop          string
-	BorderRight        string
-	BorderBottom       string
-	BorderLeft         string
-	BorderColor        string
-	BorderCollapse     string
-	Radius             string
-	Shadow             string
-	BackdropFilter     string
-	Filter             string
-	MixBlendMode       string
-	Isolation          string
-	Opacity            string
-	Content            string
-	Cursor             string
-	PointerEvents      string
-	Visibility         string
-	UserSelect         string
-	Outline            string
-	OutlineColor       string
-	OutlineOffset      string
-	Resize             string
-	Appearance         string
-	AccentColor        string
-	ListStyle          string
-	Transform          string
-	TransformOrigin    string
-	TransformStyle     string
-	Perspective        string
-	BackfaceVisibility string
-	Transition         string
-	TransitionBehavior string
-	Animation          string
-	AnimationTimeline  string
-	AnimationRange     string
-	WillChange         string
-
-	FontFamily          string
-	FontSize            string
-	FontWeight          string
-	FontStyle           string
-	FontVariantNumeric  string
-	TextAlign           string
-	TextDecoration      string
-	TextDecorationColor string
-	TextUnderlineOffset string
-	TextTransform       string
-	TextShadow          string
-	WhiteSpace          string
-	TextOverflow        string
-	OverflowWrap        string
-	WordBreak           string
-	LineHeight          string
-	LetterSpacing       string
-	VerticalAlign       string
-	ClipPath            string
-	MaskImage           string
-	WebkitMaskImage     string
-	StrokeDasharray     string
-	StrokeDashoffset    string
+	Bg                   string
+	BackgroundImage      string
+	BackgroundRepeat     string
+	BackgroundSize       string
+	BackgroundPosition   string
+	Color                string
+	Border               string
+	BorderTop            string
+	BorderRight          string
+	BorderBottom         string
+	BorderLeft           string
+	BorderColor          string
+	BorderCollapse       string
+	Radius               string
+	Shadow               string
+	BackdropFilter       string
+	Filter               string
+	MixBlendMode         string
+	Isolation            string
+	Opacity              string
+	Content              string
+	Cursor               string
+	PointerEvents        string
+	Visibility           string
+	UserSelect           string
+	Outline              string
+	OutlineColor         string
+	OutlineOffset        string
+	Resize               string
+	Appearance           string
+	AccentColor          string
+	ListStyle            string
+	Transform            string
+	TransformOrigin      string
+	TransformStyle       string
+	Perspective          string
+	BackfaceVisibility   string
+	Transition           string
+	TransitionBehavior   string
+	Animation            string
+	AnimationTimeline    string
+	AnimationRange       string
+	WillChange           string
+	Bg                   string
+	BackgroundImage      string
+	BackgroundRepeat     string
+	BackgroundSize       string
+	BackgroundPosition   string
+	BackgroundClip       string
+	WebkitBackgroundClip string
+	WebkitTextFillColor  string
+	Color                string
+	Border               string
+	BorderTop            string
+	BorderRight          string
+	BorderBottom         string
+	BorderLeft           string
+	BorderColor          string
+	BorderCollapse       string
+	Radius               string
+	Shadow               string
+	BackdropFilter       string
+	Filter               string
+	MixBlendMode         string
+	Isolation            string
+	Opacity              string
+	Content              string
+	Cursor               string
+	PointerEvents        string
+	Visibility           string
+	UserSelect           string
+	Outline              string
+	OutlineColor         string
+	OutlineOffset        string
+	Resize               string
+	Appearance           string
+	AccentColor          string
+	ListStyle            string
+	Transform            string
+	TransformOrigin      string
+	TransformStyle       string
+	Perspective          string
+	BackfaceVisibility   string
+	Transition           string
+	TransitionBehavior   string
+	InterpolateSize      string
+	Animation            string
+	AnimationTimeline    string
+	AnimationRange       string
+	WillChange           string
+	FontFamily           string
+	FontSize             string
+	FontWeight           string
+	FontStyle            string
+	FontVariantNumeric   string
+	TextAlign            string
+	TextDecoration       string
+	TextDecorationColor  string
+	TextUnderlineOffset  string
+	TextTransform        string
+	TextShadow           string
+	WhiteSpace           string
+	TextOverflow         string
+	OverflowWrap         string
+	WordBreak            string
+	LineHeight           string
+	LetterSpacing        string
+	VerticalAlign        string
+	ClipPath             string
+	MaskImage            string
+	WebkitMaskImage      string
+	StrokeDasharray      string
+	StrokeDashoffset     string
 
 	ScrollbarWidth     string
 	ScrollbarColor     string
@@ -144,6 +196,12 @@ type Style struct {
 	Md *Style
 	Lg *Style
 	Xl *Style
+
+	// Desktop-first overrides (@media max-width: 639px, 767px, 1023px, 1279px).
+	BelowSm *Style
+	BelowMd *Style
+	BelowLg *Style
+	BelowXl *Style
 
 	// Interactive pseudo-states, accessibility, and dark mode.
 	Hover         *Style
@@ -205,8 +263,12 @@ func (s Style) CSS() string {
 
 // appendCSS appends the declarations returned by CSS to dst and returns the extended slice.
 func (s *Style) appendCSS(dst []byte) []byte {
+	// Property names passed to writeProp below are hardcoded ASCII
+	// literals, already known safe — only the value needs validating.
+	// Dynamic names coming from s.Extra keep full validation in
+	// appendCSSProp.
 	writeProp := func(k, v string) {
-		if v == "" || !isSafeCSSPropName(k) || !isSafeCSSValue(v) {
+		if v == "" || !isSafeCSSValue(v) {
 			return
 		}
 		dst = append(dst, k...)
@@ -226,6 +288,7 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("flex-shrink", s.FlexShrink)
 	writeProp("align-self", s.AlignSelf)
 	writeProp("justify-self", s.JustifySelf)
+	writeProp("order", s.Order)
 	gridCols := s.GridCols
 	if s.GridTemplateColumns != "" {
 		gridCols = s.GridTemplateColumns
@@ -254,6 +317,11 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("overflow", s.Overflow)
 	writeProp("overflow-x", s.OverflowX)
 	writeProp("overflow-y", s.OverflowY)
+	writeProp("scrollbar-width", s.ScrollbarWidth)
+	writeProp("scrollbar-color", s.ScrollbarColor)
+	writeProp("scrollbar-gutter", s.ScrollbarGutter)
+	writeProp("overscroll-behavior", s.OverscrollBehavior)
+	writeProp("scroll-behavior", s.ScrollBehavior)
 	writeProp("box-sizing", s.BoxSizing)
 	writeProp("object-fit", s.ObjectFit)
 	writeProp("aspect-ratio", s.AspectRatio)
@@ -275,6 +343,9 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("background-repeat", s.BackgroundRepeat)
 	writeProp("background-size", s.BackgroundSize)
 	writeProp("background-position", s.BackgroundPosition)
+	writeProp("background-clip", s.BackgroundClip)
+	writeProp("-webkit-background-clip", s.WebkitBackgroundClip)
+	writeProp("-webkit-text-fill-color", s.WebkitTextFillColor)
 	writeProp("color", s.Color)
 	writeProp("border", s.Border)
 	writeProp("border-top", s.BorderTop)
@@ -309,6 +380,7 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("backface-visibility", s.BackfaceVisibility)
 	writeProp("transition", s.Transition)
 	writeProp("transition-behavior", s.TransitionBehavior)
+	writeProp("interpolate-size", s.InterpolateSize)
 	writeProp("animation", s.Animation)
 	writeProp("animation-timeline", s.AnimationTimeline)
 	writeProp("animation-range", s.AnimationRange)
@@ -343,10 +415,8 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("scrollbar-gutter", s.ScrollbarGutter)
 	writeProp("overscroll-behavior", s.OverscrollBehavior) // novo
 	writeProp("scroll-behavior", s.ScrollBehavior)         // novo
-	writeProp("interpolate-size", s.InterpolateSize)
 
 	writeProp("container-type", s.ContainerType)
-	writeProp("container-name", s.ContainerName)
 
 	if len(s.Extra) > 0 {
 		dst = s.appendExtraCSS(dst)
@@ -391,13 +461,7 @@ func (s *Style) appendExtraCSS(dst []byte) []byte {
 // dark-mode overrides, reduced-motion rules, starting/exit styles, themes, container/supports
 // queries, @property rules, or keyframes requiring stylesheet injection.
 func (s Style) HasRules() bool {
-	return s.Sm != nil || s.Md != nil || s.Lg != nil || s.Xl != nil ||
-		s.Hover != nil || s.Focus != nil || s.FocusVisible != nil || s.Active != nil ||
-		s.Disabled != nil || s.Dark != nil || s.ReducedMotion != nil ||
-		s.MotionSafe != nil || s.ForcedColors != nil ||
-		s.Starting != nil || s.Exit != nil ||
-		len(s.Rules) > 0 || len(s.Themes) > 0 || len(s.ThemeDefs) > 0 ||
-		len(s.Container) > 0 || len(s.Supports) > 0 ||
+	return s.hasNestedSubStyles() || len(s.ThemeDefs) > 0 ||
 		s.Property != nil || len(s.Properties) > 0 ||
 		s.Keyframe != nil || len(s.Keyframes) > 0
 }

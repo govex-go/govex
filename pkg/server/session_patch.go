@@ -151,6 +151,7 @@ func (s *wsSession) pushPatch() {
 			Dark:      darkPtr,
 			Events:    events,
 			Effects:   effectsPtr,
+			DevTools:  s.buildDevToolsSnapshot(len(nextHTML), len(effects)),
 		})
 		return
 	}
@@ -187,6 +188,7 @@ func (s *wsSession) pushPatch() {
 		Dark:      darkPtr,
 		Events:    events,
 		Effects:   effectsPtr,
+		DevTools:  s.buildDevToolsSnapshot(len(nextHTML), len(effects)),
 	}
 	s.lastEffects = effects
 	if msg.Ack > s.lastSentAck {
@@ -212,6 +214,18 @@ func (s *wsSession) pushPatch() {
 	}
 
 	s.sendJSON(msg)
+}
+
+func (s *wsSession) buildDevToolsSnapshot(patchBytes, effectsCount int) *devToolsSnapshot {
+	scopes := s.rtCtx.ScopeTimings()
+	if scopes == nil {
+		return nil
+	}
+	return &devToolsSnapshot{
+		Scopes:     scopes,
+		PatchBytes: patchBytes,
+		Effects:    effectsCount,
+	}
 }
 
 func equalClientEffects(a, b []goxrt.ClientEffect) bool {

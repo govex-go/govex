@@ -301,6 +301,95 @@ func TestIsolationMaskAndMediaRules(t *testing.T) {
 	if merged.ForcedColors == nil || merged.ForcedColors.Outline != "2px solid Highlight" || merged.ForcedColors.BorderColor != "ButtonText" {
 		t.Fatalf("expected ForcedColors merged, got %+v", merged.ForcedColors)
 	}
+	// Mutating cloned sub-styles must not affect the original style.
+	merged.MotionSafe.Animation = "none"
+	if s.MotionSafe.Animation != "pulse 2s infinite" {
+		t.Fatalf("expected cloneStyle to deep-copy MotionSafe, original mutated to %q", s.MotionSafe.Animation)
+	}
+	mergedOnly := (Style{}).Merge(s)
+	mergedOnly.ForcedColors.Outline = "none"
+	if s.ForcedColors.Outline != "2px solid Highlight" {
+		t.Fatalf("expected cloneStyle to deep-copy ForcedColors, original mutated to %q", s.ForcedColors.Outline)
+	}
+}
+
+func TestBelowBreakpoints(t *testing.T) {
+	s := Style{
+		BelowSm: &Style{Gap: "4px"},
+		BelowMd: &Style{Gap: "8px"},
+		BelowLg: &Style{Gap: "12px"},
+		BelowXl: &Style{Gap: "16px"},
+	}
+	cls, css := s.CompileClass()
+	want := "@media (max-width: 1279px){." + cls + "{gap:16px;}}\n" +
+		"@media (max-width: 1023px){." + cls + "{gap:12px;}}\n" +
+		"@media (max-width: 767px){." + cls + "{gap:8px;}}\n" +
+		"@media (max-width: 639px){." + cls + "{gap:4px;}}\n"
+	if cls == "" || css != want {
+		t.Fatalf("got %q, want widest to narrowest %q", css, want)
+	}
+
+	merged := s.Merge(Style{BelowMd: &Style{Color: "red"}})
+	other, rules := merged.CompileClass()
+	if other == cls || !strings.Contains(rules, "@media (max-width: 767px){."+other+"{gap:8px;color:red;}") {
+		t.Fatalf("missing merged override or stale class: %s", rules)
+	}
+}
+
+func TestNestedBelowBreakpoint(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	s := Style{Hover: &Style{BelowSm: &Style{Color: "red", Keyframe: &fade}}}
+	clone := s.Merge(Style{})
+	clone.Hover.BelowSm.Color = "blue"
+	cls, css := s.CompileClass()
+	if !strings.Contains(css, "@media (max-width: 639px){."+cls+":hover{color:red;}") {
+		t.Fatalf("missing or mutated nested rule: %s", css)
+	}
+	keys, _ := (Style{BelowSm: s.Hover.BelowSm}).CompileAtRules()
+	if len(keys) != 1 || keys[0] != "@keyframes fade" {
+		t.Fatalf("missing breakpoint keyframes: %v", keys)
+	}
+}
+
+func TestCompileAtRulesCollectsNestedSubStyles(t *testing.T) {
+	fade := DefineKeyframes("rmFade", map[string]Style{
+		"from": {Opacity: "0"},
+		"to":   {Opacity: "1"},
+	})
+	s := Style{
+		Color: "inherit",
+		ReducedMotion: &Style{
+			Animation: "rmFade 0.2s ease both",
+			Keyframes: []Keyframes{fade},
+		},
+	}
+	keys, rules := s.CompileAtRules()
+	if len(keys) != 1 || keys[0] != "@keyframes rmFade" || !strings.Contains(rules[0], "@keyframes rmFade") {
+		t.Fatalf("expected @keyframes rmFade collected from ReducedMotion, got keys=%v rules=%v", keys, rules)
+	}
+}
+
+func TestBackgroundClipAndWebkitTextFill(t *testing.T) {
+	s := Style{
+		Bg:                   "linear-gradient(90deg, #fbbf24, #fde68a)",
+		BackgroundClip:       "text",
+		WebkitBackgroundClip: "text",
+		WebkitTextFillColor:  "transparent",
+	}
+	inline := s.CSS()
+	for _, want := range []string{
+		"background-clip:text;",
+		"-webkit-background-clip:text;",
+		"-webkit-text-fill-color:transparent;",
+	} {
+		if !strings.Contains(inline, want) {
+			t.Errorf("missing %q in inline CSS: %s", want, inline)
+		}
+	}
+	merged := (Style{}).Merge(s)
+	if merged.BackgroundClip != "text" || merged.WebkitBackgroundClip != "text" || merged.WebkitTextFillColor != "transparent" {
+		t.Fatalf("unexpected merged gradient text fields: %+v", merged)
+	}
 }
 
 func TestMergeModernCSSFields(t *testing.T) {
@@ -439,5 +528,117 @@ func TestAdvancedAnimationAndSVGProps(t *testing.T) {
 		merged.WillChange != "opacity" || merged.StrokeDasharray != "100" ||
 		merged.StrokeDashoffset != "0" {
 		t.Fatalf("unexpected Merge() result: %+v", merged)
+	}
+}
+
+func TestModernStyleFields(t *testing.T) {
+	s := Style{
+		Order: "1", BackgroundImage: "url(icon.svg)", BackgroundRepeat: "no-repeat",
+		TransitionBehavior: "allow-discrete", InterpolateSize: "allow-keywords",
+		ScrollbarWidth: "thin", ScrollbarColor: "blue white", ScrollbarGutter: "stable",
+		OverscrollBehavior: "contain", ScrollBehavior: "smooth",
+	}
+	want := "order:1;scrollbar-width:thin;scrollbar-color:blue white;scrollbar-gutter:stable;" +
+		"overscroll-behavior:contain;scroll-behavior:smooth;background-image:url(icon.svg);" +
+		"background-repeat:no-repeat;transition-behavior:allow-discrete;interpolate-size:allow-keywords;"
+	for _, style := range []Style{s, s.Merge(Style{}), (Style{}).Merge(s)} {
+		if got := style.CSS(); got != want {
+			t.Fatalf("CSS() = %q, want %q", got, want)
+		}
+	}
+	if got := s.Merge(Style{Order: "2"}).CSS(); !strings.HasPrefix(got, "order:2;") {
+		t.Fatalf("order override missing in %q", got)
+	}
+}
+
+func TestRootInterpolateSize(t *testing.T) {
+	root := DefineRootVars(map[string]string{"interpolate-size": "token"})
+	root.InterpolateSize = "allow-keywords"
+	if got := root.CSS(); got != ":root{--interpolate-size:token;interpolate-size:allow-keywords;}\n" {
+		t.Fatalf("custom property collision: %q", got)
+	}
+	base := Style{ThemeDefs: []Theme{root}}
+	override := Theme{InterpolateSize: "numeric-only"}
+	if got := override.CSS(); got != ":root{interpolate-size:numeric-only;}\n" {
+		t.Fatalf("standalone root declaration: %q", got)
+	}
+	merged := base.Merge(Style{ThemeDefs: []Theme{override}})
+	if got := merged.ThemeDefs[0].CSS(); got != ":root{--interpolate-size:token;interpolate-size:numeric-only;}\n" {
+		t.Fatalf("merged root: %q", got)
+	}
+	for _, th := range []Theme{
+		{Name: "ocean", InterpolateSize: "allow-keywords"},
+		{InterpolateSize: "unknown"},
+		{InterpolateSize: "allow-keywords;color:red"},
+	} {
+		if got := th.CSS(); got != "" {
+			t.Fatalf("unexpected declaration: %q", got)
+		}
+	}
+}
+
+func TestThemeKeyframes(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	root := Theme{Keyframes: []Keyframes{fade}}
+	ocean := DefineTheme("ocean", map[string]string{"accent": "blue"})
+	ocean.Keyframes = []Keyframes{fade}
+	const rule = "@keyframes fade{to{opacity:1;}}\n"
+
+	if got := root.CSS(); got != rule {
+		t.Fatalf("keyframes without variables: %q", got)
+	}
+	if got := CompileThemes(root, ocean); strings.Count(got, rule) != 1 || !strings.Contains(got, `[data-theme="ocean"]{--accent:blue;}`) {
+		t.Fatalf("expected one shared animation and the ocean palette: %q", got)
+	}
+	s := Style{ThemeDefs: []Theme{root, ocean}, Keyframe: &fade}
+	keys, rules := s.CompileAtRules()
+	if len(keys) != 2 || strings.Count(strings.Join(rules, ""), rule) != 1 {
+		t.Fatalf("expected one palette and one animation, got %v %v", keys, rules)
+	}
+	nested := Style{Hover: &Style{ThemeDefs: []Theme{root}}}
+	keys, rules = nested.CompileAtRules()
+	if len(keys) != 1 || keys[0] != "@keyframes fade" || rules[0] != rule {
+		t.Fatalf("unexpected nested rules: %v %v", keys, rules)
+	}
+	keys, _ = nested.CompileAtRulesIfMissing(func(key string) bool { return key == "@keyframes fade" })
+	if len(keys) != 0 {
+		t.Fatalf("re-emitted a registered animation: %v", keys)
+	}
+}
+
+func TestThemeKeyframesUseIndependentRuleKeys(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	dim := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "0.5"}})
+	invalid := Theme{Name: "bad;name", Keyframes: []Keyframes{dim}}
+	if got := invalid.CSS(); got != "" {
+		t.Fatalf("invalid theme emitted %q", got)
+	}
+	root := Theme{Vars: map[string]string{"ink": "blue"}, Keyframes: []Keyframes{fade}}
+	s := Style{ThemeDefs: []Theme{invalid, root}}
+	keys, rules := s.CompileAtRulesIfMissing(func(key string) bool { return key == "@theme :root" })
+	if len(keys) != 1 || keys[0] != "@keyframes fade" || rules[0] != fade.CSS() {
+		t.Fatalf("a cached palette must not hide new keyframes: %v %v", keys, rules)
+	}
+	s.Keyframe = &dim
+	_, rules = s.CompileAtRules()
+	if got := strings.Join(rules, ""); !strings.Contains(got, dim.CSS()) || strings.Contains(got, fade.CSS()) {
+		t.Fatalf("expected the style's explicit keyframe to win, got %q", got)
+	}
+}
+
+func TestMergeThemeKeyframes(t *testing.T) {
+	fade := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "1"}})
+	dim := DefineKeyframes("fade", map[string]Style{"to": {Opacity: "0.5"}})
+	base := Style{ThemeDefs: []Theme{{Keyframes: []Keyframes{fade}}}}
+	override := Style{ThemeDefs: []Theme{{Keyframes: []Keyframes{dim}}}}
+	merged := base.Merge(override)
+	nested := Style{Hover: &base}.Merge(Style{})
+	fade.Steps["to"] = Style{Opacity: "0"}
+	dim.Steps["to"] = Style{Opacity: "0"}
+	if got := merged.ThemeDefs[0].CSS(); got != "@keyframes fade{to{opacity:0.5;}}\n" {
+		t.Fatalf("expected an independent copy of the override, got %q", got)
+	}
+	if got := nested.Hover.ThemeDefs[0].CSS(); got != "@keyframes fade{to{opacity:1;}}\n" {
+		t.Fatalf("nested theme shared keyframe steps: %q", got)
 	}
 }

@@ -17,7 +17,7 @@ By default, a flow is **session-isolated**: each connected browser tab has its o
 ```go
 package store
 
-import "github.com/newoxanamerym/GoVex/pkg/flow"
+import "github.com/govex-go/govex/pkg/flow"
 
 type CartState struct {
     Items []string

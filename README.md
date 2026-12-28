@@ -10,21 +10,21 @@
   <a href="https://govex-website.onrender.com">Website</a> ·
   <a href="docs/getting-started.md">Docs</a> ·
   <a href="#examples">Examples</a> ·
-  <a href="https://github.com/newoxanamerym/GoVex/discussions">Discussions</a> ·
+  <a href="https://github.com/govex-go/govex/discussions">Discussions</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0057FF" /></a>
   <img alt="Go 1.22+" src="https://img.shields.io/badge/go-1.22%2B-00ADD8" />
-  <a href="https://github.com/newoxanamerym/GoVex/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/newoxanamerym/GoVex/actions/workflows/ci.yml/badge.svg?branch=master" /></a>
-  <a href="https://github.com/newoxanamerym/GoVex/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/newoxanamerym/GoVex?color=0057FF" /></a>
+  <a href="https://github.com/govex-go/govex/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/govex-go/govex/actions/workflows/ci.yml/badge.svg?branch=master" /></a>
+  <a href="https://github.com/govex-go/govex/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/govex-go/govex?color=0057FF" /></a>
   <img alt="Status: experimental" src="https://img.shields.io/badge/status-experimental-orange" />
-  <a href="https://github.com/newoxanamerym/GoVex/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/newoxanamerym/GoVex?style=social" /></a>
+  <a href="https://github.com/govex-go/govex/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/govex-go/govex?style=social" /></a>
 </p>
 
 <p align="center">
-  <em>Help us reach more Go developers and grow the GoVex community. <a href="https://github.com/newoxanamerym/GoVex">Star this repo!</a></em>
+  <em>Help us reach more Go developers and grow the GoVex community. <a href="https://github.com/govex-go/govex">Star this repo!</a></em>
 </p>
 
 ![Write the whole web app in Go. Components, state and styles in Go. One binary to ship. No Node.js to install.](docs/media/readme/hero.png)
@@ -45,19 +45,19 @@ You need [Go 1.22 or newer](https://go.dev/dl/).
 Install `govex` with the install script (Linux/macOS):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/newoxanamerym/GoVex/master/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/govex-go/govex/master/scripts/install.sh | sh
 ```
 
 Or on Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/newoxanamerym/GoVex/master/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/govex-go/govex/master/scripts/install.ps1 | iex
 ```
 
 Or install via Go:
 
 ```bash
-go install github.com/newoxanamerym/GoVex/cmd/govex@latest
+go install github.com/govex-go/govex/cmd/govex@latest
 ```
 
 Then create and run your first app:
@@ -73,7 +73,7 @@ Open http://localhost:3000 and edit `core/pages/Home.gox`. Each save rebuilds th
 
 ![Pulse dashboard built with GoVex and govex-icons installed via govex add, shown side-by-side with its .gox source.](https://github.com/user-attachments/assets/e1fc8cfd-995b-4876-bdcb-023663dbcedc)
 
-_Pulse dashboard built with GoVex and [`govex-icons`](https://github.com/newoxanamerym/govex-icons) installed via `govex add`._
+_Pulse dashboard built with GoVex and [`govex-icons`](https://github.com/govex-go/govex-icons) installed via `govex add`._
 
 When you are ready to ship:
 
@@ -81,7 +81,7 @@ When you are ready to ship:
 govex build my-app
 ```
 
-That writes one binary to `my-app/dist`. You can also download the CLI from [Releases](https://github.com/newoxanamerym/GoVex/releases), and [Getting Started](docs/getting-started.md) covers VS Code and every command.
+That writes one binary to `my-app/dist`. You can also download the CLI from [Releases](https://github.com/govex-go/govex/releases), and [Getting Started](docs/getting-started.md) covers VS Code and every command.
 
 ## Your first component
 
@@ -246,7 +246,7 @@ The first page arrives as plain HTML. After that a small script, about 9 kB comp
 - **Each open tab uses memory on the server.** Closed tabs are cleaned up.
 - **State does not survive a lost connection or a restart.** Text in bound fields comes back, other state starts again. Keep anything that matters in a database.
 - **Several servers need sticky sessions,** because a session lives in one process.
-- **An update sends the whole page.** The browser changes only what differs. Sending less is planned in [#25](https://github.com/newoxanamerym/GoVex/issues/25), and running components in the browser in [#87](https://github.com/newoxanamerym/GoVex/discussions/87).
+- **An update sends the whole page.** The browser changes only what differs. Sending less is planned in [#25](https://github.com/govex-go/govex/issues/25), and running components in the browser in [#87](https://github.com/govex-go/govex/discussions/87).
 
 </details>
 
@@ -268,7 +268,7 @@ The first page arrives as plain HTML. After that a small script, about 9 kB comp
 The [website](website) is built with GoVex and has [thirteen small interactive apps](website/core/demos) with their source. Try them live on the [online site](https://govex-website.onrender.com) (SSR + WebSockets), or run it locally for instant local dev:
 
 ```bash
-git clone https://github.com/newoxanamerym/GoVex.git
+git clone https://github.com/govex-go/govex.git
 cd GoVex
 go run ./cmd/govex dev website
 ```
@@ -282,13 +282,14 @@ go run ./cmd/govex dev website
 | [`collab-board`](examples/collab-board) | Create, edit, move and delete cards on a board everyone shares, with undo |
 | [`notes`](examples/notes) | Persistent notes app backed by an atomic JSON file store |
 | [`FieldNotes`](examples/FieldNotes) | A small portfolio in a single component |
-| [GoXDemo](https://github.com/newoxanamerym/GoVex) | A complete task manager in its own repository |
+| [GoXDemo](https://github.com/govex-go/govex) | A complete task manager in its own repository |
 
 ## Documentation
 
 | Guide | Read it for |
 | --- | --- |
 | [Getting Started](docs/getting-started.md) | Installing, the commands and project layout |
+| [Security Notes](docs/security-notes.md) | Escaping, URL sanitization, raw sinks, and WebSocket origin policy |
 | [Syntax and Imports](docs/syntax-and-imports.md) | Everything you can write in a `.gox` file, and what each error means |
 | [State](docs/flow-state.md) | Stores, shared state, actions and undo |
 | [Context (`ctx`)](docs/context.md) | Async updates, dark mode, viewport and browser effects |
@@ -305,39 +306,39 @@ go run ./cmd/govex dev website
 Bug reports, examples, docs and code are all welcome.
 
 1. Read [CONTRIBUTING.md](CONTRIBUTING.md) for a map of the code.
-2. Pick a [good first issue](https://github.com/newoxanamerym/GoVex/labels/good%20first%20issue) or something marked [help wanted](https://github.com/newoxanamerym/GoVex/labels/help%20wanted).
+2. Pick a [good first issue](https://github.com/govex-go/govex/labels/good%20first%20issue) or something marked [help wanted](https://github.com/govex-go/govex/labels/help%20wanted).
 3. Run `go vet ./...` and `go test -count=1 -race ./...` before you open a pull request.
 
-The bigger plans are discussed in the open, like [running components in the browser](https://github.com/newoxanamerym/GoVex/discussions/87). Come and join in.
+The bigger plans are discussed in the open, like [running components in the browser](https://github.com/govex-go/govex/discussions/87). Come and join in.
 
-If GoVex looks useful to you, [give it a star](https://github.com/newoxanamerym/GoVex). It helps other Go developers find it.
+If GoVex looks useful to you, [give it a star](https://github.com/govex-go/govex). It helps other Go developers find it.
 
 ## Contributors
 
 A huge thank you to everyone who has contributed code, tests, bug fixes, documentation, examples, and feedback to GoVex. Every PR and issue review pushes this project forward!
 
-[![GoVex Contributors](https://contrib.rocks/image?repo=newoxanamerym/GoVex)](https://github.com/newoxanamerym/GoVex/graphs/contributors)
+[![GoVex Contributors](https://contrib.rocks/image?repo=govex-go/govex)](https://github.com/govex-go/govex/graphs/contributors)
 
 ### Community & Core Contributors
 
-- [@ktwu1997](https://github.com/ktwu1997): `ctx.Update` goroutine-safe async updates, SSR/WS buffer pooling, LSP quick fixes (`W033`/`E031`), `bind=` pruning, `flow.WithEqual`, accessibility lints (`W037`/`W038`), typed `styles` layout/transform fields, numeric `bind`, keyboard/focus delegation, ETag/gzip, and RFC 6455 WS tests ([#61](https://github.com/newoxanamerym/GoVex/pull/61), [#62](https://github.com/newoxanamerym/GoVex/pull/62), [#63](https://github.com/newoxanamerym/GoVex/pull/63), [#64](https://github.com/newoxanamerym/GoVex/pull/64), [#66](https://github.com/newoxanamerym/GoVex/pull/66), [#75](https://github.com/newoxanamerym/GoVex/pull/75), [#108](https://github.com/newoxanamerym/GoVex/pull/108), [#110](https://github.com/newoxanamerym/GoVex/pull/110), [#111](https://github.com/newoxanamerym/GoVex/pull/111), [#112](https://github.com/newoxanamerym/GoVex/pull/112), [#118](https://github.com/newoxanamerym/GoVex/pull/118))
-- [@mrigankad](https://github.com/mrigankad): new GoVex website (home, docs reader, live examples), `MountTestRouter`, `pkg/runtime` trusted HTML & scoped nested state, scroll restoration / `#hash` / `<router.Link exact>`, view-transition fix, and `data-gox-state` reconnect jitter ([#41](https://github.com/newoxanamerym/GoVex/pull/41), [#49](https://github.com/newoxanamerym/GoVex/pull/49), [#113](https://github.com/newoxanamerym/GoVex/pull/113), [#114](https://github.com/newoxanamerym/GoVex/pull/114), [#115](https://github.com/newoxanamerym/GoVex/pull/115), [#116](https://github.com/newoxanamerym/GoVex/pull/116), [#117](https://github.com/newoxanamerym/GoVex/pull/117))
-- [@flaviomartil](https://github.com/flaviomartil): WebSocket Origin allowlist & rate limiting, graceful `SIGTERM`/`SIGINT` shutdown, per-page dynamic `<head>`/`og:*` metadata, `data-gox-pending`, SPA `aria-live` accessibility, `govex doctor`, LSP Go-to-Definition & Hover, typed CSS Grid/UX styles, and `examples/collab-board` ([#99](https://github.com/newoxanamerym/GoVex/pull/99), [#100](https://github.com/newoxanamerym/GoVex/pull/100), [#101](https://github.com/newoxanamerym/GoVex/pull/101), [#102](https://github.com/newoxanamerym/GoVex/pull/102), [#103](https://github.com/newoxanamerym/GoVex/pull/103), [#104](https://github.com/newoxanamerym/GoVex/pull/104), [#105](https://github.com/newoxanamerym/GoVex/pull/105), [#106](https://github.com/newoxanamerym/GoVex/pull/106), [#107](https://github.com/newoxanamerym/GoVex/pull/107))
-- [@friedman-max](https://github.com/friedman-max): opt-in bounded undo/redo (`WithHistory`), router/styles benchmarks, compiled website route tests, Neovim/Helix/Emacs LSP docs, CSS placeholder fix, modfile comment diagnostics, and portable module versions ([#18](https://github.com/newoxanamerym/GoVex/pull/18), [#65](https://github.com/newoxanamerym/GoVex/pull/65), [#70](https://github.com/newoxanamerym/GoVex/pull/70), [#77](https://github.com/newoxanamerym/GoVex/pull/77), [#84](https://github.com/newoxanamerym/GoVex/pull/84), [#85](https://github.com/newoxanamerym/GoVex/pull/85), [#86](https://github.com/newoxanamerym/GoVex/pull/86))
-- [@Daronely](https://github.com/Daronely): keyed list DOM morphing (`data-gox-key`), focus/selection restoration on replaced nodes, and bound `<select>` sync ([#89](https://github.com/newoxanamerym/GoVex/pull/89))
-- [@Furox-Art](https://github.com/Furox-Art): `PORT` env var support in generated `main` and typed `LetterSpacing`/`FlexGrow`/`FlexShrink` style fields ([#82](https://github.com/newoxanamerym/GoVex/pull/82), [#83](https://github.com/newoxanamerym/GoVex/pull/83))
-- [@jay23606](https://github.com/jay23606): `govex init --template flow` and `pkg/flow.Derived3` test coverage ([#76](https://github.com/newoxanamerym/GoVex/pull/76), [#78](https://github.com/newoxanamerym/GoVex/pull/78))
-- [@ab01fazl1](https://github.com/ab01fazl1): `pkg/flow` integration tests and testing guide for `MountTestComponent` / `MountTestRouter` ([#109](https://github.com/newoxanamerym/GoVex/pull/109))
-- [@ryzetv7505](https://github.com/ryzetv7505): standard Go HTTP middleware (`App.Use`) and custom `Handle`/`HandleFunc` support on `server.App` ([#60](https://github.com/newoxanamerym/GoVex/pull/60))
-- [@FranklinNexus](https://github.com/FranklinNexus): `govex check` command and CLI subcommand test suite ([#39](https://github.com/newoxanamerym/GoVex/pull/39), [#40](https://github.com/newoxanamerym/GoVex/pull/40))
-- [@suirindo](https://github.com/suirindo): in-memory component testing harness (`MountTestComponent`) ([#27](https://github.com/newoxanamerym/GoVex/pull/27))
-- [@risoweb](https://github.com/risoweb): `internal/diag` unit test suite ([#31](https://github.com/newoxanamerym/GoVex/pull/31))
-- [@zetad2](https://github.com/zetad2): compiler modularization, WebSocket origin validation and context propagation, documentation, and landing example ([#1](https://github.com/newoxanamerym/GoVex/pull/1), [#8](https://github.com/newoxanamerym/GoVex/pull/8), [#10](https://github.com/newoxanamerym/GoVex/pull/10), [#50](https://github.com/newoxanamerym/GoVex/pull/50))
+- [@ktwu1997](https://github.com/ktwu1997): `ctx.Update` goroutine-safe async updates, SSR/WS buffer pooling, LSP quick fixes (`W033`/`E031`), `bind=` pruning, `flow.WithEqual`, accessibility lints (`W037`/`W038`), typed `styles` layout/transform fields, numeric `bind`, keyboard/focus delegation, ETag/gzip, and RFC 6455 WS tests ([#61](https://github.com/govex-go/govex/pull/61), [#62](https://github.com/govex-go/govex/pull/62), [#63](https://github.com/govex-go/govex/pull/63), [#64](https://github.com/govex-go/govex/pull/64), [#66](https://github.com/govex-go/govex/pull/66), [#75](https://github.com/govex-go/govex/pull/75), [#108](https://github.com/govex-go/govex/pull/108), [#110](https://github.com/govex-go/govex/pull/110), [#111](https://github.com/govex-go/govex/pull/111), [#112](https://github.com/govex-go/govex/pull/112), [#118](https://github.com/govex-go/govex/pull/118))
+- [@mrigankad](https://github.com/mrigankad): new GoVex website (home, docs reader, live examples), `MountTestRouter`, `pkg/runtime` trusted HTML & scoped nested state, scroll restoration / `#hash` / `<router.Link exact>`, view-transition fix, and `data-gox-state` reconnect jitter ([#41](https://github.com/govex-go/govex/pull/41), [#49](https://github.com/govex-go/govex/pull/49), [#113](https://github.com/govex-go/govex/pull/113), [#114](https://github.com/govex-go/govex/pull/114), [#115](https://github.com/govex-go/govex/pull/115), [#116](https://github.com/govex-go/govex/pull/116), [#117](https://github.com/govex-go/govex/pull/117))
+- [@flaviomartil](https://github.com/flaviomartil): WebSocket Origin allowlist & rate limiting, graceful `SIGTERM`/`SIGINT` shutdown, per-page dynamic `<head>`/`og:*` metadata, `data-gox-pending`, SPA `aria-live` accessibility, `govex doctor`, LSP Go-to-Definition & Hover, typed CSS Grid/UX styles, and `examples/collab-board` ([#99](https://github.com/govex-go/govex/pull/99), [#100](https://github.com/govex-go/govex/pull/100), [#101](https://github.com/govex-go/govex/pull/101), [#102](https://github.com/govex-go/govex/pull/102), [#103](https://github.com/govex-go/govex/pull/103), [#104](https://github.com/govex-go/govex/pull/104), [#105](https://github.com/govex-go/govex/pull/105), [#106](https://github.com/govex-go/govex/pull/106), [#107](https://github.com/govex-go/govex/pull/107))
+- [@friedman-max](https://github.com/friedman-max): opt-in bounded undo/redo (`WithHistory`), router/styles benchmarks, compiled website route tests, Neovim/Helix/Emacs LSP docs, CSS placeholder fix, modfile comment diagnostics, and portable module versions ([#18](https://github.com/govex-go/govex/pull/18), [#65](https://github.com/govex-go/govex/pull/65), [#70](https://github.com/govex-go/govex/pull/70), [#77](https://github.com/govex-go/govex/pull/77), [#84](https://github.com/govex-go/govex/pull/84), [#85](https://github.com/govex-go/govex/pull/85), [#86](https://github.com/govex-go/govex/pull/86))
+- [@Daronely](https://github.com/Daronely): keyed list DOM morphing (`data-gox-key`), focus/selection restoration on replaced nodes, and bound `<select>` sync ([#89](https://github.com/govex-go/govex/pull/89))
+- [@Furox-Art](https://github.com/Furox-Art): `PORT` env var support in generated `main` and typed `LetterSpacing`/`FlexGrow`/`FlexShrink` style fields ([#82](https://github.com/govex-go/govex/pull/82), [#83](https://github.com/govex-go/govex/pull/83))
+- [@jay23606](https://github.com/jay23606): `govex init --template flow` and `pkg/flow.Derived3` test coverage ([#76](https://github.com/govex-go/govex/pull/76), [#78](https://github.com/govex-go/govex/pull/78))
+- [@ab01fazl1](https://github.com/ab01fazl1): `pkg/flow` integration tests and testing guide for `MountTestComponent` / `MountTestRouter` ([#109](https://github.com/govex-go/govex/pull/109))
+- [@ryzetv7505](https://github.com/ryzetv7505): standard Go HTTP middleware (`App.Use`) and custom `Handle`/`HandleFunc` support on `server.App` ([#60](https://github.com/govex-go/govex/pull/60))
+- [@FranklinNexus](https://github.com/FranklinNexus): `govex check` command and CLI subcommand test suite ([#39](https://github.com/govex-go/govex/pull/39), [#40](https://github.com/govex-go/govex/pull/40))
+- [@suirindo](https://github.com/suirindo): in-memory component testing harness (`MountTestComponent`) ([#27](https://github.com/govex-go/govex/pull/27))
+- [@risoweb](https://github.com/risoweb): `internal/diag` unit test suite ([#31](https://github.com/govex-go/govex/pull/31))
+- [@zetad2](https://github.com/zetad2): compiler modularization, WebSocket origin validation and context propagation, documentation, and landing example ([#1](https://github.com/govex-go/govex/pull/1), [#8](https://github.com/govex-go/govex/pull/8), [#10](https://github.com/govex-go/govex/pull/10), [#50](https://github.com/govex-go/govex/pull/50))
 - Core & early contributors: [@newoxanamerym](https://github.com/newoxanamerym), [@supper-coder](https://github.com/supper-coder), [@iDevo-ll](https://github.com/iDevo-ll), [@loanhakim](https://github.com/loanhakim)
 
 See the full auto-updated roster in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
-Want to see your name and avatar here? Star the repo and pick any [`good first issue`](https://github.com/newoxanamerym/GoVex/labels/good%20first%20issue) or [`help wanted`](https://github.com/newoxanamerym/GoVex/labels/help%20wanted) issue, report a bug, or share an idea!
+Want to see your name and avatar here? Star the repo and pick any [`good first issue`](https://github.com/govex-go/govex/labels/good%20first%20issue) or [`help wanted`](https://github.com/govex-go/govex/labels/help%20wanted) issue, report a bug, or share an idea!
 
 ## License
 

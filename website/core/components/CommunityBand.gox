@@ -39,7 +39,7 @@ export component CommunityBand() {
                                     <img style={theme.ContribAvatarImg} src={"https://avatars.githubusercontent.com/u/" + c.AvatarID + "?v=4&s=96"} alt={"@" + c.Handle} width="42" height="42" loading="lazy" />
                                 </a>
 						})
-                        <a style={theme.ContribMore} href="https://github.com/newoxanamerym/GoVex/blob/master/CONTRIBUTORS.md" title="All contributors" aria-label="All contributors">+</a>
+                        <a style={theme.ContribMore} href="https://github.com/govex-go/govex/blob/master/CONTRIBUTORS.md" title="All contributors" aria-label="All contributors">+</a>
                     </div>
                 </div>
                 <div style={theme.ContribCTA}>

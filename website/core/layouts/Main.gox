@@ -24,7 +24,8 @@ export component Main(nav *router.Nav) {
                         <nav id="site-menu" class="site-nav" style={theme.SiteNav} aria-label="Main">
                             <router.Link to="/docs" style={theme.NavLink}><i class="px px-syntax s40" aria-hidden="true"></i>Docs</router.Link>
                             <router.Link to="/examples" style={theme.NavLink}><i class="px px-grid s40" aria-hidden="true"></i>Examples</router.Link>
-                            <a style={theme.NavLink} href="https://github.com/newoxanamerym/GoVex"><i class="ic ic-github" aria-hidden="true"></i>GitHub</a>
+                            <router.Link to="/extensions" style={theme.NavLink}>Extensions</router.Link>
+                            <a style={theme.NavLink} href="https://github.com/govex-go/govex"><i class="ic ic-github" aria-hidden="true"></i>GitHub</a>
                         </nav>
                         <button type="button" style={theme.IconBtn} aria-label="Switch between light and dark" onClick={@js(window.siteTheme())}>
                             <i class="ic ic-moon" aria-hidden="true"></i>

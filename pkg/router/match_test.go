@@ -133,3 +133,17 @@ func TestTreeMatchAllocations(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectedCatchAllDoesNotReserveParamName(t *testing.T) {
+	tree := NewTree()
+	if err := tree.Redirect("/files/{owner}/{path...}/edit", "/"); err == nil {
+		t.Fatal("accepted a non-final catch-all")
+	}
+	if err := tree.Redirect("/files/{id}/edit", "/editor"); err != nil {
+		t.Fatalf("rejected route left a parameter behind: %v", err)
+	}
+	got := tree.Match("/files/42/edit")
+	if !got.Matched || got.RedirectTo != "/editor" || got.Params["id"] != "42" {
+		t.Fatalf("unexpected match: %+v", got)
+	}
+}

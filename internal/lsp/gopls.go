@@ -21,14 +21,15 @@ import (
 )
 
 type completionItem struct {
-	Label            string `json:"label"`
-	Kind             int    `json:"kind,omitempty"`
-	Detail           string `json:"detail,omitempty"`
-	Documentation    string `json:"documentation,omitempty"`
-	InsertText       string `json:"insertText,omitempty"`
-	InsertTextFormat int    `json:"insertTextFormat,omitempty"`
-	FilterText       string `json:"filterText,omitempty"`
-	SortText         string `json:"sortText,omitempty"`
+	Label               string     `json:"label"`
+	Kind                int        `json:"kind,omitempty"`
+	Detail              string     `json:"detail,omitempty"`
+	Documentation       string     `json:"documentation,omitempty"`
+	InsertText          string     `json:"insertText,omitempty"`
+	InsertTextFormat    int        `json:"insertTextFormat,omitempty"`
+	FilterText          string     `json:"filterText,omitempty"`
+	SortText            string     `json:"sortText,omitempty"`
+	AdditionalTextEdits []textEdit `json:"additionalTextEdits,omitempty"`
 }
 
 // findGopls locates the `gopls` binary in PATH, GOPATH/bin, or ~/go/bin.
@@ -67,14 +68,30 @@ func pathToFileURI(p string) string {
 }
 
 type goplsManager struct {
-	mu      sync.Mutex
-	clients map[string]*goplsClient
+	mu            sync.Mutex
+	clients       map[string]*goplsClient
+	onNewerSDK    func(string)
+	projectBuilds sync.Map // project directory -> *sync.Mutex
 }
 
 func newGoplsManager() *goplsManager {
 	return &goplsManager{
 		clients: make(map[string]*goplsClient),
 	}
+}
+
+func (m *goplsManager) projectBuildLock(dir string) *sync.Mutex {
+	lock, _ := m.projectBuilds.LoadOrStore(dir, &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+
+func (m *goplsManager) newBuilder(dir string) (*cli.Builder, error) {
+	b, err := cli.NewBuilder(dir)
+	if err != nil {
+		return nil, err
+	}
+	b.OnNewerSDK = m.onNewerSDK
+	return b, nil
 }
 
 func (m *goplsManager) ClientFor(goxFilePath string) (*goplsClient, error) {
@@ -90,7 +107,14 @@ func (m *goplsManager) ClientFor(goxFilePath string) (*goplsClient, error) {
 		return c, nil
 	}
 
-	b, err := cli.NewBuilder(projDir)
+	lock := m.projectBuildLock(projDir)
+	if !lock.TryLock() {
+		// Do not block the JSON-RPC loop on a diagnostic build. Existing
+		// clients do not need to modify the build workspace. Retry on the next request.
+		return nil, errors.New("GoVex diagnostic build in progress")
+	}
+	defer lock.Unlock()
+	b, err := m.newBuilder(projDir)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +418,8 @@ func (c *goplsClient) sendRaw(v any) {
 
 // SyncShadow builds the line-preserving Go shadow file and syncs it to `gopls`.
 func (c *goplsClient) SyncShadow(goxPath, goxURI, goxText string) (string, shadowDoc, error) {
-	doc := buildShadowGo(goxText)
+	mf := findModFileUp(filepath.Dir(goxPath))
+	doc := buildShadowGoWithMod(goxText, mf)
 	pkgDir := sanitizePkgName(doc.Module)
 	sourcePath, err := filepath.Rel(filepath.Dir(c.workDir), goxPath)
 	if err != nil {

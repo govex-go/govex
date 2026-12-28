@@ -18,8 +18,8 @@ func TestServerAttribute(t *testing.T) {
 	}
 	code := string(out)
 	for _, want := range []string{
-		"ctx.RenderChildOnServer(w, ", "return newPlain(ctx) }",
-		"ctx.RenderChildProps(w, ", "return newFlag(ctx, true), []any{true} }",
+		"ctx.RenderChildOnServer(__w, ", "return newPlain(ctx) }",
+		"ctx.RenderChildProps(__w, ", "return newFlag(ctx, true), []any{true} }",
 	} {
 		if !strings.Contains(code, want) {
 			t.Errorf("missing %q in:\n%s", want, code)

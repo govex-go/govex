@@ -38,9 +38,9 @@ export component SiteFooter(peek bool) {
                         </nav>
                         <nav aria-label="Project">
                             <h2>Project</h2>
-                            <a href="https://github.com/newoxanamerym/GoVex"><i class="ic ic-github" aria-hidden="true"></i>Source</a>
-                            <a href="https://github.com/newoxanamerym/GoVex/discussions"><i class="ic ic-message-circle" aria-hidden="true"></i>Discussions</a>
-                            <a href="https://github.com/newoxanamerym/GoVex/issues"><i class="ic ic-circle-dot" aria-hidden="true"></i>Issues</a>
+                            <a href="https://github.com/govex-go/govex"><i class="ic ic-github" aria-hidden="true"></i>Source</a>
+                            <a href="https://github.com/govex-go/govex/discussions"><i class="ic ic-message-circle" aria-hidden="true"></i>Discussions</a>
+                            <a href="https://github.com/govex-go/govex/issues"><i class="ic ic-circle-dot" aria-hidden="true"></i>Issues</a>
                         </nav>
                     </div>
                 </div>

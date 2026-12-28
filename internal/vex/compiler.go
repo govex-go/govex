@@ -186,6 +186,7 @@ type compiler struct {
 	usesRouter        bool
 	usesServer        bool
 	usesStrconv       bool
+	usesStrings       bool
 	usesMath          bool
 	routerImportAlias string
 	evtCounter        int
@@ -203,6 +204,7 @@ type compiler struct {
 	resolvedImports   []resolvedGoxImport
 	namedGoxAliases   map[string]bool // Go aliases added by `from "..." use { ... }`; pruned when unreferenced
 	resolvedCSSFiles  []string
+	inTextareaBind    bool
 	compSymbols       map[string]string            // Named JSX Tag -> Go ctor call, e.g. "Header" -> "ui.NewHeader"
 	compParams        map[string][]parser.Param    // Named JSX Tag / local component -> declared Go params
 	routeSymbols      map[string]string            // Named Route -> Go builder func, e.g. "AdminRoutes" -> "admin.AdminRoutes"

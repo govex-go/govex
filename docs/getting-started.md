@@ -23,13 +23,13 @@ Download and verify the prebuilt binary from GitHub Releases automatically:
 **Linux / macOS:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/newoxanamerym/GoVex/master/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/govex-go/govex/master/scripts/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://raw.githubusercontent.com/newoxanamerym/GoVex/master/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/govex-go/govex/master/scripts/install.ps1 | iex
 ```
 
 You can pin a specific release with `GOVEX_VERSION` (e.g. `GOVEX_VERSION=v0.3.0`) or override the install path with `GOVEX_INSTALL_DIR`.
@@ -49,7 +49,7 @@ sudo mv govex-linux-amd64 /usr/local/bin/govex
 ### Option C: Build from Source
 
 ```bash
-git clone https://github.com/newoxanamerym/GoVex.git
+git clone https://github.com/govex-go/govex.git
 cd GoVex
 go build -trimpath -ldflags="-s -w" -o govex ./cmd/govex
 ```
@@ -125,7 +125,8 @@ The entrypoint file must be named `App.gox` and must declare `export component A
 | `govex add <url[@version]> [--as <alias>] [dir]` | Installs a package and records it in `_mod.gox` and `_mod.lock`. For GitHub, GitLab and Codeberg, omitting the version selects the first tag returned by the host or the default branch when there are no tags. Use `@HEAD` to request the default branch explicitly. |
 | `govex remove <alias> [dir]` or `govex pkg rm <alias> [dir]` | Removes the alias from `_mod.gox` and prunes unused packages from `_mod.lock` and `.gox/pkg/`. Packages needed by other dependencies stay installed. |
 | `govex check [dir]` | Checks Vex sources, aliases and the app or package entrypoint without writing generated files or running the Go toolchain. Extensions that declare `pkg { ... }` do not need an app entrypoint. Defaults to the current directory. Warnings are reported; errors give a non-zero exit status. |
-| `govex fmt [path] [--check]` | Formats supported embedded Go and normalizes indentation in module manifests, app blocks, routes, and JSX. Accepts a `.gox` file or a directory, defaults to the current directory, and skips `.gox/` caches. `--check` exits nonzero when changes are needed without writing files. |
+| `govex check [dir] --refresh-cache` | After a successful check, rebuilds `.gox/_sdk` and `.gox/_govex` from this binary and clears `.gox/lsp_shadow_v2`. Use after upgrading if your editor still reports missing SDK fields. Restart `govex lsp` so it uses the updated binary; older releases without the version guard can still rewrite the cache. |
+| `govex fmt [path] [--check]` | Formats supported embedded Go and normalizes indentation in module manifests, app blocks, routes, and JSX. Sorts named symbols in braced `from ... use { ... }` and `from ... export { ... }` lists, keeping aliases with their symbols, and wraps lists with more than five symbols across multiple lines. Leaves lists containing comments and CSS lists unchanged. Accepts a `.gox` file or a directory, defaults to the current directory, and skips `.gox/` caches. `--check` exits nonzero when changes are needed without writing files. |
 | `govex dev [dir] [--port \| -p 3000] [--client-js] [--allow-local-ext] [--preview <file.gox>]` | Starts the hot-reload dev proxy and watches `.gox`, `.go`, `.css`, and `_mod.gox` files. `--allow-local-ext` allows `..` aliases for local extension testing; `--preview <file.gox>` previews a `.gox` file inside a `pkg { ... }` extension repo. |
 | `govex build [dir] [-o \| --out <binary>] [--port \| -p 3000] [--client-js]` | Compiles all `.gox` files via Vex and produces a stripped native production binary. `--port` / `-p` sets the default fallback port when `PORT` is unset at runtime. `--client-js` runs components in the browser where possible (see [Architecture](architecture.md#components-in-the-browser)). |
 | `govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force]` | Builds the app, runs it on a free local port and writes its pages as a static site (see [Static Export](#static-export)). `--client-js` keeps components that can run in the browser working there. |

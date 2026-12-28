@@ -7,59 +7,59 @@ import (
 
 // ContributeModal renders a translucent macOS-style glass overlay with contribution steps.
 export component ContributeModal(onClose func()) {
-	return (
-		<div style={theme.MacOverlay} role="dialog" aria-modal="true" aria-labelledby="contrib-modal-title">
-			<button type="button" style={theme.MacBackdrop} aria-label="Close overlay" onClick={() => onClose()}></button>
-			<div style={theme.MacWindow}>
-				<div style={theme.MacTitleBar}>
-					<div style={theme.MacLights}>
-						<button type="button" style={theme.MacDotClose} aria-label="Close" onClick={() => onClose()}></button>
-						<span style={theme.MacDotAmber} aria-hidden="true"></span>
-						<span style={theme.MacDotGreen} aria-hidden="true"></span>
-					</div>
-					<span>Contribute to GoVex</span>
-					<button type="button" style={theme.MacCloseText} onClick={() => onClose()}>Done</button>
-				</div>
-				<div style={theme.MacBody}>
-					<h3 id="contrib-modal-title">Ship your first PR in 4 quick steps</h3>
-					<p>Every star, bug report, benchmark, and pull request helps GoVex grow.</p>
-					<ol style={theme.MacSteps}>
-						<li>
-							<b>1</b>
-							<div>
-								<strong>Star the repository</strong>
-								<small>Support the project on GitHub and follow new releases.</small>
-							</div>
-						</li>
-						<li>
-							<b>2</b>
-							<div>
-								<strong>Pick an open issue</strong>
-								<small>Filter <code>good first issue</code> or <code>help wanted</code>, then comment to claim it.</small>
-							</div>
-						</li>
-						<li>
-							<b>3</b>
-							<div>
-								<strong>Fork, branch &amp; run tests</strong>
-								<small>Keep changes focused, run <code>gofmt</code> and <code>go test ./...</code> before pushing.</small>
-							</div>
-						</li>
-						<li>
-							<b>4</b>
-							<div>
-								<strong>Open a Pull Request</strong>
-								<small>Describe what changed and join the roadmap conversation in Discussions.</small>
-							</div>
-						</li>
-					</ol>
-					<div style={theme.MacActions}>
-						<router.Link to="https://github.com/newoxanamerym/GoVex/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22" style={theme.Btn}>Browse issues<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
-						<router.Link to="https://github.com/newoxanamerym/GoVex" style={theme.BtnQuiet}>Star on GitHub</router.Link>
-						<router.Link to="https://github.com/newoxanamerym/GoVex/discussions" style={theme.BtnQuiet}>Discussions</router.Link>
-					</div>
-				</div>
-			</div>
-		</div>
-	)
+    return (
+        <div style={theme.MacOverlay} role="dialog" aria-modal="true" aria-labelledby="contrib-modal-title">
+            <button type="button" style={theme.MacBackdrop} aria-label="Close overlay" onClick={() => onClose()}></button>
+            <div style={theme.MacWindow}>
+                <div style={theme.MacTitleBar}>
+                    <div style={theme.MacLights}>
+                        <button type="button" style={theme.MacDotClose} aria-label="Close" onClick={() => onClose()}></button>
+                        <span style={theme.MacDotAmber} aria-hidden="true"></span>
+                        <span style={theme.MacDotGreen} aria-hidden="true"></span>
+                    </div>
+                    <span>Contribute to GoVex</span>
+                    <button type="button" style={theme.MacCloseText} onClick={() => onClose()}>Done</button>
+                </div>
+                <div style={theme.MacBody}>
+                    <h3 id="contrib-modal-title">Ship your first PR in 4 quick steps</h3>
+                    <p>Every star, bug report, benchmark, and pull request helps GoVex grow.</p>
+                    <ol style={theme.MacSteps}>
+                        <li>
+                            <b>1</b>
+                            <div>
+                                <strong>Star the repository</strong>
+                                <small>Support the project on GitHub and follow new releases.</small>
+                            </div>
+                        </li>
+                        <li>
+                            <b>2</b>
+                            <div>
+                                <strong>Pick an open issue</strong>
+                                <small>Filter <code>good first issue</code> or <code>help wanted</code>, then comment to claim it.</small>
+                            </div>
+                        </li>
+                        <li>
+                            <b>3</b>
+                            <div>
+                                <strong>Fork, branch &amp; run tests</strong>
+                                <small>Keep changes focused, run <code>gofmt</code> and <code>go test ./...</code> before pushing.</small>
+                            </div>
+                        </li>
+                        <li>
+                            <b>4</b>
+                            <div>
+                                <strong>Open a Pull Request</strong>
+                                <small>Describe what changed and join the roadmap conversation in Discussions.</small>
+                            </div>
+                        </li>
+                    </ol>
+                    <div style={theme.MacActions}>
+                        <router.Link to="https://github.com/govex-go/govex/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22" style={theme.Btn}>Browse issues<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
+                        <router.Link to="https://github.com/govex-go/govex" style={theme.BtnQuiet}>Star on GitHub</router.Link>
+                        <router.Link to="https://github.com/govex-go/govex/discussions" style={theme.BtnQuiet}>Discussions</router.Link>
+                    </div>
+                </div>
+            </div>
+        </div>
+    )
 }

@@ -1,6 +1,6 @@
 package theme
 
-import "github.com/newoxanamerym/GoVex/pkg/styles"
+import "github.com/govex-go/govex/pkg/styles"
 
 // Connection banner and static-mode notice styles (migrated from connection.css).
 var (

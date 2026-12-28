@@ -39,7 +39,7 @@ internal/parser  ->  internal/vex  ->  pkg/runtime  ->  pkg/server (+ client.js)
 Prerequisites: **Go 1.22+** (optional `gopls` on `PATH` for full LSP proxy tests).
 
 ```bash
-git clone https://github.com/newoxanamerym/GoVex.git
+git clone https://github.com/govex-go/govex.git
 cd GoVex
 
 # Run vetting and the full test suite with the race detector

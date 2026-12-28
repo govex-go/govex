@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/govex-go/govex/internal/diag"
 )
@@ -52,10 +53,23 @@ func (e Entry) RemoveFrom(src string) string {
 
 // PkgMeta holds metadata for a reusable GoVex package declared via `pkg { ... }`.
 type PkgMeta struct {
-	Name     string
-	Entry    string
-	Line     int
-	EntryCol int
+	Name        string
+	Entry       string
+	GoImport    string
+	Line        int
+	EntryCol    int
+	GoImportCol int
+}
+
+// EffectiveGoImport returns GoImport when explicitly configured, falling back to Name.
+func (p *PkgMeta) EffectiveGoImport() string {
+	if p == nil {
+		return ""
+	}
+	if s := strings.TrimSpace(p.GoImport); s != "" {
+		return s
+	}
+	return strings.TrimSpace(p.Name)
 }
 
 // ModFile represents a parsed _mod.gox / _mods.gox configuration file.
@@ -66,6 +80,9 @@ type ModFile struct {
 	Aliases  map[string]string
 	Entries  []Entry
 	Warnings diag.List
+
+	goModOnce    sync.Once
+	goModAliases map[string]string
 }
 
 // IsPackage reports whether this _mod.gox declares a reusable package with an entry point.

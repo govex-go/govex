@@ -51,6 +51,7 @@ var attrBufPool = sync.Pool{
 
 // WriteAttr writes an escaped HTML attribute ` name="val"`. A boolean attribute
 // such as disabled is written bare when val is true and left out when it is false.
+// An empty string omits an aria-* attribute; false still renders as "false".
 // URL-bearing attributes (`href`, `src`, `xlink:href`, `action`, `formaction`, `poster`, `data`, `cite`, `srcset`) are sanitized to block `javascript:` / `vbscript:` / unsafe `data:` schemes.
 func WriteAttr(w io.Writer, name string, val any) error {
 	norm := normalizeAttrName(name)
@@ -70,6 +71,9 @@ func WriteAttr(w io.Writer, name string, val any) error {
 		val = string(markup)
 	}
 	if s, ok := val.(string); ok {
+		if s == "" && strings.HasPrefix(norm, "aria-") {
+			return nil
+		}
 		return writeAttrString(w, name, s)
 	}
 	switch dst := w.(type) {

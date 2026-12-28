@@ -40,7 +40,7 @@ their free plans:
 
 ## Open it in Codespaces
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/newoxanamerym/GoVex)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/govex-go/govex)
 
 `.devcontainer/devcontainer.json` uses a Go 1.22 image, installs `govex` and checks the site when the codespace is
 created. Then run:

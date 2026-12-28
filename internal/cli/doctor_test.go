@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/govex-go/govex/internal/modfile"
@@ -298,5 +302,110 @@ func TestDoctorWarnsOnLockWithoutIntegrity(t *testing.T) {
 	// A missing integrity hash is a warning, not a failure.
 	if code := Doctor(dir); code != 0 {
 		t.Fatalf("Doctor returned %d for lock entry without integrity hash; want 0", code)
+	}
+}
+
+func installFakeGo(t *testing.T, output string) string {
+	t.Helper()
+	bin := t.TempDir()
+	if runtime.GOOS == "windows" {
+		script := filepath.Join(bin, "go.cmd")
+		if err := os.WriteFile(script, []byte("@echo "+output+"\r\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		script := filepath.Join(bin, "go")
+		if err := os.WriteFile(script, []byte("#!/bin/sh\necho '"+output+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin
+}
+
+func TestDoctorPreflightHappyPath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"version":1,"packages":[]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("GOVEX_REGISTRY_URL", srv.URL)
+	t.Setenv("GO111MODULE", "")
+	t.Setenv("GOFLAGS", "")
+
+	if code := DoctorPreflight(t.TempDir()); code != 0 {
+		t.Fatalf("DoctorPreflight returned %d on healthy environment; want 0", code)
+	}
+}
+
+func TestDoctorPreflightGoMissingAndTooOld(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	t.Setenv("GOVEX_REGISTRY_URL", srv.URL)
+
+	t.Run("missing go", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		if code := DoctorPreflight(t.TempDir()); code == 0 {
+			t.Fatalf("DoctorPreflight returned 0 with go missing; want 1")
+		}
+	})
+
+	t.Run("too old go", func(t *testing.T) {
+		t.Setenv("PATH", installFakeGo(t, "go version go1.20.14 linux/amd64"))
+		res := checkGoVersion()
+		if res.status != statusFail {
+			t.Fatalf("checkGoVersion status = %v, want fail (%s)", res.status, res.label)
+		}
+		if code := DoctorPreflight(t.TempDir()); code == 0 {
+			t.Fatalf("DoctorPreflight returned 0 with Go 1.20; want 1")
+		}
+	})
+}
+
+func TestDoctorPreflightGoEnv(t *testing.T) {
+	t.Run("clean defaults", func(t *testing.T) {
+		t.Setenv("GO111MODULE", "")
+		t.Setenv("GOFLAGS", "")
+		t.Setenv("CGO_ENABLED", "")
+		if res := checkGoEnv(); res.status != statusOK {
+			t.Fatalf("got status %v (%s), want OK", res.status, res.label)
+		}
+	})
+
+	t.Run("weird GOFLAGS and GO111MODULE", func(t *testing.T) {
+		t.Setenv("GO111MODULE", "off")
+		t.Setenv("GOFLAGS", "-mod=vendor")
+		t.Setenv("CGO_ENABLED", "0")
+		res := checkGoEnv()
+		if res.status != statusWarn {
+			t.Fatalf("got status %v (%s), want WARN", res.status, res.label)
+		}
+		for _, want := range []string{"GO111MODULE", "GOFLAGS", "CGO_ENABLED=0"} {
+			if !strings.Contains(res.label, want) {
+				t.Fatalf("label %q missing %q", res.label, want)
+			}
+		}
+	})
+}
+
+func TestDoctorPreflightLockedModValidation(t *testing.T) {
+	dir, _ := writeLockedFixture(t)
+	if res := checkPreflightSDK(dir); res.status != statusOK {
+		t.Fatalf("expected OK for valid lock fixture, got %v (%s)", res.status, res.label)
+	}
+	if err := os.Remove(filepath.Join(dir, ".gox", "pkg", "vex-toast-0.1.0", "_mod.gox")); err != nil {
+		t.Fatal(err)
+	}
+	if res := checkPreflightSDK(dir); res.status != statusFail {
+		t.Fatalf("expected FAIL when locked package lacks _mod.gox, got %v (%s)", res.status, res.label)
+	}
+}
+
+func TestDoctorPreflightOfflineRegistryIsOK(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.Close()
+	t.Setenv("GOVEX_REGISTRY_URL", srv.URL)
+	if res := checkRegistryReachability(); res.status != statusOK {
+		t.Fatalf("unreachable registry returned status %v (%s), want OK", res.status, res.label)
 	}
 }

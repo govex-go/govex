@@ -9,16 +9,16 @@ import (
 
 // WallBand renders the shared PixelWall showcase band.
 export component WallBand() {
-	return (
-		<section style={theme.Band}>
-			<div style={theme.BandRow}>
-				<div style={theme.BandText}>
-					<h2 style={theme.BandTitle}>Everyone on this page shares one wall</h2>
-					<p style={theme.BandLead}>Paint a square and every open tab sees it. It is one shared flow in Go, with no database and no client store.</p>
-					<router.Link to="/examples/pixel-wall" class="more">Read its source<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
-				</div>
-				<div style={theme.BandWall}><PixelWall /></div>
-			</div>
-		</section>
-	)
+    return (
+        <section style={theme.Band}>
+            <div style={theme.BandRow}>
+                <div style={theme.BandText}>
+                    <h2 style={theme.BandTitle}>Everyone on this page shares one wall</h2>
+                    <p style={theme.BandLead}>Paint a square and every open tab sees it. It is one shared flow in Go, with no database and no client store.</p>
+                    <router.Link to="/examples/pixel-wall" class="more">Read its source<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
+                </div>
+                <div style={theme.BandWall}><PixelWall /></div>
+            </div>
+        </section>
+    )
 }

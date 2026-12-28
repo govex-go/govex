@@ -110,7 +110,7 @@ export component Compare(nav *router.Nav) {
                     </div>
                     <div>
                         <h3>Run it yourself</h3>
-                        <p>How each number was measured, and what was left out, is in <a href="https://github.com/newoxanamerym/GoVex/issues/173">#173</a>. The right copy above was recorded through a proxy that adds 50 ms each way.</p>
+                        <p>How each number was measured, and what was left out, is in <a href="https://github.com/govex-go/govex/issues/173">#173</a>. The right copy above was recorded through a proxy that adds 50 ms each way.</p>
                     </div>
                 </div>
             </div>

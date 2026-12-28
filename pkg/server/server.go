@@ -36,6 +36,7 @@ type App struct {
 	MaxMessageBytes         int                        // Max incoming WebSocket message size in bytes (<= 0 uses the 256 KiB default)
 	WSCompression           bool                       // Negotiate RFC 7692 permessage-deflate on /_gox/ws when the browser offers it (off by default)
 	MaxSessions             int                        // Maximum concurrent WebSocket sessions (<= 0 means unlimited)
+	MaxUploadBytes          int64                      // Maximum multipart body size for /_gox/upload (<= 0 defaults to 32 MiB)
 	CSP                     string                     // Content-Security-Policy response header (New defaults to "object-src 'none'; base-uri 'self'; frame-ancestors 'self'"; empty disables it)
 	XFrameOptions           string                     // X-Frame-Options response header (New defaults to "SAMEORIGIN"; empty or "-" disables it)
 	ReferrerPolicy          string                     // Referrer-Policy header value (New defaults it to strict-origin-when-cross-origin; empty disables it)
@@ -63,6 +64,7 @@ type App struct {
 	shutdownMu   sync.Mutex
 	wsMu         sync.Mutex
 	wsSessions   map[*wsSession]struct{} // Active WebSocket sessions eligible for shutdown drain
+	wsByID       map[string]*wsSession   // Active WebSocket sessions keyed by tab session ID
 	httpSrv      atomic.Pointer[http.Server]
 
 	reqMu    sync.Mutex
@@ -178,6 +180,7 @@ func (a *App) initRoutes() {
 	a.mux.HandleFunc("/_gox/ws", a.handleWS)
 	a.mux.HandleFunc("/_gox/components.js", a.handleComponentsJS)
 	a.mux.HandleFunc("/_gox/rpc", a.handleRPC)
+	a.mux.HandleFunc("/_gox/upload", a.handleUpload)
 }
 
 func (a *App) rebuildHandler() {

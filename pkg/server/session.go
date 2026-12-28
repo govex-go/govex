@@ -61,9 +61,16 @@ type serverMessage struct {
 	Dark      *darkPayload          `json:"dark,omitempty"`
 	Events    []goxrt.EmittedEvent  `json:"events,omitempty"`
 	Effects   *[]goxrt.ClientEffect `json:"effects,omitempty"`
+	DevTools  *devToolsSnapshot     `json:"devtools,omitempty"`
 	Code      string                `json:"code,omitempty"`
 	Vars      map[string]any        `json:"vars,omitempty"`
 	Message   string                `json:"message,omitempty"`
+}
+
+type devToolsSnapshot struct {
+	Scopes     []goxrt.ScopeTiming `json:"scopes,omitempty"`
+	PatchBytes int                 `json:"patchBytes"`
+	Effects    int                 `json:"effects"`
 }
 
 type jsEvalResult struct {
@@ -80,6 +87,7 @@ type genHandlerEntry struct {
 
 // wsSession manages one live browser tab's WebSocket connection, component instance, and @js bridge.
 type wsSession struct {
+	id               string
 	app              *App
 	ws               *wsConn
 	ctx              context.Context
@@ -184,6 +192,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(r.Context())
 	sess := &wsSession{
+		id:          r.URL.Query().Get("sid"),
 		app:         a,
 		ws:          ws,
 		ctx:         ctx,

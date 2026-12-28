@@ -95,8 +95,8 @@ export component App() {
 	s := string(code)
 	for _, want := range []string{
 		"func (c *CardComponent) SetChildren(ch goxrt.Children)",
-		"goxrt.RenderChildren(w, children)",
-		"ctx.RenderChildWithChildren(w, ",
+		"goxrt.RenderChildren(__w, children)",
+		"ctx.RenderChildWithChildren(__w, ",
 		"goxrt.PropsSig(\"Filled\")",
 		"goxrt.PropsSig(\"Empty\")",
 	} {

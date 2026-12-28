@@ -1,6 +1,6 @@
 # Benchmarks
 
-The microbenchmarks behind the performance report ([issue #173](https://github.com/newoxanamerym/GoVex/issues/173)):
+The microbenchmarks behind the performance report ([issue #173](https://github.com/govex-go/govex/issues/173)):
 one command runs them, captures the metadata that makes runs comparable, and writes the
 numbers to a file. Standard library only, as the report asks.
 

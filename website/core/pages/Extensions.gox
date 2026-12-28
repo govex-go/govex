@@ -1,0 +1,111 @@
+mod pages
+
+import (
+	"govex/router"
+	"govex/styles"
+	"website/core/catalog"
+	"website/core/theme"
+)
+
+var extSearchInput = styles.Style{
+	Width:     "100%",
+	MaxWidth:  "340px",
+	Padding:   "9px 12px",
+	Radius:    "8px",
+	Border:    "1px solid var(--line)",
+	Bg:        "var(--surface)",
+	Color:     "var(--ink)",
+	FontSize:  "14px",
+	MarginTop: "12px",
+}
+
+var extCard = styles.Style{
+	Display:       "flex",
+	FlexDirection: "column",
+	Gap:           "10px",
+	Padding:       "18px",
+	Radius:        "12px",
+	Border:        "1px solid var(--line)",
+	Bg:            "var(--surface)",
+}
+
+var extCardHead = styles.Style{
+	Display:        "flex",
+	JustifyContent: "space-between",
+	AlignItems:     "baseline",
+	Gap:            "8px",
+}
+
+var extMeta = styles.Style{
+	FontSize: "12px",
+	Color:    "var(--muted)",
+}
+
+var extDesc = styles.Style{
+	FontSize:   "14px",
+	LineHeight: "1.5",
+	Color:      "var(--ink)",
+	Margin:     "0",
+}
+
+export component Extensions(nav *router.Nav) {
+	state query = ""
+	state activeTag = ""
+	derived items = catalog.FilterExtensions(query, activeTag)
+	derived tags = catalog.ExtensionTags()
+
+	nav.SetTitle("Extensions")
+	nav.SetMeta("description", "Community and official GoVex extensions from the GoVex package registry.")
+	nav.SetCanonical("https://govex-website.onrender.com/extensions")
+
+    return (
+        <div>
+            <section style={theme.Top}>
+                <h1 style={theme.PageTitle}>Extensions</h1>
+                <p style={theme.Lead}>
+					Reusable GoVex component libraries and tools. Install any package with <code>govex add &lt;name&gt;</code>.
+                </p>
+                <p style={theme.CompareLink}>
+                    <a href="https://github.com/govex-go/extension-template">Use the extension template<i class="ic ic-arrow-right" aria-hidden="true"></i></a>
+                    {" · "}
+                    <a href="https://github.com/govex-go/registry">Submit to the registry</a>
+                </p>
+                <input
+                    type="search"
+                    style={extSearchInput}
+                    placeholder="Search extensions..."
+                    aria-label="Search extensions"
+                    bind:live:150={query}
+                />
+                <div style={theme.Chips} role="group" aria-label="Filter by tag">
+                    <button type="button" style={theme.Chip} aria-pressed={activeTag == ""} onClick={() => activeTag = ""}>
+						All<span>{len(catalog.Extensions())}</span>
+                    </button>
+                    @go(for _, t := range tags {
+                            <button type="button" style={theme.Chip} aria-pressed={activeTag == t} onClick={() => activeTag = t}>{t}</button>
+					})
+                </div>
+            </section>
+            <div style={theme.Gallery}>
+                @go(for _, ext := range items {
+                        <article key={ext.Name} style={extCard}>
+                            <div style={extCardHead}>
+                                <strong>{ext.Name}</strong>
+                                <span style={extMeta}>{"by @" + ext.Author}</span>
+                            </div>
+                            <p style={extDesc}>{ext.Description}</p>
+                            <span style={theme.WithCopy}>
+                                <code>{"govex add " + ext.Name}</code>
+                                <button type="button" class="copy icon" data-copy={"govex add " + ext.Name} aria-label={"Copy govex add " + ext.Name}>
+                                    <i class="ic ic-copy" aria-hidden="true"></i>
+                                </button>
+                            </span>
+                            <div>
+                                <a href={ext.Repo}>GitHub repository<i class="ic ic-arrow-right" aria-hidden="true"></i></a>
+                            </div>
+                        </article>
+				})
+            </div>
+        </div>
+    )
+}

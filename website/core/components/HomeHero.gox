@@ -10,37 +10,37 @@ import (
 
 // HomeHero renders the landing hero banner and interactive SplitBill live demo.
 export component HomeHero() {
-	return (
-		<div>
-			<section style={theme.Hero}>
-				<div style={theme.HeroRow}>
-					<div style={theme.HeroText}>
-						<h1 style={theme.HeroTitle}>Write the whole web <span style={theme.HeroAccent}>app in Go</span></h1>
-						<p style={theme.HeroLead}>GoVex compiles .gox components into one Go binary. State lives on the server and the page updates over a WebSocket. There is no Node.js to install.</p>
-						<div style={theme.Actions}>
-							<router.Link to="/docs/getting-started" style={theme.Btn}>Get started<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
-							<router.Link to="/examples" style={theme.HeroQuietBtn}>See it running</router.Link>
-						</div>
-					</div>
-					<img src="/art/mascot.svg" alt="The GoVex gopher riding a letter G" width="590" height="462" style={theme.Mascot} />
-				</div>
-			</section>
+    return (
+        <div>
+            <section style={theme.Hero}>
+                <div style={theme.HeroRow}>
+                    <div style={theme.HeroText}>
+                        <h1 style={theme.HeroTitle}>Write the whole web <span style={theme.HeroAccent}>app in Go</span></h1>
+                        <p style={theme.HeroLead}>GoVex compiles .gox components into one Go binary. State lives on the server and the page updates over a WebSocket. There is no Node.js to install.</p>
+                        <div style={theme.Actions}>
+                            <router.Link to="/docs/getting-started" style={theme.Btn}>Get started<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
+                            <router.Link to="/examples" style={theme.HeroQuietBtn}>See it running</router.Link>
+                        </div>
+                    </div>
+                    <img src="/art/mascot.svg" alt="The GoVex gopher riding a letter G" width="590" height="462" style={theme.Mascot} />
+                </div>
+            </section>
 
-			<section style={theme.DemoBand} aria-label="Live demo">
-				<div style={theme.Wrap}>
-					<div style={theme.Panel}>
-						<div style={theme.DemoCols}>
-							<div style={theme.DemoApp}><SplitBill /></div>
-							<div style={theme.PanelCode}>
-								<p><i class="ic ic-file-code" aria-hidden="true"></i>SplitBill.gox</p>
-								<pre tabindex="0"><code>{catalog.Excerpt}</code></pre>
-							</div>
-						</div>
-						<wire-log rows="2"></wire-log>
-					</div>
-					<p class="static-note" style={theme.StaticNote}>This is the static copy of the site, so the examples do not answer. <a href="https://github.com/newoxanamerym/GoVex/tree/master/website">Run it from a clone</a> to use them.</p>
-				</div>
-			</section>
-		</div>
-	)
+            <section style={theme.DemoBand} aria-label="Live demo">
+                <div style={theme.Wrap}>
+                    <div style={theme.Panel}>
+                        <div style={theme.DemoCols}>
+                            <div style={theme.DemoApp}><SplitBill /></div>
+                            <div style={theme.PanelCode}>
+                                <p><i class="ic ic-file-code" aria-hidden="true"></i>SplitBill.gox</p>
+                                <pre tabindex="0"><code>{catalog.Excerpt}</code></pre>
+                            </div>
+                        </div>
+                        <wire-log rows="2"></wire-log>
+                    </div>
+                    <p class="static-note" style={theme.StaticNote}>This is the static copy of the site, so the examples do not answer. <a href="https://github.com/govex-go/govex/tree/master/website">Run it from a clone</a> to use them.</p>
+                </div>
+            </section>
+        </div>
+    )
 }

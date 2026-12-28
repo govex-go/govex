@@ -57,7 +57,7 @@ export component Docs(nav *router.Nav, slug string) {
                                 <i class={"px s72 px-" + guide.Icon} aria-hidden="true"></i>
                                 <h1 style={theme.ArticleTitle}>{guide.Title}</h1>
                                 <p style={theme.Lead}>{guide.Summary}</p>
-                                <a class="more" href={"https://github.com/newoxanamerym/GoVex/edit/master/docs/" + guide.Slug + ".md"}><i class="ic ic-pencil" aria-hidden="true"></i>Edit this guide on GitHub</a>
+                                <a class="more" href={"https://github.com/govex-go/govex/edit/master/docs/" + guide.Slug + ".md"}><i class="ic ic-pencil" aria-hidden="true"></i>Edit this guide on GitHub</a>
                             </header>
                             <div class="prose" style={theme.ProseFull}>{guide.Doc.Body}</div>
                             <nav style={theme.Steps} aria-label="More guides">

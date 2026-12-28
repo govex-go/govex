@@ -111,7 +111,7 @@ export component App() {
 	appPath := filepath.Join(coreDir, "App.gox")
 	_ = os.WriteFile(appPath, []byte(src), 0o644)
 
-	diags := typecheckGoInProject(appPath, src)
+	diags := newGoplsManager().typecheckGoInProject(appPath, src)
 	if len(diags) == 0 {
 		t.Fatalf("expected Go compiler diagnostics for error.Sprintf, got none")
 	}
@@ -336,6 +336,7 @@ export component App() {
 		{5, "completion", 8, len("    msg := fmt.Sprint(ctx."), `"Update"`},
 		{6, "hover", 8, len("    msg := fmt.Sprint(c"), "Context"},
 		{7, "hover", 7, len("export component A"), "func App("},
+		{8, "completion", 10, len("        "), `"BelowMd"`},
 	} {
 		writeRPC(map[string]any{
 			"jsonrpc": "2.0",

@@ -55,7 +55,8 @@ func (c *compiler) validateGoImports(errs *diag.List) {
 			})
 			continue
 		}
-		if c.opts.GenModule == "__gox_internal__" && (strings.Contains(goImp.Path, "/internal/") || strings.HasSuffix(goImp.Path, "/internal")) {
+		resolved := c.resolveGoImport(goImp.Path)
+		if c.opts.GenModule == "__gox_internal__" && (strings.Contains(resolved, "/internal/") || strings.HasSuffix(resolved, "/internal")) {
 			*errs = append(*errs, diag.Diagnostic{
 				File:     c.diagFile(),
 				Line:     goImp.Line,
@@ -104,6 +105,9 @@ func (c *compiler) validateGoImports(errs *diag.List) {
 // validateGoImportAliases rejects _mod.gox aliases used inside Go `import (...)` (E002).
 func (c *compiler) validateGoImportAliases(errs *diag.List) {
 	for _, goImp := range c.file.GoImports {
+		if _, ok := c.opts.ModFile.ResolveGoModuleAlias(goImp.Path); ok {
+			continue
+		}
 		base := strings.SplitN(goImp.Path, "/", 2)[0]
 		if _, isAlias := c.opts.ModFile.Aliases[base]; isAlias {
 			*errs = append(*errs, diag.Diagnostic{

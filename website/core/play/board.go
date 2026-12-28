@@ -1,6 +1,6 @@
 package play
 
-import "github.com/newoxanamerym/GoVex/pkg/flow"
+import "github.com/govex-go/govex/pkg/flow"
 
 var Columns = []string{"To do", "Doing", "Done"}
 

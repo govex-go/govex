@@ -67,7 +67,7 @@ export component DocsIndex(nav *router.Nav) {
                                     <h2>Something missing?</h2>
                                     <p>Ask in Discussions, or open an issue about the page that let you down.</p>
                             })
-                            <a class="more" href="https://github.com/newoxanamerym/GoVex/discussions"><i class="ic ic-message-circle" aria-hidden="true"></i>Open Discussions</a>
+                            <a class="more" href="https://github.com/govex-go/govex/discussions"><i class="ic ic-message-circle" aria-hidden="true"></i>Open Discussions</a>
                         </div>
                     </article>
                 </div>

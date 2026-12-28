@@ -348,13 +348,66 @@
     }
   }
 
+  const activeEffects = new Map();
+  let declaredEffects = [];
+  function syncClientEffects(effects) {
+    if (Array.isArray(effects)) declaredEffects = effects;
+    if (declaredEffects.length === 0 && activeEffects.size === 0) return;
+    const roots = new Map(Array.from(root.querySelectorAll("[data-gox-effect-root]"), (el) =>
+      [el.getAttribute("data-gox-effect-root"), el]
+    ));
+    const next = new Map();
+    for (const fx of declaredEffects) {
+      if (!fx || typeof fx.key !== "string" || typeof fx.code !== "string") continue;
+      next.set(fx.key, { code: fx.code, el: roots.get(fx.root) || null });
+    }
+    for (const [key, entry] of activeEffects) {
+      const replacement = next.get(key);
+      if (replacement?.code === entry.code && replacement.el === entry.el) continue;
+      if (typeof entry.cleanup === "function") {
+        try { entry.cleanup(); } catch (err) { console.error("GoVex effect cleanup:", err); }
+      }
+      activeEffects.delete(key);
+    }
+    for (const [key, { code, el }] of next) {
+      if (activeEffects.has(key)) continue;
+      let cleanup = null;
+      try {
+        let runEffect;
+        try {
+          runEffect = new Function("el", code);
+        } catch (err) {
+          // Existing snippets may already declare a local named el.
+          if (!(err instanceof SyntaxError)) throw err;
+          runEffect = new Function(code);
+        }
+        const result = runEffect(el);
+        if (typeof result === "function") cleanup = result;
+      } catch (err) {
+        console.error("GoVex effect error:", err);
+      }
+      activeEffects.set(key, { code, el, cleanup });
+    }
+  }
+  if (!isStatic) window.addEventListener("beforeunload", () => syncClientEffects([]));
+
+  const clientSessionID = (() => {
+    try {
+      const b = new Uint8Array(16);
+      crypto.getRandomValues(b);
+      return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+    } catch {
+      return Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+  })();
+
   function connect() {
     const isReconnect = hasConnectedOnce;
     setState(isReconnect ? "reconnecting" : "connecting");
     const loc = encodeURIComponent(location.pathname + location.search);
     const ssrHash = !isReconnect ? initialSSRHash : "";
     const ssrParam = ssrHash ? `&ssr=${encodeURIComponent(ssrHash)}` : "";
-    const wsPath = `/_gox/ws?partial=2&path=${loc}${ssrParam}${isReconnect && !isDev ? "&recover=1" : ""}`;
+    const wsPath = `/_gox/ws?partial=2&path=${loc}${ssrParam}&sid=${encodeURIComponent(clientSessionID)}${isReconnect && !isDev ? "&recover=1" : ""}`;
     ws = new WebSocket(`${proto}//${location.host}${wsPath}`);
 
     ws.onopen = () => {
@@ -377,45 +430,6 @@
       if (trackViewport) sendViewport(true);
     };
 
-    const activeEffects = new Map();
-    const syncClientEffects = (effects) => {
-      if (!Array.isArray(effects)) return;
-      const next = new Map();
-      for (const fx of effects) {
-        if (!fx || typeof fx.key !== "string" || typeof fx.code !== "string") continue;
-        next.set(fx.key, fx.code);
-      }
-      for (const [key, entry] of activeEffects.entries()) {
-        if (!next.has(key) || next.get(key) !== entry.code) {
-          if (typeof entry.cleanup === "function") {
-            try { entry.cleanup(); } catch (err) { console.error("GoVex effect cleanup:", err); }
-          }
-          activeEffects.delete(key);
-        }
-      }
-      for (const [key, code] of next.entries()) {
-        if (activeEffects.has(key)) continue;
-        let cleanup = null;
-        try {
-          const res = new Function(code)();
-          if (typeof res === "function") cleanup = res;
-        } catch (err) {
-          console.error("GoVex effect error:", err);
-        }
-        activeEffects.set(key, { code, cleanup });
-      }
-    };
-    if (!window.__goxEffectUnload) {
-      window.__goxEffectUnload = true;
-      window.addEventListener("beforeunload", () => {
-        for (const entry of activeEffects.values()) {
-          if (typeof entry.cleanup === "function") {
-            try { entry.cleanup(); } catch {}
-          }
-        }
-        activeEffects.clear();
-      });
-    }
     const dispatchServerEvents = (events) => {
       if (!Array.isArray(events)) return;
       for (const ev of events) {
@@ -601,13 +615,85 @@
           prevDynamicCSS = "";
           stopped = false;
           shownHTML = html;
-          runComponents();
+          let dtState = null;
+  function updateDevTools(dt) {
+    if (!dt || typeof document.createElement !== "function") return;
+    if (!dtState) {
+      dtState = { open: false, inspect: false, cssEpoch: 0, last: dt, wsLog: [] };
+      const host = document.createElement("div");
+      host.setAttribute("data-gox-ignore", "1");
+      host.style.cssText = "position:fixed;bottom:14px;right:14px;z-index:99999;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;";
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.style.cssText = "background:#111827;color:#f9fafb;border:1px solid #374151;border-radius:9999px;padding:6px 12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;gap:6px;";
+      pill.textContent = "⚡ GoVex DevTools";
+      const panel = document.createElement("div");
+      panel.style.cssText = "display:none;position:fixed;bottom:52px;right:14px;width:360px;max-height:420px;overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);";
+      const renderPanel = () => {
+        const d = dtState.last || {};
+        const scopes = (d.scopes || []).slice().sort((a, b) => b.us - a.us);
+        const rows = scopes.map((s) =>
+          `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1e293b;"><span>${s.scope || "root"}</span><span style="color:#38bdf8;">${s.us}µs (${s.renders}x)</span></div>`
+        ).join("");
+        panel.innerHTML =
+          `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>GoVex DevTools Pro</strong><button type="button" data-dt-inspect="1" style="background:${dtState.inspect ? "#2563eb" : "#1e293b"};color:#fff;border:1px solid #475569;border-radius:6px;padding:2px 8px;cursor:pointer;">${dtState.inspect ? "Inspecting…" : "Inspect"}</button></div>` +
+          `<div style="color:#94a3b8;margin-bottom:8px;">Patch: ${d.patchBytes || 0} B · Effects: ${d.effects || 0}</div>` +
+          `<div>${rows || "<span style='color:#64748b'>No scoped renders yet</span>"}</div>`;
+        const btn = panel.querySelector("[data-dt-inspect]");
+        if (btn) btn.onclick = () => { dtState.inspect = !dtState.inspect; renderPanel(); };
+      };
+      pill.onclick = () => { dtState.open = !dtState.open; panel.style.display = dtState.open ? "block" : "none"; if (dtState.open) renderPanel(); };
+      document.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.shiftKey && (e.key === "G" || e.key === "g")) { e.preventDefault(); pill.click(); }
+      });
+      document.addEventListener("click", (e) => {
+        if (!dtState.inspect || host.contains(e.target)) return;
+        e.preventDefault(); e.stopPropagation();
+        dtState.inspect = false;
+        const el = e.target.closest("[data-gox-effect-root]") || e.target;
+        const root = el.getAttribute && el.getAttribute("data-gox-effect-root");
+        if (root) fetch("/_gox/open?file=" + encodeURIComponent(root) + "&line=1").catch(() => {});
+        renderPanel();
+      }, true);
+      setInterval(async () => {
+        try {
+          const res = await fetch("/_gox/dev-status", { cache: "no-store" });
+          if (!res.ok) return;
+          const st = await res.json();
+          if (st.building) {
+            pill.textContent = `⏳ Building… (${st.elapsedMs || 0}ms)`;
+          } else if (!st.ok) {
+            pill.textContent = `✗ ${st.stage || "Error"}`;
+          } else {
+            pill.textContent = st.lastReadyMs ? `⚡ Ready (${st.lastReadyMs}ms)` : "⚡ GoVex DevTools";
+          }
+          if (st.cssEpoch && st.cssEpoch !== dtState.cssEpoch) {
+            dtState.cssEpoch = st.cssEpoch;
+            document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => {
+              const u = new URL(lnk.href, location.origin);
+              u.searchParams.set("_gox_css", String(st.cssEpoch));
+              lnk.href = u.toString();
+            });
+          }
+        } catch {}
+      }, 600);
+      host.appendChild(pill);
+      host.appendChild(panel);
+      document.body.appendChild(host);
+      dtState.renderPanel = renderPanel;
+    }
+    dtState.last = dt;
+    if (dtState.open && dtState.renderPanel) dtState.renderPanel();
+  }
+
+  runComponents();
           drawEchoes();
           if (msg.nav) {
             handleRouteNavigation(msg.title);
           }
           dispatchServerEvents(msg.events);
           syncClientEffects(msg.effects);
+          if (msg.devtools) updateDevTools(msg.devtools);
         };
 
         const reduceMotion =
@@ -1094,6 +1180,14 @@
 
   // Delegated change handler for client @js, onChange={...}, and immediate live sync on commit/select/checkbox
   root.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t && t.tagName === "INPUT" && t.type === "file" &&
+        (t.hasAttribute("data-gox-on-upload") || t.hasAttribute("data-gox-upload-to"))) {
+      const files = t.files ? Array.from(t.files) : [];
+      t.value = "";
+      performUpload(t, files, "data-gox-on-upload");
+      return;
+    }
     const jsTarget = e.target.closest("[data-gox-js-change]");
     if (jsTarget && root.contains(jsTarget)) {
       runJS(jsTarget.getAttribute("data-gox-js-change"), {}, false, jsTarget, e);
@@ -1187,6 +1281,114 @@
   delegateHoverEvent("pointerout", "pointerleave");
   delegateHoverEvent("mouseover", "mouseenter");
   delegateHoverEvent("mouseout", "mouseleave");
+
+  // Built-in (onUpload / onDropFiles -> /_gox/upload) and custom (upload:to + upload:onDone) file uploads.
+  async function performUpload(target, files, handlerAttr) {
+    if (!files || !files.length) return;
+    const errID = target.getAttribute("data-gox-on-upload-error");
+    const emitUploadError = (msg) => {
+      if (!errID) return;
+      const seq = ++clientSeq;
+      send({ type: "event", id: errID, value: msg, seq, binds: collectBinds(root, seq) }, target, "upload-error");
+    };
+    const maxBytes = Number(target.getAttribute("data-gox-upload-max-bytes") || "0");
+    if (maxBytes > 0) {
+      for (let i = 0; i < files.length; i++) {
+        if (files[i].size > maxBytes) {
+          emitUploadError(`file "${files[i].name}" exceeds max size (${maxBytes} bytes)`);
+          return;
+        }
+      }
+    }
+    const customURL = target.getAttribute("data-gox-upload-to");
+    const doneID = target.getAttribute("data-gox-on-upload-done");
+    const handlerID = target.getAttribute(handlerAttr);
+    const fd = new FormData();
+    if (!customURL) {
+      if (!handlerID) return;
+      fd.append("sid", clientSessionID);
+      fd.append("id", handlerID);
+    }
+    if (target.dataset) {
+      for (const [k, v] of Object.entries(target.dataset)) {
+        if (k.startsWith("upload") && k.length > 6) {
+          const field = k.slice(6, 7).toLowerCase() + k.slice(7);
+          fd.append(field, v);
+        }
+      }
+    }
+    for (let i = 0; i < files.length; i++) {
+      fd.append("files", files[i], files[i].name);
+    }
+    try {
+      const url = customURL || `/_gox/upload?sid=${encodeURIComponent(clientSessionID)}`;
+      const progID = target.getAttribute("data-gox-on-upload-progress");
+      if (progID && typeof XMLHttpRequest === "function") {
+        let lastSent = 0;
+        const emitProgress = (loaded, total) => {
+          const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+          const seq = ++clientSeq;
+          send({ type: "event", id: progID, value: `${pct}:${loaded}:${total}`, seq, binds: collectBinds(root, seq) }, target, "upload-progress");
+        };
+        await new Promise((resolve) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", url);
+          xhr.upload.onprogress = (ev) => {
+            if (!ev.lengthComputable) return;
+            const now = Date.now();
+            if (now - lastSent < 80 && ev.loaded < ev.total) return;
+            lastSent = now;
+            emitProgress(ev.loaded, ev.total);
+          };
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              if (customURL && doneID) {
+                const seq = ++clientSeq;
+                send({ type: "event", id: doneID, seq, binds: collectBinds(root, seq) }, target, "upload-done");
+              }
+            } else {
+              emitUploadError((xhr.responseText || `upload failed (HTTP ${xhr.status})`).trim());
+            }
+            resolve();
+          };
+          xhr.onerror = () => {
+            emitUploadError("upload network error");
+            resolve();
+          };
+          xhr.send(fd);
+        });
+        return;
+      }
+      const res = await fetch(url, { method: "POST", body: fd });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        emitUploadError((txt || `upload failed (HTTP ${res.status})`).trim());
+        return;
+      }
+      if (customURL && doneID) {
+        const seq = ++clientSeq;
+        send({ type: "event", id: doneID, seq, binds: collectBinds(root, seq) }, target, "upload-done");
+      }
+    } catch (err) {
+      emitUploadError(err && err.message ? err.message : "upload network error");
+    }
+  }
+
+  root.addEventListener("dragover", (e) => {
+    if (!e.target || typeof e.target.closest !== "function") return;
+    const zone = e.target.closest("[data-gox-on-dropfiles], [data-gox-upload-to]");
+    if (zone && e.dataTransfer && Array.prototype.includes.call(e.dataTransfer.types || [], "Files")) {
+      e.preventDefault();
+    }
+  });
+
+  root.addEventListener("drop", (e) => {
+    if (!e.target || typeof e.target.closest !== "function") return;
+    const zone = e.target.closest("[data-gox-on-dropfiles], [data-gox-upload-to]");
+    if (!zone || !e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    performUpload(zone, Array.from(e.dataTransfer.files), "data-gox-on-dropfiles");
+  });
 
   // Lightweight DOM morphing (preserves focus & unchanged nodes).
   // Patch nodes are parsed as <template> content, so SVG children are created
@@ -1856,6 +2058,77 @@
         // read-only or detached control: leave the caret at the default spot
       }
     }
+  }
+
+  let dtState = null;
+  function updateDevTools(dt) {
+    if (!dt || typeof document.createElement !== "function") return;
+    if (!dtState) {
+      dtState = { open: false, inspect: false, cssEpoch: 0, last: dt, wsLog: [] };
+      const host = document.createElement("div");
+      host.setAttribute("data-gox-ignore", "1");
+      host.style.cssText = "position:fixed;bottom:14px;right:14px;z-index:99999;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;";
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.style.cssText = "background:#111827;color:#f9fafb;border:1px solid #374151;border-radius:9999px;padding:6px 12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;gap:6px;";
+      pill.textContent = "⚡ GoVex DevTools";
+      const panel = document.createElement("div");
+      panel.style.cssText = "display:none;position:fixed;bottom:52px;right:14px;width:360px;max-height:420px;overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);";
+      const renderPanel = () => {
+        const d = dtState.last || {};
+        const scopes = (d.scopes || []).slice().sort((a, b) => b.us - a.us);
+        const rows = scopes.map((s) =>
+          `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1e293b;"><span>${s.scope || "root"}</span><span style="color:#38bdf8;">${s.us}µs (${s.renders}x)</span></div>`
+        ).join("");
+        panel.innerHTML =
+          `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>GoVex DevTools Pro</strong><button type="button" data-dt-inspect="1" style="background:${dtState.inspect ? "#2563eb" : "#1e293b"};color:#fff;border:1px solid #475569;border-radius:6px;padding:2px 8px;cursor:pointer;">${dtState.inspect ? "Inspecting…" : "Inspect"}</button></div>` +
+          `<div style="color:#94a3b8;margin-bottom:8px;">Patch: ${d.patchBytes || 0} B · Effects: ${d.effects || 0}</div>` +
+          `<div>${rows || "<span style='color:#64748b'>No scoped renders yet</span>"}</div>`;
+        const btn = panel.querySelector("[data-dt-inspect]");
+        if (btn) btn.onclick = () => { dtState.inspect = !dtState.inspect; renderPanel(); };
+      };
+      pill.onclick = () => { dtState.open = !dtState.open; panel.style.display = dtState.open ? "block" : "none"; if (dtState.open) renderPanel(); };
+      document.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.shiftKey && (e.key === "G" || e.key === "g")) { e.preventDefault(); pill.click(); }
+      });
+      document.addEventListener("click", (e) => {
+        if (!dtState.inspect || host.contains(e.target)) return;
+        e.preventDefault(); e.stopPropagation();
+        dtState.inspect = false;
+        const el = e.target.closest("[data-gox-effect-root]") || e.target;
+        const root = el.getAttribute && el.getAttribute("data-gox-effect-root");
+        if (root) fetch("/_gox/open?file=" + encodeURIComponent(root) + "&line=1").catch(() => {});
+        renderPanel();
+      }, true);
+      setInterval(async () => {
+        try {
+          const res = await fetch("/_gox/dev-status", { cache: "no-store" });
+          if (!res.ok) return;
+          const st = await res.json();
+          if (st.building) {
+            pill.textContent = `⏳ Building… (${st.elapsedMs || 0}ms)`;
+          } else if (!st.ok) {
+            pill.textContent = `✗ ${st.stage || "Error"}`;
+          } else {
+            pill.textContent = st.lastReadyMs ? `⚡ Ready (${st.lastReadyMs}ms)` : "⚡ GoVex DevTools";
+          }
+          if (st.cssEpoch && st.cssEpoch !== dtState.cssEpoch) {
+            dtState.cssEpoch = st.cssEpoch;
+            document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => {
+              const u = new URL(lnk.href, location.origin);
+              u.searchParams.set("_gox_css", String(st.cssEpoch));
+              lnk.href = u.toString();
+            });
+          }
+        } catch {}
+      }, 600);
+      host.appendChild(pill);
+      host.appendChild(panel);
+      document.body.appendChild(host);
+      dtState.renderPanel = renderPanel;
+    }
+    dtState.last = dt;
+    if (dtState.open && dtState.renderPanel) dtState.renderPanel();
   }
 
   runComponents();

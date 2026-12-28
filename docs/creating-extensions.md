@@ -110,6 +110,27 @@ from "my-govex-ui" use { Alert, Badge }
 
 Because Vex resolves imports per symbol, if a consumer only imports `Alert`, `Badge` and any unused files in your package are not compiled into their app.
 
+### Importing pure Go sub-packages via the extension alias
+
+`from "..." use { ... }` stays reserved for `.gox` components (and `.css` files), while pure Go sub-packages inside your extension use standard Go `import "..."`. When your extension declares a `go.mod` (e.g. `module github.com/acme/my-govex-ui`), consumers can import its Go packages directly through the alias in `_mod.gox` (including renamed aliases from `govex add ... --as ui`) without repeating the full module URL:
+
+```go
+from "myui" use { Alert, Badge }
+import "myui/toast" // rewritten to "github.com/acme/my-govex-ui/toast" by vex and LSP
+```
+
+Extension authors can also use their own `pkg.name` alias (e.g. `import "myui/toast"`) inside the extension's `.gox` files. Keep private Go helpers under `internal/` — Go and Vex (`E040`) enforce visibility normally.
+
+You can optionally set `go_import` inside `pkg { ... }` to choose a different short Go import prefix than `pkg.name` (when omitted, it defaults to `pkg.name`):
+
+```go
+pkg {
+    name      -> "my-govex-ui"
+    go_import -> "myui"
+    entry     -> "./entry.gox"
+}
+```
+
 ---
 
 ## 5. Test Locally Before Publishing
@@ -161,6 +182,29 @@ Verify that:
 
 ---
 
-## 7. Share with the Community
+## 7. Register in the Official Registry & Share
 
-Once your extension is published, share the repository in [GitHub Discussions](https://github.com/newoxanamerym/GoVex/discussions) — we love helping contributors polish community extensions and featuring useful ones in the official GoVex documentation!
+Once your extension is tagged and published:
+
+1. **Register a short name** in [`govex-go/registry`](https://github.com/govex-go/registry) by opening a PR adding a single `packages/<name>.json` manifest:
+   ```json
+   {
+     "name": "myui",
+     "repo": "https://github.com/your-org/myui",
+     "description": "Short description of your GoVex extension",
+     "author": "your-github-handle",
+     "tags": ["ui", "components"]
+   }
+   ```
+   Once merged, anyone can discover and install your extension by short name:
+   ```bash
+   govex search myui
+   govex add myui
+   ```
+2. Share the repository in [GitHub Discussions](https://github.com/govex-go/govex/discussions) — we love helping contributors polish community extensions and featuring useful ones in the official GoVex documentation!
+
+You can also start from the official [`govex-go/extension-template`](https://github.com/govex-go/extension-template) repository and add the official badge to your `README.md`:
+
+```markdown
+[![Built for GoVex](https://img.shields.io/badge/Built%20for-GoVex-0057FF?style=flat-square)](https://github.com/govex-go/govex)
+```

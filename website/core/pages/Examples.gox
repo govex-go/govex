@@ -46,7 +46,7 @@ export component Examples(nav *router.Nav) {
                         <tbody>
                             @go(for _, app := range catalog.Apps {
                                     <tr>
-                                        <th scope="row"><a href={"https://github.com/newoxanamerym/GoVex/tree/master/examples/" + app.Name}>{app.Name}</a></th>
+                                        <th scope="row"><a href={"https://github.com/govex-go/govex/tree/master/examples/" + app.Name}>{app.Name}</a></th>
                                         <td>{app.Does}</td>
                                         <td>
                                             <span style={theme.WithCopy}>

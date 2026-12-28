@@ -26,6 +26,9 @@ func formatGoX(path, src string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", path, err)
 	}
+	for _, imp := range file.GoxImports {
+		f.goxImport(imp)
+	}
 	if app := file.App; app != nil {
 		start := app.Start
 		depth := 0
@@ -58,6 +61,54 @@ func formatGoX(path, src string) (string, error) {
 		f.view(comp.Return, comp.View)
 	}
 	return f.result(), nil
+}
+
+func (f *formatter) goxImport(imp parser.GoxImport) {
+	if !imp.IsNamed || imp.IsCSS || len(imp.Items) < 2 {
+		return
+	}
+	inner := f.src[imp.Start:imp.End]
+	if strings.Contains(inner, "//") || strings.Contains(inner, "/*") {
+		return
+	}
+
+	items := append([]parser.ImportItem(nil), imp.Items...)
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Name == items[j].Name {
+			return items[i].Alias < items[j].Alias
+		}
+		return items[i].Name < items[j].Name
+	})
+	names := make([]string, len(items))
+	changed := false
+	for i, item := range items {
+		names[i] = item.Name
+		if item.Alias != "" {
+			names[i] += " as " + item.Alias
+		}
+		changed = changed || item != imp.Items[i]
+	}
+
+	var text string
+	if len(items) > 5 {
+		newline := "\n"
+		if i := strings.IndexByte(f.src[imp.Start:], '\n'); i >= 0 {
+			if i > 0 && f.src[imp.Start+i-1] == '\r' {
+				newline = "\r\n"
+			}
+		} else if i := strings.LastIndexByte(f.src[:imp.Start], '\n'); i > 0 && f.src[i-1] == '\r' {
+			newline = "\r\n"
+		}
+		text = newline + "    " + strings.Join(names, ","+newline+"    ") + "," + newline
+	} else {
+		if !changed {
+			return
+		}
+		text = " " + strings.Join(names, ", ") + " "
+	}
+	if text != inner {
+		f.edits = append(f.edits, formatEdit{imp.Start, imp.End, text})
+	}
 }
 
 type formatEdit struct {

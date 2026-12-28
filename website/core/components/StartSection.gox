@@ -12,24 +12,24 @@ var commands = []command{
 
 // StartSection renders the quickstart CLI commands at the bottom of the home page.
 export component StartSection() {
-	return (
-		<div>
-			<section style={theme.StartRow}>
-				<div style={theme.StartText}>
-					<h2 style={theme.SectionTitle}>From empty folder to one binary</h2>
-					<p style={theme.Body}>You need Go 1.22 or newer. GoVex is early and experimental, so expect parts of it to change.</p>
-				</div>
-				<ol style={theme.Commands}>
-					@go(for _, c := range commands {
-						<li>
-							<i class={"px s48 on-dark px-" + c.Icon} aria-hidden="true"></i>
-							<span><code>{c.Line}</code><small>{c.Does}</small></span>
-							<button type="button" class="copy icon" data-copy={c.Line} aria-label={"Copy " + c.Line}><i class="ic ic-copy" aria-hidden="true"></i></button>
-						</li>
+    return (
+        <div>
+            <section style={theme.StartRow}>
+                <div style={theme.StartText}>
+                    <h2 style={theme.SectionTitle}>From empty folder to one binary</h2>
+                    <p style={theme.Body}>You need Go 1.22 or newer. GoVex is early and experimental, so expect parts of it to change.</p>
+                </div>
+                <ol style={theme.Commands}>
+                    @go(for _, c := range commands {
+                            <li>
+                                <i class={"px s48 on-dark px-" + c.Icon} aria-hidden="true"></i>
+                                <span><code>{c.Line}</code><small>{c.Does}</small></span>
+                                <button type="button" class="copy icon" data-copy={c.Line} aria-label={"Copy " + c.Line}><i class="ic ic-copy" aria-hidden="true"></i></button>
+                            </li>
 					})
-				</ol>
-			</section>
-			<div style={theme.StartGap}></div>
-		</div>
-	)
+                </ol>
+            </section>
+            <div style={theme.StartGap}></div>
+        </div>
+    )
 }

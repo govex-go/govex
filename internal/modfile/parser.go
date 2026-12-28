@@ -172,6 +172,25 @@ func (p *modParser) parsePkgBlock(mf *ModFile, blockLine int, errs *diag.List) e
 		case "entry":
 			meta.Entry = entry.Target
 			meta.EntryCol = entry.TargetCol
+		case "go_import":
+			val := strings.TrimSpace(entry.Target)
+			if val == "" || val == "." || val == ".." || strings.ContainsAny(val, "/ \t\r\n") {
+				*errs = append(*errs, diag.Diagnostic{
+					File:     mf.FileName,
+					Line:     entry.Line,
+					Col:      entry.TargetCol,
+					Code:     "E012",
+					Severity: diag.Error,
+					Message:  fmt.Sprintf("invalid pkg go_import %q: expected a single lowercase alias without slashes or spaces", entry.Target),
+				})
+				continue
+			}
+			if d := validateAliasKey(mf.FileName, val, entry.Line, entry.TargetCol, nil); d != nil {
+				*errs = append(*errs, *d)
+				continue
+			}
+			meta.GoImport = val
+			meta.GoImportCol = entry.TargetCol
 		default:
 			*errs = append(*errs, diag.Diagnostic{
 				File:     mf.FileName,
@@ -179,7 +198,7 @@ func (p *modParser) parsePkgBlock(mf *ModFile, blockLine int, errs *diag.List) e
 				Col:      entry.Col,
 				Code:     "E015",
 				Severity: diag.Error,
-				Message:  fmt.Sprintf("unknown pkg field %q (allowed: name, entry)", key),
+				Message:  fmt.Sprintf("unknown pkg field %q (allowed: name, entry, go_import)", key),
 			})
 		}
 	}

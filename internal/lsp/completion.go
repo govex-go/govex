@@ -152,7 +152,7 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 	}
 
 	// 3d. JSX component tags & govex/router attributes (`<router.Outlet />`, `<router.Link ...>`, `<Navbar />`)
-	if items, handled := completeJSXTag(text, lines, line, char, mf); handled {
+	if items, handled := completeJSXTag(filePath, text, lines, line, char, mf); handled {
 		return items
 	}
 
@@ -297,6 +297,50 @@ func isRouteTargetPosition(trimmed string) bool {
 	return false
 }
 
+func buildAutoImportEdits(lines []string, alias, compName string) []textEdit {
+	prefix := `from "` + alias + `"`
+	modLine := -1
+	lastFromLine := -1
+	for i, l := range lines {
+		trimmed := strings.TrimSpace(l)
+		if modLine == -1 && strings.HasPrefix(trimmed, "mod ") {
+			modLine = i
+		}
+		if strings.HasPrefix(trimmed, "from ") {
+			lastFromLine = i
+			if strings.HasPrefix(trimmed, prefix) && strings.Contains(trimmed, " use ") {
+				if closeBrace := strings.LastIndexByte(l, '}'); closeBrace >= 0 {
+					beforeBrace := strings.TrimSpace(l[:closeBrace])
+					insertText := ", " + compName
+					if strings.HasSuffix(beforeBrace, "{") {
+						insertText = " " + compName + " "
+					}
+					return []textEdit{{
+						Range: lspRange{
+							Start: lspPosition{Line: i, Character: closeBrace},
+							End:   lspPosition{Line: i, Character: closeBrace},
+						},
+						NewText: insertText,
+					}}
+				}
+			}
+		}
+	}
+	insertLine := 0
+	if lastFromLine >= 0 {
+		insertLine = lastFromLine + 1
+	} else if modLine >= 0 {
+		insertLine = modLine + 1
+	}
+	return []textEdit{{
+		Range: lspRange{
+			Start: lspPosition{Line: insertLine, Character: 0},
+			End:   lspPosition{Line: insertLine, Character: 0},
+		},
+		NewText: fmt.Sprintf("from %q use { %s }\n", alias, compName),
+	}}
+}
+
 func importedSymbolsCompletion(text string) []completionItem {
 	f, err := parser.Parse(text)
 	if err != nil {
@@ -407,7 +451,7 @@ func detectRouterImportAlias(text string) string {
 	return ""
 }
 
-func completeJSXTag(text string, lines []string, line, char int, mf *modfile.ModFile) ([]completionItem, bool) {
+func completeJSXTag(filePath, text string, lines []string, line, char int, mf *modfile.ModFile) ([]completionItem, bool) {
 	if line < 0 || line >= len(lines) {
 		return nil, false
 	}
@@ -477,8 +521,10 @@ func completeJSXTag(text string, lines []string, line, char int, mf *modfile.Mod
 
 		// Right after `<` -> suggest imported GoX components + `<router.Link>` / `<router.Outlet />`
 		var items []completionItem
+		seen := make(map[string]bool)
 		for _, it := range importedSymbolsCompletion(text) {
 			if it.Kind == 7 {
+				seen[it.Label] = true
 				items = append(items, it)
 			}
 		}
@@ -508,6 +554,42 @@ func completeJSXTag(text string, lines []string, line, char int, mf *modfile.Mod
 					InsertTextFormat: fmtKind,
 				},
 			)
+		}
+		if mf != nil {
+			curDir := ""
+			if filePath != "" {
+				curDir = filepath.Clean(filepath.Dir(filePath))
+			}
+			for _, alias := range mf.AliasNames() {
+				targetDir, err := mf.Resolve(alias)
+				if err != nil {
+					continue
+				}
+				sameModule := curDir != "" && filepath.Clean(targetDir) == curDir
+				for _, comp := range exportedComponentsInDir(targetDir) {
+					if seen[comp.Label] {
+						continue
+					}
+					seen[comp.Label] = true
+					if sameModule {
+						items = append(items, completionItem{
+							Label:         comp.Label,
+							Kind:          7,
+							Detail:        "Component in current module",
+							Documentation: comp.Documentation,
+						})
+						continue
+					}
+					edits := buildAutoImportEdits(lines, alias, comp.Label)
+					items = append(items, completionItem{
+						Label:               comp.Label,
+						Kind:                7,
+						Detail:              fmt.Sprintf("Auto-import from %q", alias),
+						Documentation:       comp.Documentation,
+						AdditionalTextEdits: edits,
+					})
+				}
+			}
 		}
 		if len(items) > 0 {
 			return items, true

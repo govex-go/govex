@@ -2,7 +2,7 @@
 
 > GoVex is an experimental Go-first full-stack web UI framework. You write `.gox` files (Go + HTML-like JSX). The `vex` compiler turns them into plain Go, and `govex build` produces ONE binary. The Go server uses only the standard library (the repo's go.mod has no requires). There is no Node, no bundler and no hand-written JavaScript.
 
-Repo: https://github.com/newoxanamerym/GoVex  (module path: github.com/newoxanamerym/GoVex)
+Repo: https://github.com/govex-go/govex  (module path: github.com/govex-go/govex)
 Docs: docs/ in the repo (getting-started, syntax-and-imports, flow-state, context, routing, styling-and-responsive, testing-components, creating-extensions, editors, deployment, benchmarks, architecture).
 Status: young (v0.2.x), the API still moves. When this file and the compiler disagree, trust `govex check` and the repo docs.
 
@@ -28,7 +28,7 @@ my-app/
     store/*.go            plain Go: flows, data access, business logic
 ```
 
-Minimum routed app = `go.mod` + `_mod.gox` (aliases for the folders you use) + `_app.gox` + one layout + one page. `public/` may be empty. `go.mod` needs only `module <name>` and `go 1.22`: do NOT add a `require` for GoVex, the toolchain supplies it (`import "github.com/newoxanamerym/GoVex/pkg/flow"` in your own Go files just works).
+Minimum routed app = `go.mod` + `_mod.gox` (aliases for the folders you use) + `_app.gox` + one layout + one page. `public/` may be empty. `go.mod` needs only `module <name>` and `go 1.22`: do NOT add a `require` for GoVex, the toolchain supplies it (`import "github.com/govex-go/govex/pkg/flow"` in your own Go files just works).
 Plain Go packages for stores/helpers can live anywhere in your module (conventionally `core/store`, `core/theme`).
 
 Templates: `govex init my-app` (routed, default), `--template minimal` (single `core/App.gox`), `--template flow` (routed + a `pkg/flow` store), `--template fullstack` (custom `main.go` + `server/`), `--template ext` (reusable `pkg { ... }` extension with `examples/playground.gox`).
@@ -40,6 +40,7 @@ Minimal apps have no `_app.gox`: the root component must be `export component Ap
 govex init [dir] [--template app|minimal|flow] [--force]
 govex dev [dir] [--port 3000]       hot-reload dev server
 govex check [dir]                   compile-check .gox files and aliases (fast, no Go build)
+govex check [dir] --refresh-cache   after checking, regenerate SDK and aliases and clear LSP shadows
 govex fmt [path] [--check]          format .gox files
 govex build [dir] [-o out] [--port 3000] [--client-js]   single production binary (PORT env var overrides at runtime)
 govex export [dir] [--out dist] [--base /sub] [--client-js]  static site export
@@ -105,7 +106,7 @@ Using a component: `<Card title="Hi" count={3} />`. Props are the Go parameters,
 3. **Never write to `state` from your own goroutine.** Use `ctx.Update(func() { ... })` (see Background work).
 4. **`import` is for Go packages only.** GoX components/CSS go through `from "alias" use ...`. Relative paths or aliases in `import` are errors (E002/E003).
 5. **Every `<button>` needs `type="button"|"submit"|"reset"` (W035); every `<img>` needs `alt` (W034); every `<input>/<select>/<textarea>` needs a label (a wrapping `<label>Name <input .../></label>`, a `<label for=id>`, `aria-label`, or `title`; W037).** Use `<button>` for clicks, not `<div onClick>` (W038).
-6. **`{expr}` is HTML-escaped.** To output markup you trust (e.g. Markdown you rendered), return `runtime.HTML` from `github.com/newoxanamerym/GoVex/pkg/runtime`. Never wrap user input in it.
+6. **`{expr}` is HTML-escaped.** To output markup you trust (e.g. Markdown you rendered), return `runtime.HTML` from `github.com/govex-go/govex/pkg/runtime`. Never wrap user input in it.
 7. In a list, give repeated components a `key` when they hold their own state.
 8. The root component of a minimal app must be named `App` with zero parameters.
 
@@ -127,6 +128,7 @@ onFocus={f} / onBlur={f}         // zero-arg
 
 Two-way binding on form fields:
 - `bind={x}`: buffered. The value is sent on click/submit (no traffic while typing). Use for normal forms.
+- File uploads & drag-and-drop: `<input type="file" onUpload={handleFiles} />` or `<div onDropFiles={handleFiles}>` (`handleFiles func(files []runtime.UploadFile)` with `ReadAll()`, `Open()`, `SaveTo(dst)`, `Cleanup()`) posts to `/_gox/upload` automatically; or use `upload:to="/upload"` + `upload:onDone={onDone}` (with optional `data-upload-*` metadata) to post `FormData` to a custom HTTP route.
 - `bind:live={x}` or `bind:live:300={x}`: debounced live sync (default 150 ms). Use for search boxes.
 - `string` state binds the value; `bool` binds a checkbox's `checked`; `int`, `int64`, `float64` are parsed (invalid input is ignored and the last valid value stays).
 - A binding only accepts values while its input is rendered.
@@ -139,6 +141,7 @@ Two-way binding on form fields:
 ```
 
 Boolean attributes (`disabled={busy}`, `checked={...}`, `selected={...}`) are omitted when false.
+Dynamic `aria-*` attributes are omitted for empty strings, e.g. `aria-current={active ? "step" : ""}`. Literal `aria-label=""` and `aria-expanded={false}` (rendered as `"false"`) stay present.
 
 ## Embedding Go, JS and CSS in markup
 
@@ -157,6 +160,7 @@ var Card = styles.Style{
     Padding: "16px", Radius: "12px", Bg: "#fff", Color: "#0f172a",
     Border: "1px solid #e2e8f0",
     Md:    &styles.Style{Padding: "24px"},                 // from 768px (Sm 640, Md 768, Lg 1024, Xl 1280)
+    BelowMd: &styles.Style{Gap: "8px"},                   // up to 767px (BelowSm 639, BelowMd 767, BelowLg 1023, BelowXl 1279)
     Hover: &styles.Style{Shadow: "0 8px 24px rgba(0,0,0,.08)"},   // also Focus, Active
     Dark:  &styles.Style{Bg: "#0f172a", Color: "#f8fafc"},         // applies under body.dark
 }
@@ -181,10 +185,13 @@ var Card = styles.Style{
   - Wrapping (`WhiteSpace`, `TextOverflow`, `OverflowWrap`, `WordBreak`)
   - Containers (`ContainerType`, `ContainerName`)
 - `Bg`, `Radius` and `Shadow` set `background`, `border-radius` and `box-shadow`. `GridTemplateColumns` takes precedence over `GridCols`. Use `MixBlendMode` for `mix-blend-mode` and `TextShadow` for `text-shadow`.
-- Nested fields of type `*Style` are `Sm`, `Md`, `Lg`, `Xl`, `Hover`, `Focus`, `FocusVisible`, `Active`, `Disabled`, `Dark`, `ReducedMotion`, `MotionSafe`, `ForcedColors`, `Starting` (`@starting-style`), and `Exit` (`[data-gox-leaving]` exit animations before WebSocket DOM removal). Nesting supports up to 12 levels. Use `Rules map[string]*Style` for scoped selectors (use a single `&` to target an external ancestor, e.g. `"#gox-root[data-gox-state=\"reconnecting\"] &"` or `".group:hover & > span"`), `Themes map[string]*Style` for `[data-theme="<name>"]` overrides, `Container map[string]*Style` for container queries, and `Supports map[string]*Style` for `@supports (...)` queries.
+- Nested fields of type `*Style` are `Sm`, `Md`, `Lg`, `Xl`, `BelowSm`, `BelowMd`, `BelowLg`, `BelowXl`, `Hover`, `Focus`, `FocusVisible`, `Active`, `Disabled`, `Dark`, `ReducedMotion`, `MotionSafe`, `ForcedColors`, `Starting` (`@starting-style`), and `Exit` (`[data-gox-leaving]` exit animations before WebSocket DOM removal). Nesting supports up to 12 levels. Use `Rules map[string]*Style` for scoped selectors (use a single `&` to target an external ancestor, e.g. `"#gox-root[data-gox-state=\"reconnecting\"] &"` or `".group:hover & > span"`), `Themes map[string]*Style` for `[data-theme="<name>"]` overrides, `Container map[string]*Style` for container queries, and `Supports map[string]*Style` for `@supports (...)` queries.
 - Scroll-driven, 3D, background, and SVG stroke fields: `AnimationTimeline`, `AnimationRange`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `BackgroundSize`, `BackgroundPosition`, `WillChange`, `StrokeDasharray`, `StrokeDashoffset`.
 - Typed `@property` rules: `styles.DefineProperty("--angle", "<angle>", "0deg", false)` attached via `Property` or `Properties`.
 - Global multi-theme palettes: `styles.DefineRootVars(vars)` / `styles.DefineTheme("ocean", vars)` attached via `ThemeDefs` (or compiled with `styles.CompileThemes(...)`), referenced with `styles.Var("surface", "#fff")`.  `DefineRootVars`/`ThemeDefs` also accept the safe global property `interpolate-size` (emitted as `interpolate-size:allow-keywords;` on `:root`).
+- - Use `Order` for item ordering, `BackgroundImage` and `BackgroundRepeat` for backgrounds, and `TransitionBehavior` and `InterpolateSize` for transitions. Scroll containers support `ScrollbarWidth`, `ScrollbarColor`, `ScrollbarGutter`, `OverscrollBehavior` and `ScrollBehavior`.
+- To opt into intrinsic size transitions globally, set `root.InterpolateSize = "allow-keywords"` on the theme returned by `styles.DefineRootVars` before adding it to `ThemeDefs`. Only `allow-keywords` and `numeric-only` are emitted on `:root`. Named themes ignore this field. A key called `interpolate-size` in the variables map still defines `--interpolate-size`.
+- Global multi-theme palettes: `styles.DefineRootVars(vars)` / `styles.DefineTheme("ocean", vars)` attached via `ThemeDefs` (or compiled with `styles.CompileThemes(...)`), referenced with `styles.Var("surface", "#fff")`.
 - Use `Extra map[string]string` for properties without a typed field, e.g. `styles.Style{Extra: map[string]string{"isolation": "isolate"}}`.
 - Style helpers compose with `Merge`, e.g. `styles.Glass("#ffffff80", "12px").Merge(styles.BorderBottom("1px solid white"))`. Other helpers include `styles.BorderTop("none")` and `styles.TextGlow("0.5rem", "cyan")`.
 - `style` and `activeStyle` props take a `styles.Style` value (import `govex/styles` in the file that names the type).
@@ -252,6 +259,8 @@ export component ProjectDetail(nav *router.Nav, id string) {
 - Sub-routers: a file with `mod __route__` and `export routes Admin { layout AdminShell; guard auth.RequireAdmin; "/" -> Dashboard }`; mount with `"/admin" -> Admin`. A guard is `func(ctx context.Context) (redirect string, ok bool)`.
 - Reserved `mod` names: `__app__` (root `_app.gox`) and `__route__` (standalone sub-router file). Do not use them in regular component files.
 - Extension preview: inside a `pkg { ... }` extension repo, `govex dev --preview <file.gox>` previews a `.gox` file directly without a separate `go.mod`.
+- Extension Go package imports: when a `pkg { ... }` extension declares a `go.mod`, both `vex` and the LSP rewrite `import "<alias>"` / `import "<alias>/<subpkg>"` (where `<alias>` is the `_mod.gox` alias or the extension's `pkg.go_import`, defaulting to `pkg.name`) to the extension's Go module path (`<module>` / `<module>/<subpkg>`). `from "..." use` stays for `.gox`/`.css` only.
+- Package registry: `govex search [query]` searches `https://govex-go.github.io/registry/index.json` (`govex-go/registry`), and `govex add <name>` / `govex add <name>@<version>` resolves short names to their repository URL (full URLs continue to work as before).
 - Layouts take no required props. Layout `state` survives navigation. Use `layout Main { ... }` (or `guard Fn { ... }`) to scope/nest a layout or guard around specific routes without adding a URL prefix (e.g. keeping `"/" -> Home` outside `Main`).
 
 ## Shared and global state: `flow` (package `pkg/flow`)
@@ -261,7 +270,7 @@ Plain Go store, defined once, bound in components with `flow name = expr`:
 ```go
 package store
 
-import "github.com/newoxanamerym/GoVex/pkg/flow"
+import "github.com/govex-go/govex/pkg/flow"
 
 type Task struct { ID int; Title string; Done bool }
 type State struct { Tasks []Task; NextID int }

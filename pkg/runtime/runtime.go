@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"io"
+	"os"
 	"sync"
 )
 
@@ -17,11 +18,19 @@ type EmittedEvent struct {
 	Payload any    `json:"payload,omitempty"`
 }
 
+// ScopeTiming records dev-mode render timing for a component scope.
+type ScopeTiming struct {
+	Scope      string `json:"scope"`
+	DurationUs int64  `json:"us"`
+	Renders    int    `json:"renders"`
+}
+
 // ClientEffect registers a scoped browser JavaScript snippet executed on component mount.
 // Returning a function from the JS snippet registers an automatic unmount/cleanup hook.
 type ClientEffect struct {
 	Key  string `json:"key"`
 	Code string `json:"code"`
+	Root string `json:"root,omitempty"`
 }
 
 // Children renders nested JSX passed inside a component tag (<Card>...</Card>).
@@ -73,54 +82,61 @@ type JSBridge interface {
 
 // Context holds per-instance reactivity, event dispatch, child reconciliation, routing, and @js bridge hooks.
 type Context struct {
-	ReqCtx     context.Context // HTTP/WebSocket request context (carries auth middleware values and cancellation)
-	Bridge     JSBridge
-	OnDirty    func()
-	OnNavigate func(target string, replace bool)
-	OnUpdate   func(fn func()) bool // Set by a live session to run Update callbacks on its worker goroutine
-	Handlers   map[string]func(args []any)
-	Binders    map[string]func(val string)
-	Path       string
-	RawQuery   string
-	Status     int
-	PageTitle  string
+	ReqCtx         context.Context // HTTP/WebSocket request context (carries auth middleware values and cancellation)
+	Bridge         JSBridge
+	OnDirty        func()
+	OnNavigate     func(target string, replace bool)
+	OnUpdate       func(fn func()) bool // Set by a live session to run Update callbacks on its worker goroutine
+	Handlers       map[string]func(args []any)
+	UploadHandlers map[string]func(files []UploadFile)
+	Binders        map[string]func(val string)
+	Path           string
+	RawQuery       string
+	Status         int
+	PageTitle      string
 
-	mu           sync.Mutex
-	pageHead     []HeadTag
-	evtSeq       int
-	evtPrefix    string // Set while a component the browser can run is rendered
-	children     map[string]*childEntry
-	styleRules   map[string]string
-	styleOrder   []string
-	outletStack  []Component
-	outletIdx    int
-	vault        map[any]any
-	scope        string            // Absolute key of the component being constructed or rendered ("" at the root)
-	binderScope  map[string]string // Scope that registered each binder, so it can be pruned with its component
-	mounted      map[string]bool   // Scopes whose OnMount callback has already fired
-	emitted      []EmittedEvent
-	effects      []ClientEffect
-	mountEffects map[string][]ClientEffect
-	effectSeq    int
-	inRender     bool
-	inMount      bool
-	viewport     Viewport
-	usesViewport bool
-	dark         bool
-	darkSet      bool
-	darkPersist  bool
-	usesDark     bool
-	batchDepth   int
-	batchDirty   bool
+	mu             sync.Mutex
+	pageHead       []HeadTag
+	evtSeq         int
+	evtPrefix      string // Set while a component the browser can run is rendered
+	children       map[string]*childEntry
+	styleRules     map[string]string
+	styleOrder     []string
+	outletStack    []Component
+	outletIdx      int
+	vault          map[any]any
+	scope          string            // Absolute key of the component being constructed or rendered ("" at the root)
+	binderScope    map[string]string // Scope that registered each binder, so it can be pruned with its component
+	mounted        map[string]bool   // Scopes whose OnMount callback has already fired
+	emitted        []EmittedEvent
+	effects        []ClientEffect
+	mountEffects   map[string][]ClientEffect
+	effectSeq      int
+	inRender       bool
+	inMount        bool
+	viewport       Viewport
+	usesViewport   bool
+	dark           bool
+	darkSet        bool
+	darkPersist    bool
+	usesDark       bool
+	batchDepth     int
+	batchDirty     bool
+	devTelemetry   bool
+	scopeTimings   map[string]*ScopeTiming
+	maxUploadBytes int64
+	uploadMeta     map[string]string
 }
 
 // NewContext creates a new component runtime context.
 func NewContext() *Context {
 	return &Context{
-		Handlers:   make(map[string]func(args []any)),
-		Binders:    make(map[string]func(val string)),
-		children:   make(map[string]*childEntry),
-		styleRules: make(map[string]string),
+		Handlers:       make(map[string]func(args []any)),
+		UploadHandlers: make(map[string]func(files []UploadFile)),
+		Binders:        make(map[string]func(val string)),
+		children:       make(map[string]*childEntry),
+		styleRules:     make(map[string]string),
+		devTelemetry:   os.Getenv("GOX_DEVTOOLS") == "1",
 	}
 }
 
@@ -136,6 +152,7 @@ func (c *Context) BeginRender() {
 		entry.seen = false
 	}
 	c.Handlers = make(map[string]func(args []any))
+	c.UploadHandlers = make(map[string]func(files []UploadFile))
 	if c.Binders == nil {
 		c.Binders = make(map[string]func(val string))
 	} else {
@@ -176,9 +193,27 @@ func (c *Context) EndRender() {
 			delete(c.children, k)
 			delete(c.mounted, k)
 			delete(c.mountEffects, k)
+			delete(c.scopeTimings, k)
 			c.dropBindersLocked(k)
 		}
 	}
+}
+
+// ScopeTimings returns a snapshot of dev-mode per-scope render timings (nil in production).
+func (c *Context) ScopeTimings() []ScopeTiming {
+	if c == nil || !c.devTelemetry {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.scopeTimings) == 0 {
+		return nil
+	}
+	out := make([]ScopeTiming, 0, len(c.scopeTimings))
+	for _, st := range c.scopeTimings {
+		out = append(out, *st)
+	}
+	return out
 }
 
 // OnMount runs fn once when the current component scope mounts, and resets if the component unmounts.

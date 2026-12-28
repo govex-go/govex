@@ -152,7 +152,7 @@ The tests send the same random events to the Go component and to the JavaScript 
 Standalone `govex` binaries embed the runtime, server, and styles packages via `pkg/embed.go`. When building a user project outside the GoVex source repository, `internal/cli/builder.go` extracts those sources into `.gox/_sdk/` and wires `.gox/go.mod` with:
 
 ```go
-replace github.com/newoxanamerym/GoVex => ./_sdk
+replace github.com/govex-go/govex => ./_sdk
 ```
 
 User projects that also contain a root `go.mod` automatically have their module path, `require` directives, and `go.sum` merged into `.gox/go.mod`. The extracted SDK declares Go 1.22. The generated workspace uses that minimum unless the project's root `go.mod` asks for a newer version.
@@ -212,7 +212,7 @@ import (
     "log"
 
     rootpkg "mon-app/.gox/gen/__app__"
-    "github.com/newoxanamerym/GoVex/pkg/server"
+    "github.com/govex-go/govex/pkg/server"
 )
 
 //go:embed public

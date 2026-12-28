@@ -516,6 +516,8 @@ export routes Main {
 			IsNamed: true,
 			Items:   []ImportItem{{Name: "InternalWrapper"}},
 			Line:    3,
+			Start:   38,
+			End:     55,
 		},
 		{
 			From:     "components",
@@ -523,6 +525,8 @@ export routes Main {
 			IsNamed:  true,
 			Items:    []ImportItem{{Name: "Toast"}, {Name: "ToastGroup"}},
 			Line:     4,
+			Start:    83,
+			End:      102,
 		},
 		{
 			From:     "components",
@@ -530,6 +534,8 @@ export routes Main {
 			IsNamed:  true,
 			Items:    []ImportItem{{Name: "Toast", Alias: "AlertToast"}},
 			Line:     5,
+			Start:    130,
+			End:      151,
 		},
 		{
 			From:       "components",
@@ -551,6 +557,8 @@ export routes Main {
 			IsCSS:    true,
 			Files:    []string{"a.css", "b.css"},
 			Line:     8,
+			Start:    235,
+			End:      254,
 		},
 		{
 			From:     "components",
@@ -558,6 +566,8 @@ export routes Main {
 			IsNamed:  true,
 			Items:    []ImportItem{{Name: "Badge"}},
 			Line:     9,
+			Start:    300,
+			End:      317,
 		},
 	}
 

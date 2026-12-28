@@ -124,7 +124,7 @@ func TestHelpersMatchGo(t *testing.T) {
 		if n, err := strconv.ParseFloat(s, 64); !math.IsInf(n, 0) {
 			add("strconv.ParseFloat", []any{n, isNil(err)}, s)
 		}
-		for _, name := range []string{"href", "src", "xlink:href", "action", "formaction", "poster", "data", "cite", "srcset", "SRCSET", "title", "value"} {
+		for _, name := range []string{"href", "src", "xlink:href", "action", "formaction", "poster", "data", "cite", "srcset", "SRCSET", "title", "value", "aria-current", "ARIA-LABEL"} {
 			var b strings.Builder
 			if err := goxrt.WriteAttr(&b, name, s); err != nil {
 				t.Fatal(err)

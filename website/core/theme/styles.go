@@ -2,7 +2,7 @@
 // custom properties from public/site.css, which also styles controls and prose.
 package theme
 
-import "github.com/newoxanamerym/GoVex/pkg/styles"
+import "github.com/govex-go/govex/pkg/styles"
 
 const (
 	sun    = "#ffd23f"

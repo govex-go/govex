@@ -232,12 +232,30 @@ func (a *App) registerWSSession(s *wsSession) bool {
 	if a.wsSessions == nil {
 		a.wsSessions = make(map[*wsSession]struct{})
 	}
+	if a.wsByID == nil {
+		a.wsByID = make(map[string]*wsSession)
+	}
 	a.wsSessions[s] = struct{}{}
+	if s.id != "" {
+		a.wsByID[s.id] = s
+	}
 	return true
 }
 
 func (a *App) unregisterWSSession(s *wsSession) {
 	a.wsMu.Lock()
 	delete(a.wsSessions, s)
+	if s.id != "" && a.wsByID[s.id] == s {
+		delete(a.wsByID, s.id)
+	}
 	a.wsMu.Unlock()
+}
+
+func (a *App) lookupWSSession(id string) *wsSession {
+	if id == "" {
+		return nil
+	}
+	a.wsMu.Lock()
+	defer a.wsMu.Unlock()
+	return a.wsByID[id]
 }

@@ -130,7 +130,7 @@ func (b flowBinding) emit(w *bytes.Buffer, attr, fn, kind string) {
 	if index == "" {
 		index = "nil"
 	}
-	fmt.Fprintf(w, "\t\tif err := goxrt.WriteFlowBinding(w, %q, %s, %q, %s, %s, %q); err != nil { return err }\n", attr, b.flow, b.field, index, fn, kind)
+	fmt.Fprintf(w, "\t\tif err := goxrt.WriteFlowBinding(__w, %q, %s, %q, %s, %s, %q); err != nil { return err }\n", attr, b.flow, b.field, index, fn, kind)
 }
 
 // intentOperand translates a literal or the event parameter into JavaScript.

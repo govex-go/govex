@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	goxrt "github.com/govex-go/govex/pkg/runtime"
@@ -37,8 +39,12 @@ func (a *App) handleRPC(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !a.wsOriginAllowed(r) {
+	if !a.rpcOriginAllowed(r) {
 		http.Error(w, "forbidden origin", http.StatusForbidden)
+		return
+	}
+	if !isJSONContentType(r.Header.Get("Content-Type")) {
+		writeRPCJSON(w, http.StatusUnsupportedMediaType, rpcResponse{Error: "Content-Type must be application/json"})
 		return
 	}
 	if !a.allowRPC(r) {
@@ -83,6 +89,18 @@ func (a *App) handleRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeRPCJSON(w, http.StatusOK, rpcResponse{Result: res})
+}
+
+func (a *App) rpcOriginAllowed(r *http.Request) bool {
+	if a.CheckOrigin == nil && r.Header.Get("Origin") == "" {
+		return false
+	}
+	return a.wsOriginAllowed(r)
+}
+
+func isJSONContentType(raw string) bool {
+	mediaType, _, err := mime.ParseMediaType(raw)
+	return err == nil && strings.EqualFold(mediaType, "application/json")
 }
 
 func callServerFuncSafe(name string, args []json.RawMessage) (res any, err error, panicked bool) {

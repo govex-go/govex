@@ -45,7 +45,7 @@ func isContextParamType(typ string) bool {
 func isChildrenParamType(typ string) bool {
 	t := strings.Join(strings.Fields(strings.TrimSpace(typ)), " ")
 	return t == "runtime.Children" || t == "goxrt.Children" ||
-		t == "func(io.Writer) error" || t == "func(w io.Writer) error"
+		t == "func(io.Writer) error" || t == "func(__w io.Writer) error"
 }
 
 func (c *compiler) emitRouterLink(w *bytes.Buffer, el *parser.ElementNode) error {
@@ -98,7 +98,7 @@ func (c *compiler) emitRouterLink(w *bytes.Buffer, el *parser.ElementNode) error
 	if len(el.Children) > 0 {
 		c.usesIO = true
 		var childBuf bytes.Buffer
-		childBuf.WriteString("func(w io.Writer) error {\n")
+		childBuf.WriteString("func(__w io.Writer) error {\n")
 		for _, ch := range el.Children {
 			if err := c.emitView(&childBuf, ch); err != nil {
 				return err
@@ -109,7 +109,7 @@ func (c *compiler) emitRouterLink(w *bytes.Buffer, el *parser.ElementNode) error
 	}
 
 	c.beginLine(w, el.Line, maxLine, spans...)
-	_, err := fmt.Fprintf(w, "\t\tif err := %s.NewLink(ctx, %s, %s).Render(w); err != nil { return err }\n", c.routerPkg(), propsLiteral, childExpr)
+	_, err := fmt.Fprintf(w, "\t\tif err := %s.NewLink(ctx, %s, %s).Render(__w); err != nil { return err }\n", c.routerPkg(), propsLiteral, childExpr)
 	c.endLine(w, el.Line)
 	return err
 }
