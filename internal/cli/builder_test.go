@@ -1252,3 +1252,150 @@ export component App() {
 		t.Fatalf("expected cached rebuild to preserve core/App.gox:11:, got: %v", err)
 	}
 }
+
+func TestResolveDefaultGoVersion(t *testing.T) {
+	cases := []struct {
+		name       string
+		runtimeVer string
+		minVer     string
+		want       string
+	}{
+		{name: "newer toolchain", runtimeVer: "go1.26.0", minVer: "1.22", want: "1.26"},
+		{name: "older toolchain clamped to min", runtimeVer: "go1.21.5", minVer: "1.22", want: "1.22"},
+		{name: "fullstack min above runtime", runtimeVer: "go1.23.0", minVer: "1.24", want: "1.24"},
+		{name: "devel toolchain falls back to min", runtimeVer: "devel go1.26-abc", minVer: "1.22", want: "1.22"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveDefaultGoVersion(tc.runtimeVer, tc.minVer); got != tc.want {
+				t.Fatalf("resolveDefaultGoVersion(%q, %q) = %q, want %q", tc.runtimeVer, tc.minVer, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUpdateManagedGoWorkVersion(t *testing.T) {
+	managed := managedGoWorkHeader + "\ngo 1.22\n\nuse (\n\t.\n\t./.gox/_sdk\n\t./.gox/_govex\n)\n"
+	got, changed := updateManagedGoWorkVersion(managed, "1.24.2")
+	if !changed {
+		t.Fatal("expected managed go.work to be updated")
+	}
+	want := managedGoWorkHeader + "\ngo 1.24.2\n\nuse (\n\t.\n\t./.gox/_sdk\n\t./.gox/_govex\n)\n"
+	if got != want {
+		t.Fatalf("updated go.work mismatch:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+
+	newer := managedGoWorkHeader + "\ngo 1.25\n\nuse .\n"
+	if got, changed := updateManagedGoWorkVersion(newer, "1.24"); changed || got != newer {
+		t.Fatalf("expected no downgrade, changed=%v got:\n%s", changed, got)
+	}
+
+	userAuthored := "go 1.22\n\nuse .\n"
+	if got, changed := updateManagedGoWorkVersion(userAuthored, "1.24"); changed || got != userAuthored {
+		t.Fatalf("expected user-authored go.work untouched, changed=%v got:\n%s", changed, got)
+	}
+}
+
+func TestBuilderCheckRefreshesManagedGoWork(t *testing.T) {
+	appSrc := "mod app\n\nexport component App() {\n\treturn <h1>Hi</h1>\n}\n"
+
+	t.Run("bumps existing managed root and auto go.work", func(t *testing.T) {
+		dir := writeExportFiles(t, t.TempDir(), map[string]string{
+			"go.mod":             "module example.com/app\n\ngo 1.24\n",
+			"core/App.gox":       appSrc,
+			"go.work":            managedGoWorkHeader + "\ngo 1.22\n\nuse (\n\t.\n\t./.gox/_sdk\n\t./.gox/_govex\n)\n",
+			".gox/_auto/go.work": managedGoWorkHeader + "\ngo 1.22\n\nuse .\n",
+		})
+		b, err := NewBuilder(dir)
+		if err != nil {
+			t.Fatalf("NewBuilder: %v", err)
+		}
+		if _, err := b.Check(); err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		for _, rel := range []string{"go.work", ".gox/_auto/go.work"} {
+			gotBytes, err := os.ReadFile(filepath.Join(dir, rel))
+			if err != nil {
+				t.Fatalf("read %s: %v", rel, err)
+			}
+			got := string(gotBytes)
+			if !strings.Contains(got, "\ngo 1.24\n") {
+				t.Fatalf("expected %s to be bumped to go 1.24, got:\n%s", rel, got)
+			}
+		}
+	})
+
+	t.Run("leaves user-authored go.work untouched", func(t *testing.T) {
+		userWork := "go 1.22\n\nuse .\n"
+		dir := writeExportFiles(t, t.TempDir(), map[string]string{
+			"go.mod":       "module example.com/app\n\ngo 1.24\n",
+			"core/App.gox": appSrc,
+			"go.work":      userWork,
+		})
+		b, err := NewBuilder(dir)
+		if err != nil {
+			t.Fatalf("NewBuilder: %v", err)
+		}
+		if _, err := b.Check(); err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		gotBytes, err := os.ReadFile(filepath.Join(dir, "go.work"))
+		if err != nil {
+			t.Fatalf("read go.work: %v", err)
+		}
+		if string(gotBytes) != userWork {
+			t.Fatalf("user-authored go.work modified:\ngot:\n%s\nwant:\n%s", string(gotBytes), userWork)
+		}
+	})
+
+	t.Run("does not create go.work when absent", func(t *testing.T) {
+		dir := writeExportFiles(t, t.TempDir(), map[string]string{
+			"go.mod":       "module example.com/app\n\ngo 1.24\n",
+			"core/App.gox": appSrc,
+		})
+		b, err := NewBuilder(dir)
+		if err != nil {
+			t.Fatalf("NewBuilder: %v", err)
+		}
+		if _, err := b.Check(); err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "go.work")); !os.IsNotExist(err) {
+			t.Fatalf("expected go.work to remain absent, stat err=%v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".gox/_auto/go.work")); !os.IsNotExist(err) {
+			t.Fatalf("expected .gox/_auto/go.work to remain absent, stat err=%v", err)
+		}
+	})
+}
+
+func TestInitProjectAlignsGoModVersion(t *testing.T) {
+	cases := []struct {
+		template string
+		wantVer  string
+		relPath  string
+	}{
+		{template: "minimal", wantVer: defaultGoVersion(sdkMinGoVersion), relPath: "go.mod"},
+		{template: "app", wantVer: defaultGoVersion(sdkMinGoVersion), relPath: "go.mod"},
+		{template: "flow", wantVer: defaultGoVersion(sdkMinGoVersion), relPath: "go.mod"},
+		{template: "fullstack", wantVer: defaultGoVersion("1.24"), relPath: "go.mod"},
+		{template: "ext", wantVer: defaultGoVersion(sdkMinGoVersion), relPath: "go.mod"},
+		{template: "ext", wantVer: defaultGoVersion(sdkMinGoVersion), relPath: "examples/playground/go.mod"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.template+"/"+tc.relPath, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "proj")
+			if _, err := InitProject(InitOptions{Dir: dir, Template: tc.template}); err != nil {
+				t.Fatalf("InitProject(%q): %v", tc.template, err)
+			}
+			gotBytes, err := os.ReadFile(filepath.Join(dir, tc.relPath))
+			if err != nil {
+				t.Fatalf("read %s: %v", tc.relPath, err)
+			}
+			wantLine := "\ngo " + tc.wantVer + "\n"
+			if !strings.Contains(string(gotBytes), wantLine) {
+				t.Fatalf("expected %s for template %q to contain %q, got:\n%s", tc.relPath, tc.template, wantLine, string(gotBytes))
+			}
+		})
+	}
+}

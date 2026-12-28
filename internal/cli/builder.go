@@ -331,7 +331,8 @@ func (b *Builder) pruneGenerated(outputs map[string]bool) error {
 	})
 }
 
-// Check validates project sources with Vex without writing generated files or running Go.
+// Check validates project sources with Vex without running Go, and refreshes
+// any existing managed go.work if go.mod declares a newer Go directive.
 func (b *Builder) Check() (int, error) {
 	if err := b.validateGoFiles(); err != nil {
 		return 0, err
@@ -399,6 +400,9 @@ func (b *Builder) Check() (int, error) {
 	}
 	if walkErr == nil && !b.HasCustomMain && !hasPackageEntry {
 		_, walkErr = b.loadEntrypoint()
+	}
+	if walkErr == nil {
+		walkErr = b.refreshManagedGoWork()
 	}
 	return checked, walkErr
 }

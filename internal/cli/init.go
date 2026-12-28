@@ -166,7 +166,7 @@ func buildAppTemplate(modName, appTitle string) []scaffoldFile {
 		},
 		{
 			relPath: "go.mod",
-			content: fmt.Sprintf("module %s\n\ngo 1.22\n", modName),
+			content: fmt.Sprintf("module %s\n\ngo %s\n", modName, defaultGoVersion(sdkMinGoVersion)),
 		},
 		{
 			relPath: "_mod.gox",
@@ -469,7 +469,7 @@ func buildMinimalTemplate(modName, appTitle string) []scaffoldFile {
 		},
 		{
 			relPath: "go.mod",
-			content: fmt.Sprintf("module %s\n\ngo 1.22\n", modName),
+			content: fmt.Sprintf("module %s\n\ngo %s\n", modName, defaultGoVersion(sdkMinGoVersion)),
 		},
 		{
 			relPath: "_mod.gox",
@@ -578,7 +578,7 @@ func buildFullstackTemplate(modName, appTitle string) []scaffoldFile {
 	return []scaffoldFile{
 		{
 			relPath: "go.mod",
-			content: fmt.Sprintf("module %s\n\ngo 1.24\n", modName),
+			content: fmt.Sprintf("module %s\n\ngo %s\n", modName, defaultGoVersion("1.24")),
 		},
 		{
 			relPath: "_mod.gox",
@@ -906,7 +906,7 @@ func buildExtTemplate(modName, appTitle string) []scaffoldFile {
 		},
 		{
 			relPath: "go.mod",
-			content: fmt.Sprintf("module %s\n\ngo 1.22\n", modName),
+			content: fmt.Sprintf("module %s\n\ngo %s\n", modName, defaultGoVersion(sdkMinGoVersion)),
 		},
 		{
 			relPath: "_mod.gox",
@@ -962,7 +962,7 @@ export component Button(onClick func() = nil, children runtime.Children = nil) {
 		},
 		{
 			relPath: "examples/playground/go.mod",
-			content: fmt.Sprintf("module %s-playground\n\ngo 1.22\n", modName),
+			content: fmt.Sprintf("module %s-playground\n\ngo %s\n", modName, defaultGoVersion(sdkMinGoVersion)),
 		},
 		{
 			relPath: "examples/playground/_mod.gox",

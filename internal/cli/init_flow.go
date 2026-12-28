@@ -16,7 +16,7 @@ func buildFlowTemplate(modName, appTitle string) []scaffoldFile {
 		},
 		{
 			relPath: "go.mod",
-			content: "module " + modName + "\n\ngo 1.22\n",
+			content: "module " + modName + "\n\ngo " + defaultGoVersion(sdkMinGoVersion) + "\n",
 		},
 		{
 			relPath: "_mod.gox",

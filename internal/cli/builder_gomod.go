@@ -388,6 +388,108 @@ func (b *Builder) ensureProjectWorkspace(hasRootGoMod bool, userModName, extraDi
 	return writeIfChanged(workPath, []byte(content))
 }
 
+func defaultGoVersion(minVer string) string {
+	return resolveDefaultGoVersion(runtime.Version(), minVer)
+}
+
+func resolveDefaultGoVersion(runtimeVer, minVer string) string {
+	lang := version.Lang(runtimeVer)
+	if lang != "" && version.Compare(lang, "go"+minVer) > 0 {
+		return strings.TrimPrefix(lang, "go")
+	}
+	return minVer
+}
+
+func updateManagedGoWorkVersion(content, goVer string) (string, bool) {
+	if !strings.HasPrefix(content, managedGoWorkHeader) {
+		return content, false
+	}
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		fields := strings.Fields(trimmed)
+		if len(fields) == 2 && fields[0] == "go" {
+			if version.Compare("go"+goVer, "go"+fields[1]) > 0 {
+				lines[i] = "go " + goVer
+				return strings.Join(lines, "\n"), true
+			}
+			return content, false
+		}
+	}
+	return content, false
+}
+
+// refreshManagedGoWork bumps the Go directive in existing managed go.work files
+// when the project's go.mod (or an external GoVex package) declares a newer version.
+// It never creates go.work or touches user-authored workspace files.
+func (b *Builder) refreshManagedGoWork() error {
+	candidates := []string{
+		filepath.Join(b.ProjectDir, "go.work"),
+		filepath.Join(b.AutoDir, "go.work"),
+	}
+	var managed []struct {
+		path    string
+		content string
+	}
+	for _, workPath := range candidates {
+		existing, err := os.ReadFile(workPath)
+		if err != nil {
+			continue
+		}
+		if strings.HasPrefix(string(existing), managedGoWorkHeader) {
+			managed = append(managed, struct {
+				path    string
+				content string
+			}{path: workPath, content: string(existing)})
+		}
+	}
+	if len(managed) == 0 {
+		return nil
+	}
+
+	goVer := sdkMinGoVersion
+	userModPath := filepath.Join(b.ProjectDir, "go.mod")
+	if userModBytes, err := os.ReadFile(userModPath); err == nil {
+		rootParsed := parseGoMod(string(userModBytes))
+		if err := rootParsed.validateTokens(); err != nil {
+			return fmt.Errorf("%s: %w", userModPath, err)
+		}
+		if rootParsed.goVersion != "" && version.Compare("go"+rootParsed.goVersion, "go"+goVer) > 0 {
+			goVer = rootParsed.goVersion
+		}
+	}
+	if hasModFile(b.ProjectDir) {
+		if mf, mfErr := modfile.LoadWithOptions(b.ProjectDir, modfile.LoadOptions{AllowLocalExt: b.AllowLocalExt}); mfErr == nil {
+			for _, pkgMF := range collectExternalPackages(mf) {
+				pkgModPath := filepath.Join(pkgMF.RootDir, "go.mod")
+				if pkgModBytes, err := os.ReadFile(pkgModPath); err == nil {
+					parsed := parseGoMod(string(pkgModBytes))
+					if err := parsed.validateTokens(); err != nil {
+						return fmt.Errorf("%s: %w", pkgModPath, err)
+					}
+					if parsed.goVersion != "" && version.Compare("go"+parsed.goVersion, "go"+goVer) > 0 {
+						goVer = parsed.goVersion
+					}
+				}
+			}
+		}
+	}
+
+	for _, item := range managed {
+		updated, changed := updateManagedGoWorkVersion(item.content, goVer)
+		if !changed {
+			continue
+		}
+		if err := writeIfChanged(item.path, []byte(updated)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (b *Builder) prepareSDK(target, goVer string) error {
 	if target == "../_sdk" {
 		if err := b.extractEmbeddedSDK(); err != nil {
