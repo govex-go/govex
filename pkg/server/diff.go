@@ -45,7 +45,7 @@ func diffPage(prev, next string) []patchPart {
 	d := &differ{prev: prev}
 	d.copy(0, start)
 	a, b := prev[start:len(prev)-end], next[start:len(next)-end]
-	d.middle(start, splitTags(a), splitTags(b))
+	d.middle(start, a, b)
 	d.copy(len(prev)-end, len(prev))
 	return d.parts()
 }
@@ -70,19 +70,35 @@ func commonEnds(prev, next string) (start, end int) {
 }
 
 // splitTags cuts s before every '<', so each piece is a tag with the text after it.
-func splitTags(s string) []string {
-	if s == "" {
+// n is tagCount(s).
+func splitTags(s string, n int) []string {
+	if n == 0 {
 		return nil
 	}
-	out := make([]string, 0, strings.Count(s, "<")+1)
-	for {
-		i := strings.IndexByte(s[1:], '<')
-		if i < 0 {
-			return append(out, s)
-		}
-		out = append(out, s[:i+1])
-		s = s[i+1:]
+	out := make([]string, 0, n)
+	for s != "" {
+		tag, rest := nextTag(s)
+		out = append(out, tag)
+		s = rest
 	}
+	return out
+}
+
+// tagCount is how many pieces splitTags would return.
+func tagCount(s string) int {
+	if s == "" {
+		return 0
+	}
+	return 1 + strings.Count(s[1:], "<")
+}
+
+// nextTag returns the first piece of a nonempty s and the rest.
+func nextTag(s string) (string, string) {
+	i := strings.IndexByte(s[1:], '<')
+	if i < 0 {
+		return s, ""
+	}
+	return s[:i+1], s[i+1:]
 }
 
 type differ struct {
@@ -113,15 +129,20 @@ func (d *differ) write(s string) {
 }
 
 // middle compares the pieces a, which start at byte at of prev, with the pieces b.
-func (d *differ) middle(at int, a, b []string) {
-	if len(a) == len(b) {
+func (d *differ) middle(at int, sa, sb string) {
+	na, nb := tagCount(sa), tagCount(sb)
+	if na == nb {
 		// The common case: the same elements with other text or attributes.
-		for i := range a {
-			d.piece(at, a[i], b[i])
-			at += len(a[i])
+		for sa != "" {
+			a, ra := nextTag(sa)
+			b, rb := nextTag(sb)
+			d.piece(at, a, b)
+			at += len(a)
+			sa, sb = ra, rb
 		}
 		return
 	}
+	a, b := splitTags(sa, na), splitTags(sb, nb)
 	if len(a) == 0 || len(b) == 0 {
 		d.write(strings.Join(b, ""))
 		return
