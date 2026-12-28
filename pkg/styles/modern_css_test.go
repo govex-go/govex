@@ -46,22 +46,6 @@ func TestModernCSSFieldsMerge(t *testing.T) {
 	}
 }
 
-func TestRootAllowsInterpolateSize(t *testing.T) {
-	css := DefineRootVars(map[string]string{
-		"interpolate-size": "allow-keywords",
-		"brand":            "#fff",
-	}).CSS()
-	if !strings.Contains(css, "interpolate-size:allow-keywords;") {
-		t.Errorf("expected raw interpolate-size, got %q", css)
-	}
-	if !strings.Contains(css, "--brand:#fff;") {
-		t.Errorf("expected --brand custom prop, got %q", css)
-	}
-	if strings.Contains(css, "--interpolate-size") {
-		t.Errorf("interpolate-size must not be prefixed, got %q", css)
-	}
-}
-
 func TestCSSPropertyAndAtRules(t *testing.T) {
 	angle := DefineProperty("--angle", "<angle>", "0deg", false)
 	want := "@property --angle{syntax:\"<angle>\";inherits:false;initial-value:0deg;}\n"

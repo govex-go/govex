@@ -26,7 +26,6 @@ type Style struct {
 	GridColumn          string
 	GridRow             string
 	GridAutoFlow        string
-	Order               string
 
 	Width     string
 	Height    string
@@ -67,49 +66,6 @@ type Style struct {
 	PaddingBottom   string
 	PaddingLeft     string
 
-	Bg                   string
-	BackgroundImage      string
-	BackgroundRepeat     string
-	BackgroundSize       string
-	BackgroundPosition   string
-	Color                string
-	Border               string
-	BorderTop            string
-	BorderRight          string
-	BorderBottom         string
-	BorderLeft           string
-	BorderColor          string
-	BorderCollapse       string
-	Radius               string
-	Shadow               string
-	BackdropFilter       string
-	Filter               string
-	MixBlendMode         string
-	Isolation            string
-	Opacity              string
-	Content              string
-	Cursor               string
-	PointerEvents        string
-	Visibility           string
-	UserSelect           string
-	Outline              string
-	OutlineColor         string
-	OutlineOffset        string
-	Resize               string
-	Appearance           string
-	AccentColor          string
-	ListStyle            string
-	Transform            string
-	TransformOrigin      string
-	TransformStyle       string
-	Perspective          string
-	BackfaceVisibility   string
-	Transition           string
-	TransitionBehavior   string
-	Animation            string
-	AnimationTimeline    string
-	AnimationRange       string
-	WillChange           string
 	Bg                   string
 	BackgroundImage      string
 	BackgroundRepeat     string
@@ -157,36 +113,30 @@ type Style struct {
 	AnimationTimeline    string
 	AnimationRange       string
 	WillChange           string
-	FontFamily           string
-	FontSize             string
-	FontWeight           string
-	FontStyle            string
-	FontVariantNumeric   string
-	TextAlign            string
-	TextDecoration       string
-	TextDecorationColor  string
-	TextUnderlineOffset  string
-	TextTransform        string
-	TextShadow           string
-	WhiteSpace           string
-	TextOverflow         string
-	OverflowWrap         string
-	WordBreak            string
-	LineHeight           string
-	LetterSpacing        string
-	VerticalAlign        string
-	ClipPath             string
-	MaskImage            string
-	WebkitMaskImage      string
-	StrokeDasharray      string
-	StrokeDashoffset     string
 
-	ScrollbarWidth     string
-	ScrollbarColor     string
-	ScrollbarGutter    string
-	OverscrollBehavior string // novo
-	ScrollBehavior     string // novo
-	InterpolateSize    string
+	FontFamily          string
+	FontSize            string
+	FontWeight          string
+	FontStyle           string
+	FontVariantNumeric  string
+	TextAlign           string
+	TextDecoration      string
+	TextDecorationColor string
+	TextUnderlineOffset string
+	TextTransform       string
+	TextShadow          string
+	WhiteSpace          string
+	TextOverflow        string
+	OverflowWrap        string
+	WordBreak           string
+	LineHeight          string
+	LetterSpacing       string
+	VerticalAlign       string
+	ClipPath            string
+	MaskImage           string
+	WebkitMaskImage     string
+	StrokeDasharray     string
+	StrokeDashoffset    string
 
 	ContainerType string
 	ContainerName string
@@ -298,7 +248,6 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("grid-column", s.GridColumn)
 	writeProp("grid-row", s.GridRow)
 	writeProp("grid-auto-flow", s.GridAutoFlow)
-	writeProp("order", s.Order)
 
 	writeProp("width", s.Width)
 	writeProp("height", s.Height)
@@ -409,14 +358,8 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("-webkit-mask-image", s.WebkitMaskImage)
 	writeProp("stroke-dasharray", s.StrokeDasharray)
 	writeProp("stroke-dashoffset", s.StrokeDashoffset)
-
-	writeProp("scrollbar-width", s.ScrollbarWidth)
-	writeProp("scrollbar-color", s.ScrollbarColor)
-	writeProp("scrollbar-gutter", s.ScrollbarGutter)
-	writeProp("overscroll-behavior", s.OverscrollBehavior) // novo
-	writeProp("scroll-behavior", s.ScrollBehavior)         // novo
-
 	writeProp("container-type", s.ContainerType)
+	writeProp("container-name", s.ContainerName)
 
 	if len(s.Extra) > 0 {
 		dst = s.appendExtraCSS(dst)

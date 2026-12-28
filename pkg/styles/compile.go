@@ -217,16 +217,6 @@ func (p CSSProperty) CSS() string {
 	return b.String()
 }
 
-// isAllowedRootProp reports whether name may be emitted as a raw global CSS
-// property (not a --* custom property) inside a Theme / :root block.
-func isAllowedRootProp(name string) bool {
-	switch name {
-	case "interpolate-size":
-		return true
-	}
-	return false
-}
-
 // Theme defines a global `:root` or `[data-theme="<name>"]` CSS custom-property palette.
 type Theme struct {
 	Name string
@@ -311,22 +301,11 @@ func (t Theme) paletteCSS() string {
 	for rawK, rawV := range t.Vars {
 		k := strings.TrimSpace(rawK)
 		isExplicit := strings.HasPrefix(k, "--")
-		isRawProp := !isExplicit && isAllowedRootProp(k)
-		if !isExplicit && !isRawProp && k != "" {
+		if !isExplicit && k != "" {
 			k = "--" + k
 		}
-		if isExplicit {
-			if len(k) <= 2 || !isSafeCSSIdent(k[2:]) {
-				continue
-			}
-		} else if isRawProp {
-			if !isSafeCSSPropName(k) {
-				continue
-			}
-		} else {
-			if len(k) <= 2 || !isSafeCSSIdent(k[2:]) {
-				continue
-			}
+		if len(k) <= 2 || !isSafeCSSIdent(k[2:]) {
+			continue
 		}
 		v := strings.TrimSpace(rawV)
 		if v == "" || !isSafeCSSValue(v) {
