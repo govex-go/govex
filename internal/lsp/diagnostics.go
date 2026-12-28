@@ -33,8 +33,13 @@ func (s *Server) publishDiagnostics(uri, text string, runGoCheck bool) {
 			col = 0
 		}
 		sev := 1
-		if d.Severity == diag.Warning {
+		switch d.Severity {
+		case diag.Warning:
 			sev = 2
+		case diag.Information:
+			sev = 3
+		case diag.Hint:
+			sev = 4
 		}
 		msg := d.Message
 		if len(d.Hints) > 0 {
@@ -51,6 +56,8 @@ func (s *Server) publishDiagnostics(uri, text string, runGoCheck bool) {
 			Message:  msg,
 		})
 	}
+
+	lspDiags = append(lspDiags, s.unusedImportDiagnostics(uri, text)...)
 
 	s.sendNotification("textDocument/publishDiagnostics", map[string]any{
 		"uri":         uri,
@@ -350,4 +357,166 @@ func mapGenLineToGoxLine(genFile string, genLineNum int, goxLines []string) int 
 		}
 	}
 	return 1
+}
+
+// unusedImportDiagnostics returns Hint diagnostics with DiagnosticTag.Unnecessary
+// for imports that are not referenced in the document.
+func (s *Server) unusedImportDiagnostics(uri, text string) []lspDiagnostic {
+	astFile, err := parser.Parse(text)
+	if err != nil {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	// Build a "searchable" version of the text: comments and string literals removed,
+	// and the import lines blanked out, so references inside them don't count as usage.
+	searchable := stripCommentsAndStrings(text)
+	searchableLines := strings.Split(searchable, "\n")
+
+	var out []lspDiagnostic
+	check := func(symbol string, line int) {
+		if symbol == "" || line < 1 || line > len(lines) {
+			return
+		}
+		// Blank the import line itself so the symbol name in `from ... use { Symbol }` is not counted.
+		if line-1 < len(searchableLines) {
+			searchableLines[line-1] = strings.Repeat(" ", len(searchableLines[line-1]))
+		}
+		if containsIdent(searchableLines, symbol) {
+			return
+		}
+		col := strings.Index(lines[line-1], symbol)
+		if col < 0 {
+			col = 0
+		}
+		out = append(out, lspDiagnostic{
+			Range: lspRange{
+				Start: lspPosition{Line: line - 1, Character: col},
+				End:   lspPosition{Line: line - 1, Character: col + len(symbol)},
+			},
+			Severity: 4, // Hint
+			Code:     "H001",
+			Source:   "vex",
+			Message:  "unused import: " + symbol,
+			Tags:     []int{1}, // DiagnosticTag.Unnecessary
+		})
+	}
+
+	for _, imp := range astFile.GoxImports {
+		if imp.IsExport || imp.IsCSS {
+			continue
+		}
+		for _, item := range imp.Items {
+			sym := item.Alias
+			if sym == "" {
+				sym = item.Name
+			}
+			check(sym, imp.Line)
+		}
+	}
+	for _, imp := range astFile.GoImports {
+		sym := imp.Alias
+		if sym == "" {
+			sym = goImportDefaultName(imp.Path)
+		}
+		check(sym, imp.Line)
+	}
+	return out
+}
+
+func goImportDefaultName(path string) string {
+	p := strings.Trim(path, `"`)
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		p = p[i+1:]
+	}
+	return p
+}
+
+// containsIdent reports whether symbol appears as a whole identifier in any line.
+func containsIdent(lines []string, symbol string) bool {
+	for _, line := range lines {
+		idx := 0
+		for {
+			i := strings.Index(line[idx:], symbol)
+			if i < 0 {
+				break
+			}
+			start := idx + i
+			end := start + len(symbol)
+			beforeOK := start == 0 || !isIdentChar(line[start-1])
+			afterOK := end >= len(line) || !isIdentChar(line[end])
+			if beforeOK && afterOK {
+				return true
+			}
+			idx = start + 1
+		}
+	}
+	return false
+}
+
+func isIdentChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+// stripCommentsAndStrings removes Go/JS line comments, block comments, and quoted string
+// literals, replacing them with spaces while preserving line structure.
+func stripCommentsAndStrings(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	i := 0
+	for i < len(text) {
+		c := text[i]
+		// Line comment
+		if c == '/' && i+1 < len(text) && text[i+1] == '/' {
+			for i < len(text) && text[i] != '\n' {
+				b.WriteByte(' ')
+				i++
+			}
+			continue
+		}
+		// Block comment
+		if c == '/' && i+1 < len(text) && text[i+1] == '*' {
+			for i < len(text) {
+				if text[i] == '*' && i+1 < len(text) && text[i+1] == '/' {
+					b.WriteString("  ")
+					i += 2
+					break
+				}
+				if text[i] == '\n' {
+					b.WriteByte('\n')
+				} else {
+					b.WriteByte(' ')
+				}
+				i++
+			}
+			continue
+		}
+		// Quoted string (double or single, no escape handling beyond basic \")
+		if c == '"' || c == '\'' {
+			quote := c
+			b.WriteByte(' ')
+			i++
+			for i < len(text) {
+				if text[i] == '\\' && i+1 < len(text) {
+					b.WriteString("  ")
+					i += 2
+					continue
+				}
+				if text[i] == quote {
+					b.WriteByte(' ')
+					i++
+					break
+				}
+				if text[i] == '\n' {
+					b.WriteByte('\n')
+				} else {
+					b.WriteByte(' ')
+				}
+				i++
+			}
+			continue
+		}
+		b.WriteByte(c)
+		i++
+	}
+	return b.String()
 }

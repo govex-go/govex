@@ -9,8 +9,10 @@ import (
 type Severity string
 
 const (
-	Error   Severity = "error"
-	Warning Severity = "warning"
+	Error       Severity = "error"
+	Warning     Severity = "warning"
+	Information Severity = "information"
+	Hint        Severity = "hint"
 )
 
 // Diagnostic represents a structured Vex / GoX compiler diagnostic.

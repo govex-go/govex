@@ -260,10 +260,11 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 
 type lspDiagnostic struct {
 	Range    lspRange `json:"range"`
-	Severity int      `json:"severity"` // 1=Error, 2=Warning
+	Severity int      `json:"severity"` // 1=Error, 2=Warning, 3=Information, 4=Hint
 	Code     string   `json:"code,omitempty"`
 	Source   string   `json:"source"`
 	Message  string   `json:"message"`
+	Tags     []int    `json:"tags,omitempty"` // 1=Unnecessary (DiagnosticTag)
 }
 
 type lspRange struct {

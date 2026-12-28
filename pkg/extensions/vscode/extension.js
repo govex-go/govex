@@ -104,13 +104,18 @@ function applyDiagnostics(uriStr, items) {
   const diags = items.map((d) => {
     const start = new vscode.Position(d.range.start.line, d.range.start.character);
     const end = new vscode.Position(d.range.end.line, d.range.end.character);
-    const sev =
-      d.severity === 2
-        ? vscode.DiagnosticSeverity.Warning
-        : vscode.DiagnosticSeverity.Error;
+    let sev = vscode.DiagnosticSeverity.Error;
+    if (d.severity === 2) sev = vscode.DiagnosticSeverity.Warning;
+    else if (d.severity === 3) sev = vscode.DiagnosticSeverity.Information;
+    else if (d.severity === 4) sev = vscode.DiagnosticSeverity.Hint;
     const diag = new vscode.Diagnostic(new vscode.Range(start, end), d.message, sev);
     diag.code = d.code;
     diag.source = d.source || "vex";
+    if (Array.isArray(d.tags) && d.tags.length > 0) {
+      diag.tags = d.tags.map((t) =>
+        t === 1 ? vscode.DiagnosticTag.Unnecessary : t
+      );
+    }
     return diag;
   });
   diagCollection.set(uri, diags);
