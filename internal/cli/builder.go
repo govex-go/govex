@@ -182,10 +182,8 @@ func (t goxTask) needsRebuild(changed map[string]bool) bool {
 		return true
 	}
 	for _, imp := range t.opts.ParsedFiles[t.path].GoxImports {
-		if imp.IsCSS {
-			continue
-		}
-		if t.opts.ModFile == nil {
+		// The stylesheet is part of the output, and only its name is in the .gox file.
+		if imp.IsCSS || t.opts.ModFile == nil {
 			return true
 		}
 		target, err := t.opts.ModFile.Resolve(imp.From)

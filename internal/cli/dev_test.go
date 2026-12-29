@@ -201,3 +201,73 @@ func TestNewDevBuilderSetsClientJS(t *testing.T) {
 		t.Fatalf("expected Builder.ClientJS to be true")
 	}
 }
+
+func stylesheetProject(t *testing.T) (*Builder, string) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"_mod.gox":            "map {\n    root -> \"./core/App.gox\"\n    css -> \"./core/styles/\"\n    pub -> \"./public/\"\n}\n",
+		"core/App.gox":        "mod app\n\nfrom \"css\" use \"app.css\"\nfrom \"pub\" use \"both.css\"\n\nexport component App() {\n    return (<p>Hi</p>)\n}\n",
+		"core/styles/app.css": "p { color: red; }\n",
+		"public/both.css":     "p { margin: 0; }\n",
+		"public/site.css":     "p { padding: 0; }\n",
+	} {
+		file := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	return b, dir
+}
+
+func TestCompileGoxReadsAChangedStylesheet(t *testing.T) {
+	b, dir := stylesheetProject(t)
+	file := filepath.Join(dir, "core", "styles", "app.css")
+	if err := os.WriteFile(file, []byte("p { color: rebeccapurple; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.CompileGox(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(filepath.Join(b.GenDir, "app", "app_gox.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "rebeccapurple") {
+		t.Fatal("the generated code still has the old stylesheet")
+	}
+}
+
+func TestStaticOnlyChange(t *testing.T) {
+	b, dir := stylesheetProject(t)
+	public := filepath.Join(dir, "public")
+	for _, tc := range []struct {
+		name    string
+		static  string
+		changed []string
+		want    bool
+	}{
+		{"stylesheet in the static directory", public, []string{"public/site.css"}, true},
+		{"image in the static directory", public, []string{"public/logo.svg"}, true},
+		{"imported stylesheet", public, []string{"core/styles/app.css"}, false},
+		{"imported stylesheet in the static directory", public, []string{"public/both.css"}, false},
+		{"component as well", public, []string{"public/site.css", "core/App.gox"}, false},
+		{"deleted file", public, []string{"public/site.css (deleted)"}, false},
+		{"no static directory", "", []string{"core/styles/app.css"}, false},
+		{"nothing", public, nil, false},
+	} {
+		if got := b.isStaticOnlyChange(tc.static, tc.changed); got != tc.want {
+			t.Errorf("%s: got %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}

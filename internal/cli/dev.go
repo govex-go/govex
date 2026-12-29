@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -108,12 +109,10 @@ func RunDev(opts DevOptions) error {
 	staticDir := resolveAppStaticDir(builder.ProjectDir)
 	go watchLoop(ctx, builder.ProjectDir, 150*time.Millisecond, func(changed []string) {
 		fmt.Printf("  %s %s\n", Yellow("↻ Changed:"), Bold(strings.Join(changed, ", ")))
-		if !builder.HasCustomMain && isStaticOnlyChange(builder.ProjectDir, staticDir, changed) {
-			if staticDir != "" {
-				if _, err := builder.syncStaticAssets(staticDir); err != nil {
-					PrintBuildError("Static Sync Error", err)
-					return
-				}
+		if !builder.HasCustomMain && builder.isStaticOnlyChange(staticDir, changed) {
+			if _, err := builder.syncStaticAssets(staticDir); err != nil {
+				PrintBuildError("Static Sync Error", err)
+				return
 			}
 			runner.bumpCSSEpoch(strings.Join(changed, ", "))
 			fmt.Printf("  %s %s\n", BoldGreen("✓ CSS/Static hot-swapped"), Dim("(no Go rebuild)"))
@@ -554,26 +553,36 @@ func newDevProxyHandler(runner *devRunner, rp http.Handler) http.Handler {
 	})
 }
 
-func isStaticOnlyChange(projectDir, staticDir string, changed []string) bool {
-	if len(changed) == 0 {
+// isStaticOnlyChange reports whether every changed file is served from staticDir as it is.
+// A stylesheet that a component imports is compiled into the app, so it needs a build.
+func (b *Builder) isStaticOnlyChange(staticDir string, changed []string) bool {
+	if len(changed) == 0 || staticDir == "" {
 		return false
 	}
 	for _, rel := range changed {
 		if strings.HasSuffix(rel, " (deleted)") {
 			return false
 		}
-		if strings.EqualFold(filepath.Ext(rel), ".css") {
-			continue
+		abs := filepath.Join(b.ProjectDir, filepath.FromSlash(rel))
+		if !strings.HasPrefix(abs, staticDir+string(filepath.Separator)) || b.importsStylesheet(filepath.Base(abs)) {
+			return false
 		}
-		if staticDir != "" {
-			abs := filepath.Clean(filepath.Join(projectDir, filepath.FromSlash(rel)))
-			if abs == staticDir || strings.HasPrefix(abs, staticDir+string(filepath.Separator)) {
-				continue
-			}
-		}
-		return false
 	}
 	return true
+}
+
+// importsStylesheet reports whether a parsed .gox file imports a stylesheet with this name.
+func (b *Builder) importsStylesheet(name string) bool {
+	for _, src := range b.sources {
+		for _, imp := range src.file.GoxImports {
+			for _, file := range imp.Files {
+				if strings.EqualFold(path.Base(filepath.ToSlash(file)), name) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func handleDevOpenInEditor(w http.ResponseWriter, r *http.Request, projectDir string) {

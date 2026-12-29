@@ -2081,6 +2081,32 @@
     if (dtState.open && dtState.renderPanel) dtState.renderPanel();
   }
 
+  // govex dev copies a changed static file without a build, so the socket stays open and
+  // only /_gox/dev-status tells the page about it.
+  let staticEpoch = null;
+  function refreshStatic(st) {
+    const epoch = st.cssEpoch || 0;
+    const known = staticEpoch !== null && staticEpoch !== epoch;
+    staticEpoch = epoch;
+    if (!known) return;
+    if (!(st.changed || "").split(", ").every((f) => f.endsWith(".css"))) return location.reload();
+    document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
+      const url = new URL(link.href, location.origin);
+      if (url.origin !== location.origin) return;
+      url.searchParams.set("_gox_css", epoch);
+      link.href = url.toString();
+    });
+  }
+  if (isDev) {
+    setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch("/_gox/dev-status", { cache: "no-store" });
+        if (res.ok) refreshStatic(await res.json());
+      } catch {}
+    }, 500);
+  }
+
   runComponents();
   if (isStatic) setState("static");
   else connect();

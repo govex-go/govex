@@ -215,3 +215,63 @@ func TestClientJSKeepsOneDevToolsPanel(t *testing.T) {
 		}
 	}
 }
+
+// govex dev copies a changed static file without a build, so the page has to load it again by itself.
+func TestClientJSRefreshesStaticFilesInDev(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("this test needs Node in CI")
+		}
+		t.Skip("Node is not installed")
+	}
+	script := `
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+(async () => {
+  const attrs = { "data-gox-static": "", "data-gox-dev": "1" };
+  const root = {
+    dataset: {}, getAttribute: (k) => attrs[k] ?? null, hasAttribute: (k) => k in attrs,
+    setAttribute: () => {}, addEventListener: () => {}, querySelectorAll: () => [],
+  };
+  const own = { href: "http://localhost/site.css" };
+  const other = { href: "https://fonts.example/a.css" };
+  let tick, status, reloads = 0;
+  const sandbox = {
+    console, URL,
+    setInterval: (fn) => { tick = fn; },
+    fetch: async () => ({ ok: true, json: async () => status }),
+    document: {
+      hidden: false, getElementById: (id) => (id === "gox-root" ? root : null), querySelector: () => null,
+      querySelectorAll: (sel) => (sel.includes("stylesheet") ? [own, other] : []),
+    },
+    CustomEvent: class {}, addEventListener: () => {}, dispatchEvent: () => {},
+    location: { protocol: "http:", pathname: "/", search: "", hash: "", origin: "http://localhost", reload: () => reloads++ },
+    history: { state: null },
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
+
+  status = { cssEpoch: 3, changed: "public/site.css" };
+  await tick();
+  assert.equal(own.href, "http://localhost/site.css", "the first answer is only the starting point");
+  status = { cssEpoch: 4, changed: "public/site.css, public/b.css" };
+  await tick();
+  assert.equal(own.href, "http://localhost/site.css?_gox_css=4");
+  assert.equal(other.href, "https://fonts.example/a.css");
+  await tick();
+  assert.equal(reloads, 0);
+  status = { cssEpoch: 5, changed: "public/logo.svg" };
+  await tick();
+  assert.equal(reloads, 1, "other files need a page reload");
+})().catch((err) => { console.error(err); process.exit(1); });
+`
+	file := filepath.Join(t.TempDir(), "static.js")
+	if err := os.WriteFile(file, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(node, file, "client.js").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
