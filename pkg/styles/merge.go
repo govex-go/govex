@@ -183,7 +183,13 @@ func (s Style) Merge(override Style) Style {
 	out.Themes = mergeStyleMap(s.Themes, override.Themes)
 	out.Container = mergeStyleMap(s.Container, override.Container)
 	out.Supports = mergeStyleMap(s.Supports, override.Supports)
-	if len(s.Extra) > 0 || len(override.Extra) > 0 {
+	if len(override.Extra) == 0 {
+		if len(s.Extra) > 0 {
+			out.Extra = maps.Clone(s.Extra)
+		}
+	} else if len(s.Extra) == 0 {
+		out.Extra = maps.Clone(override.Extra)
+	} else {
 		out.Extra = make(map[string]string, len(s.Extra)+len(override.Extra))
 		for k, v := range s.Extra {
 			out.Extra[k] = v
@@ -208,6 +214,19 @@ func mergeStyleMap(base, override map[string]*Style) map[string]*Style {
 	if size == 0 && base == nil && override == nil {
 		return nil
 	}
+	// Count entries that will actually consume a batch slot (a != nil || b != nil).
+	// Entries that resolve to nil are written to the map without a slot.
+	live := 0
+	for k, a := range base {
+		if a != nil || override[k] != nil {
+			live++
+		}
+	}
+	for k, b := range override {
+		if _, exists := base[k]; !exists && b != nil {
+			live++
+		}
+	}
 	result := make(map[string]*Style, size)
 	var batch []Style
 	add := func(k string, a, b *Style) {
@@ -216,8 +235,9 @@ func mergeStyleMap(base, override map[string]*Style) map[string]*Style {
 			return
 		}
 		if len(batch) == 0 {
-			batch = make([]Style, min(9, size-len(result)))
+			batch = make([]Style, min(9, live))
 		}
+		live--
 		dst := &batch[0]
 		batch = batch[1:]
 		switch {

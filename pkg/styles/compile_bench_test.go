@@ -1,6 +1,7 @@
 package styles
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -123,4 +124,35 @@ func BenchmarkStyleCompileClass(b *testing.B) {
 			benchmarkCompiledCSS = plain.CSS()
 		}
 	})
+
+}
+func BenchmarkMergeStyleMapNilEntries(b *testing.B) {
+	// 80% nil entries, 20% live entries: exercises the live-count sizing in mergeStyleMap.
+	base := make(map[string]*Style, 50)
+	for i := 0; i < 50; i++ {
+		if i%5 == 0 {
+			base[strconv.Itoa(i)] = &Style{Color: "red"}
+		} else {
+			base[strconv.Itoa(i)] = nil
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = mergeStyleMap(base, nil)
+	}
+}
+
+func BenchmarkStyleMergeExtraClone(b *testing.B) {
+	// s.Extra with ~50 keys, override.Extra empty: exercises the maps.Clone path.
+	extra := make(map[string]string, 50)
+	for i := 0; i < 50; i++ {
+		extra[strconv.Itoa(i)] = "value"
+	}
+	base := Style{Extra: extra}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = base.Merge(Style{})
+	}
 }
