@@ -256,7 +256,7 @@ Start the GoVex dev server with live reload and zero-downtime reverse proxy.
 
 Flags:
   -p, --port <port>       Public dev proxy port (default: 3000)
-  --client-js             Print translated client-side JS summary on build
+  --client-js             Run components in the browser where possible, and list which ones
   --allow-local-ext       Allow relative local extension paths outside project root
   --preview <file.gox>    Preview a single .gox file inside a pkg { ... } extension repo
   --devtools              Enable the in-browser GoVex DevTools Pro HUD & render telemetry
@@ -283,7 +283,7 @@ Compile .gox files with Vex and build a single native Go binary.
 Flags:
   -o, --out <path>        Output binary path (resolved relative to current directory)
   -p, --port <port>       Default HTTP listen port baked into the binary (default: 3000)
-  --client-js             Print translated client-side JS summary
+  --client-js             Run components in the browser where possible, and list which ones
   --allow-local-ext       Allow relative local extension paths outside project root
   -h, --help              Show this help message`,
 	"export": `Usage: govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force]
@@ -293,7 +293,7 @@ Export the app's routes as a static site.
 Flags:
   -o, --out <dir>         Output directory (default: dist)
   --base <path>           Base URL subpath (e.g. /my-repo)
-  --client-js             Include client JS output
+  --client-js             Keep components that can run in the browser working on the static site
   --force                 Overwrite existing output directory
   -h, --help              Show this help message`,
 	"add": `Usage: govex add <name|url[@version]> [--as <alias>] [--allow-insecure-http] [dir]

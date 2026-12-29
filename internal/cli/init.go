@@ -172,9 +172,10 @@ func buildAppTemplate(modName, appTitle string) []scaffoldFile {
 			relPath: "_mod.gox",
 			content: `// _mod.gox
 map {
-    root    -> "./_app.gox"
-    layouts -> "./core/layouts/"
-    pages   -> "./core/pages/"
+    root       -> "./_app.gox"
+    layouts    -> "./core/layouts/"
+    pages      -> "./core/pages/"
+    components -> "./core/components/"
 }
 `,
 		},
@@ -232,126 +233,159 @@ import goxstyles "github.com/govex-go/govex/pkg/styles"
 // When splitting styles across files, use named fields like Home HomeStyles
 // in a theme.Set struct so pages can reuse field names without ambiguity.
 
-// Official GoVex brand palette (cyan #00d4ff -> royal blue #0057ff + midnight navy #0b1120).
-// Keeping design tokens and reusable styles in a dedicated Go package keeps .gox components clean and readable.
+// Change these to give the app its own colors.
+const (
+	ink   = "#0b1120"
+	body  = "#3b4559"
+	line  = "#d5dce8"
+	blue  = "#0057ff"
+	paper = "#ffffff"
+
+	darkInk   = "#f1f5fb"
+	darkBody  = "#b7c2d6"
+	darkLine  = "#2a3550"
+	darkBlue  = "#8fb8ff"
+	darkPaper = "#0b1120"
+)
+
 var (
 	Shell = goxstyles.Style{
 		MinHeight:  "100vh",
-		Margin:     "0",
-		Padding:    "16px 0 40px",
-		Bg:         "#f3f7fc",
-		Color:      "#0f172a",
+		Bg:         paper,
+		Color:      body,
 		FontFamily: "system-ui, -apple-system, sans-serif",
-		Extra: map[string]string{
-			"box-sizing":       "border-box",
-			"background-image": "radial-gradient(circle 260px at 10% 14%, rgba(0,212,255,.32) 0%, rgba(0,212,255,.16) 50%, transparent 74%), radial-gradient(circle 300px at 88% 78%, rgba(0,87,255,.22) 0%, rgba(0,87,255,.10) 50%, transparent 74%), radial-gradient(circle 180px at 84% 16%, rgba(56,189,248,.22) 0%, rgba(56,189,248,.09) 48%, transparent 72%)",
-		},
-		Dark: &goxstyles.Style{
-			Bg:    "#0b1120",
-			Color: "#ecf4ff",
-			Extra: map[string]string{
-				"box-sizing":       "border-box",
-				"background-image": "radial-gradient(circle 260px at 10% 14%, rgba(0,212,255,.26) 0%, rgba(0,212,255,.11) 50%, transparent 74%), radial-gradient(circle 300px at 88% 78%, rgba(0,87,255,.32) 0%, rgba(0,87,255,.14) 50%, transparent 74%), radial-gradient(circle 180px at 84% 16%, rgba(56,189,248,.18) 0%, rgba(56,189,248,.07) 48%, transparent 72%)",
-			},
-		},
+		FontSize:   "17px",
+		LineHeight: "26px",
+		Dark:       &goxstyles.Style{Bg: darkPaper, Color: darkBody},
 	}
 	Header = goxstyles.Style{
+		BorderBottom: "1px solid " + line,
+		Dark:         &goxstyles.Style{BorderColor: darkLine},
+	}
+	HeaderRow = goxstyles.Style{
 		Display:        "flex",
 		FlexWrap:       "wrap",
 		AlignItems:     "center",
 		JustifyContent: "space-between",
-		Gap:            "12px",
-		Width:          "calc(100% - 32px)",
+		Gap:            "0 24px",
 		MaxWidth:       "920px",
 		Margin:         "0 auto",
-		Padding:        "12px 18px",
-		Border:         "1px solid rgba(0,87,255,.12)",
-		Radius:         "12px",
-		Bg:             "#ffffff",
-		Dark:           &goxstyles.Style{Border: "1px solid rgba(56,189,248,.16)", Bg: "#111b2e"},
+		Padding:        "10px 20px",
 	}
 	Brand = goxstyles.Style{
-		FontWeight: "700",
-		FontSize:   "18px",
-		Color:      "#0b1120",
-		Extra:      map[string]string{"text-decoration": "none"},
-		Dark:       &goxstyles.Style{Color: "#ecf4ff"},
+		Color:          ink,
+		FontWeight:     "700",
+		TextDecoration: "none",
+		Dark:           &goxstyles.Style{Color: darkInk},
 	}
 	Nav = goxstyles.Style{
-		Display:    "flex",
-		AlignItems: "center",
-		Gap:        "8px",
+		Display: "flex",
+		Gap:     "4px",
+		Margin:  "0 -10px",
 	}
 	Link = goxstyles.Style{
-		Padding:    "6px 12px",
-		Radius:     "8px",
-		Color:      "#0369a1",
-		FontSize:   "14px",
-		FontWeight: "600",
-		Extra:      map[string]string{"text-decoration": "none"},
-		Hover:      &goxstyles.Style{Bg: "rgba(0,180,240,.1)"},
-		Dark:       &goxstyles.Style{Color: "#7dd3fc"},
+		Padding:        "9px 10px",
+		Border:         "0",
+		Radius:         "8px",
+		Bg:             "none",
+		Color:          ink,
+		FontFamily:     "inherit",
+		FontSize:       "16px",
+		LineHeight:     "26px",
+		TextDecoration: "none",
+		Cursor:         "pointer",
+		Hover:          &goxstyles.Style{TextDecoration: "underline"},
+		Dark:           &goxstyles.Style{Color: darkInk},
 	}
 	ActiveLink = Link.Merge(goxstyles.Style{
-		Bg:    "#0057ff",
-		Color: "#ffffff",
-		Hover: &goxstyles.Style{Bg: "#0044cc", Color: "#ffffff"},
-		Dark:  &goxstyles.Style{Bg: "#0284c7", Color: "#ffffff"},
+		Color:      blue,
+		FontWeight: "700",
+		Dark:       &goxstyles.Style{Color: darkBlue},
 	})
-	ThemeBtn = goxstyles.Style{
-		Padding: "6px 10px",
-		Border:  "1px solid rgba(0,87,255,.24)",
-		Radius:  "8px",
-		Bg:      "transparent",
-		Color:   "#0057ff",
-		Cursor:  "pointer",
-		Dark:    &goxstyles.Style{Border: "1px solid rgba(125,211,252,.26)", Color: "#7dd3fc"},
+	TextLink = goxstyles.Style{
+		Color: blue,
+		Dark:  &goxstyles.Style{Color: darkBlue},
 	}
 	Main = goxstyles.Style{
-		Width:    "calc(100% - 32px)",
 		MaxWidth: "920px",
-		Margin:   "24px auto 0",
+		Margin:   "0 auto",
+		Padding:  "56px 20px",
+		Md:       &goxstyles.Style{Padding: "88px 20px"},
 	}
-	Card = goxstyles.Style{
-		Padding: "28px",
-		Radius:  "12px",
-		Border:  "1px solid rgba(0,87,255,.1)",
-		Bg:      "#ffffff",
-		Dark:    &goxstyles.Style{Border: "1px solid rgba(56,189,248,.16)", Bg: "#111b2e"},
+	Title = goxstyles.Style{
+		Margin:        "0 0 16px",
+		Color:         ink,
+		FontWeight:    "800",
+		FontSize:      "40px",
+		LineHeight:    "1.05",
+		LetterSpacing: "-0.03em",
+		OverflowWrap:  "anywhere",
+		Md:            &goxstyles.Style{FontSize: "64px"},
+		Dark:          &goxstyles.Style{Color: darkInk},
 	}
-	CenterCard = Card.Merge(goxstyles.Style{
-		Padding:   "32px",
-		TextAlign: "center",
-	})
-	Row = goxstyles.Style{
+	Counter = goxstyles.Style{
 		Display:    "flex",
 		FlexWrap:   "wrap",
 		AlignItems: "center",
-		Gap:        "10px",
-		Margin:     "16px 0 0",
+		Gap:        "16px",
+		Margin:     "40px 0",
+	}
+	Count = goxstyles.Style{
+		MinWidth:   "80px",
+		Color:      ink,
+		FontWeight: "800",
+		FontSize:   "48px",
+		LineHeight: "52px",
+		TextAlign:  "center",
+		Extra:      map[string]string{"font-variant-numeric": "tabular-nums"},
+		Dark:       &goxstyles.Style{Color: darkInk},
+	}
+	Note = goxstyles.Style{
+		Flex:     "1 1 260px",
+		MaxWidth: "420px",
+		Margin:   "0",
 	}
 	Btn = goxstyles.Style{
-		Padding:    "8px 14px",
-		Radius:     "8px",
+		Width:      "52px",
+		Height:     "52px",
+		Padding:    "0",
 		Border:     "0",
-		Bg:         "#0057ff",
+		Radius:     "10px",
+		Bg:         blue,
 		Color:      "#ffffff",
-		FontWeight: "600",
+		FontSize:   "26px",
+		LineHeight: "1",
 		Cursor:     "pointer",
-		Hover:      &goxstyles.Style{Bg: "#0044cc"},
-		Dark:       &goxstyles.Style{Bg: "#0284c7", Hover: &goxstyles.Style{Bg: "#0ea5e9"}},
+		Hover:      &goxstyles.Style{Bg: "#0046cc"},
 	}
-	GhostBtn = goxstyles.Style{
-		Padding:    "8px 14px",
-		Radius:     "8px",
-		Border:     "1px solid rgba(0,87,255,.26)",
-		Bg:         "transparent",
-		Color:      "#0057ff",
-		FontWeight: "600",
-		Cursor:     "pointer",
-		Extra:      map[string]string{"text-decoration": "none"},
-		Hover:      &goxstyles.Style{Bg: "rgba(0,180,240,.08)"},
-		Dark:       &goxstyles.Style{Border: "1px solid rgba(125,211,252,.28)", Color: "#7dd3fc"},
+	GhostBtn = Btn.Merge(goxstyles.Style{
+		Border: "1px solid #8c9ab5",
+		Bg:     "transparent",
+		Color:  ink,
+		Hover:  &goxstyles.Style{Bg: "#eef2f9"},
+		Dark:   &goxstyles.Style{Color: darkInk, Hover: &goxstyles.Style{Bg: "#1a2540"}},
+	})
+	Steps = goxstyles.Style{
+		Margin:    "0",
+		BorderTop: "2px solid " + ink,
+		Dark:      &goxstyles.Style{BorderColor: darkInk},
+		Rules: map[string]*goxstyles.Style{
+			" div": {
+				Display:      "flex",
+				FlexWrap:     "wrap",
+				Gap:          "0 24px",
+				Padding:      "12px 0",
+				BorderBottom: "1px solid " + line,
+				Dark:         &goxstyles.Style{BorderColor: darkLine},
+			},
+			" dt": {
+				Width:      "180px",
+				Color:      ink,
+				FontWeight: "700",
+				Dark:       &goxstyles.Style{Color: darkInk},
+			},
+			" dd": {Flex: "1 1 320px", Margin: "0"},
+		},
 	}
 )
 `,
@@ -369,12 +403,14 @@ export component Main() {
     return (
         <div style={theme.Shell}>
             <header style={theme.Header}>
-                <router.Link to="/" style={theme.Brand}>%s</router.Link>
-                <nav style={theme.Nav}>
-                    <router.Link to="/" style={theme.Link} activeStyle={theme.ActiveLink}>Home</router.Link>
-                    <router.Link to="/about" style={theme.Link} activeStyle={theme.ActiveLink}>About</router.Link>
-                    <button type="button" style={theme.ThemeBtn} onClick={@js(document.body.classList.toggle("dark"))}>Theme</button>
-                </nav>
+                <div style={theme.HeaderRow}>
+                    <router.Link to="/" style={theme.Brand}>%s</router.Link>
+                    <nav style={theme.Nav}>
+                        <router.Link to="/" style={theme.Link} activeStyle={theme.ActiveLink}>Home</router.Link>
+                        <router.Link to="/about" style={theme.Link} activeStyle={theme.ActiveLink}>About</router.Link>
+                        <button type="button" style={theme.Link} onClick={@js(document.body.classList.toggle("dark"))}>Theme</button>
+                    </nav>
+                </div>
             </header>
             <main style={theme.Main}>
                 <router.Outlet />
@@ -385,8 +421,30 @@ export component Main() {
 `, modName, appTitle),
 		},
 		{
+			relPath: "core/components/Counter.gox",
+			content: fmt.Sprintf(`mod components
+
+import "%s/core/theme"
+
+export component Counter() {
+    state count = 0
+
+    return (
+        <div style={theme.Counter}>
+            <button type="button" style={theme.GhostBtn} aria-label="One less" onClick={() => count--}>−</button>
+            <output style={theme.Count}>{count}</output>
+            <button type="button" style={theme.Btn} aria-label="One more" onClick={() => count++}>+</button>
+            <p style={theme.Note}>This is <code>core/components/Counter.gox</code>. Go keeps the count. Build with <code>--client-js</code> and the browser does.</p>
+        </div>
+    )
+}
+`, modName),
+		},
+		{
 			relPath: "core/pages/Home.gox",
 			content: fmt.Sprintf(`mod pages
+
+from "components" use { Counter }
 
 import (
     "govex/router"
@@ -395,19 +453,17 @@ import (
 
 export component Home(nav *router.Nav) {
     nav.SetTitle("Home")
-    state count = 0
 
     return (
-        <section style={theme.Card}>
-            <h1>Welcome to %s</h1>
-            <p>Fullstack Go-First UI compiled with Vex. Edit <code>core/pages/Home.gox</code> or customize <code>core/theme/styles.go</code>.</p>
-            <div style={theme.Row}>
-                <button type="button" style={theme.Btn} onClick={() => count--}>-1</button>
-                <span>Count: <strong>{count}</strong></span>
-                <button type="button" style={theme.Btn} onClick={() => count++}>+1</button>
-                <button type="button" style={theme.GhostBtn} onClick={() => count = 0}>Reset</button>
-                <router.Link to="/about" style={theme.GhostBtn}>About page</router.Link>
-            </div>
+        <section>
+            <h1 style={theme.Title}>%s is running</h1>
+            <p>Change this heading in <code>core/pages/Home.gox</code> and save. The page follows.</p>
+            <Counter />
+            <dl style={theme.Steps}>
+                <div><dt>Add a page</dt><dd>Put <code>Contact.gox</code> in <code>core/pages</code> and give it a route in <code>_app.gox</code></dd></div>
+                <div><dt>Add components</dt><dd><code>govex add vexui</code></dd></div>
+                <div><dt>Ship it</dt><dd><code>govex build -o dist/app</code></dd></div>
+            </dl>
         </section>
     )
 }
@@ -426,11 +482,9 @@ export component About(nav *router.Nav) {
     nav.SetTitle("About")
 
     return (
-        <section style={theme.Card}>
-            <h1>About %s</h1>
-            <p>Current route: <code>{nav.Path()}</code></p>
-            <p>Routes and HTML metadata are configured in <code>_app.gox</code>.</p>
-            <router.Link to="/">Back home</router.Link>
+        <section>
+            <h1 style={theme.Title}>About %s</h1>
+            <p>This page is <code>{nav.Path()}</code>. Its route is in <code>_app.gox</code>, next to the title and the other settings of the app.</p>
         </section>
     )
 }
@@ -449,10 +503,9 @@ export component NotFound(nav *router.Nav) {
     nav.SetTitle("Page not found")
 
     return (
-        <section style={theme.CenterCard}>
-            <h1>404 - Page Not Found</h1>
-            <p>No route matched <code>{nav.Path()}</code>.</p>
-            <router.Link to="/">Back home</router.Link>
+        <section>
+            <h1 style={theme.Title}>Page not found</h1>
+            <p>No route matches <code>{nav.Path()}</code>. <router.Link to="/" style={theme.TextLink}>Go to the home page</router.Link></p>
         </section>
     )
 }

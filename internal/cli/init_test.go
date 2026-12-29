@@ -25,6 +25,7 @@ func TestInitProjectAppTemplate(t *testing.T) {
 		"public/favicon.svg",
 		"core/theme/styles.go",
 		"core/layouts/Main.gox",
+		"core/components/Counter.gox",
 		"core/pages/Home.gox",
 		"core/pages/About.gox",
 		"core/pages/NotFound.gox",
@@ -64,8 +65,8 @@ func TestInitProjectAppTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("b.Check() on app template failed: %v", err)
 	}
-	if checked != 5 {
-		t.Fatalf("expected 5 checked .gox files, got %d", checked)
+	if checked != 6 {
+		t.Fatalf("expected 6 checked .gox files, got %d", checked)
 	}
 
 	b.ForceEmbeddedSDK = true
@@ -74,8 +75,8 @@ func TestInitProjectAppTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("b.Build(ForceEmbeddedSDK=true) on app template failed: %v", err)
 	}
-	if stats.GoxCompiled != 5 {
-		t.Fatalf("expected 5 compiled .gox files, got %d", stats.GoxCompiled)
+	if stats.GoxCompiled != 6 {
+		t.Fatalf("expected 6 compiled .gox files, got %d", stats.GoxCompiled)
 	}
 	if _, err := os.Stat(filepath.Join(b.AutoDir, "_static", "favicon.svg")); err != nil {
 		t.Fatalf("expected staged static asset .gox/_static/favicon.svg: %v", err)

@@ -74,7 +74,7 @@ govex dev
 
 Available flags:
 - `govex init [dir]` defaults to the current directory (`.`) when omitted.
-- `--template app` (default) scaffolds a full-stack routed app with `_app.gox`, `public/favicon.svg`, `core/layouts/Main.gox`, and `core/pages/`.
+- `--template app` (default) scaffolds a full-stack routed app with `_app.gox`, `public/favicon.svg`, `core/layouts/Main.gox`, `core/components/Counter.gox`, and `core/pages/`.
 - `--template minimal` scaffolds a single-component starter with `core/App.gox` and external CSS (`core/styles/app.css`).
 - `--template flow` (or `-t flow`) scaffolds a multi-page starter with a `pkg/flow` store in `core/store/tasks.go` (`flow`, `derived flow`, and Actions), a layout in `core/layouts/Main.gox`, routed pages in `core/pages/`, and `core/theme/styles.go`.
 - `--force` (`-f`) overwrites existing starter files (by default `govex init` refuses to overwrite `_mod.gox`, `_app.gox`, `core/App.gox`, etc.).
@@ -97,6 +97,8 @@ my-app/
     │   └── styles.go         # Shared reusable Go styles (split across *.style.go / *.go files as needed)
     ├── layouts/
     │   └── Main.gox          # Shared persistent layout (`<router.Outlet />`)
+    ├── components/
+    │   └── Counter.gox       # Components that pages use
     └── pages/                # Routed `.gox` pages (`Home.gox`, `About.gox`, `NotFound.gox`)
 ```
 
