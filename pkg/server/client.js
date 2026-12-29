@@ -1940,10 +1940,17 @@
             ? cur.__goxServerChecked
             : cur.hasAttribute("checked");
         nextChecked = next.hasAttribute("checked");
-        const hasInFlight = (cur.__goxSentSeq || 0) > lastAck;
-        const userHasUnsentChecked = cur.checked !== prevServerChecked;
-        const serverChangedChecked = nextChecked !== prevServerChecked;
-        shouldSyncChecked = !hasInFlight && (!userHasUnsentChecked || serverChangedChecked);
+        if (cur.checked !== nextChecked) {
+          // Picking a radio button changes the others in its group too, and those send nothing.
+          const radio = cur.type === "radio";
+          const group = radio && cur.name
+            ? Array.from(root.querySelectorAll(`input[type="radio"][name="${CSS.escape(cur.name)}"]`)).filter((el) => el.form === cur.form)
+            : [cur];
+          const sentSeq = Math.max(0, ...group.map((el) => el.__goxSentSeq || 0));
+          // The server has the last word on what it was told, and not on what it was not.
+          const unsent = radio ? sentSeq === 0 : cur.__goxLastSent !== String(cur.checked);
+          shouldSyncChecked = sentSeq <= lastAck && (!unsent || nextChecked !== prevServerChecked);
+        }
       }
 
       // Sync attributes (skip value/checked overwrite on controls with newer local edits)
@@ -1985,6 +1992,8 @@
         cur.__goxServerChecked = nextChecked;
         if (shouldSyncChecked) {
           cur.checked = nextChecked;
+          // Otherwise checking a rejected box again would count as nothing new to send.
+          if (cur.type === "checkbox" && cur.__goxLastSent !== undefined) cur.__goxLastSent = String(nextChecked);
         }
       }
 

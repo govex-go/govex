@@ -108,7 +108,8 @@
     change(two(2));
     same("after a script added an element");
 
-    // The handler cleared the field: its HTML never changed, what was typed has to go.
+    // The handler cleared the field: its HTML never changed, what was typed has to go. The box
+    // was not sent yet, so the server cannot have an opinion about it.
     const form = (n) => `<main><input data-gox-bind="t" value=""><input type="checkbox" data-gox-bind="c"><select data-gox-bind="s"><option selected>a</option><option>b</option></select><p>${n}</p></main>`;
     load(form(1));
     const [text, box] = root.querySelectorAll("input");
@@ -117,7 +118,7 @@
     box.checked = true;
     select.value = "b";
     change(form(2));
-    check(text.value === "" && !box.checked && select.value === "a", "a field kept a value the server does not have");
+    check(text.value === "" && box.checked && select.value === "a", "a field kept a value the server does not have");
 
     // Reordering keyed items keeps their elements, and with them what was typed.
     const keyed = (ids) => `<main><p>x</p><ul>${ids.map((id) => `<li data-gox-key="${id}"><input value="${id}"></li>`).join("")}</ul></main>`;

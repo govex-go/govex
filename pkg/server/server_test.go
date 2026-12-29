@@ -3331,8 +3331,6 @@ func TestClientJSPreservesUnsentCheckedState(t *testing.T) {
 	for _, marker := range []string{
 		"const isCheckedControl =",
 		"cur.__goxServerChecked !== undefined",
-		"const userHasUnsentChecked = cur.checked !== prevServerChecked;",
-		"shouldSyncChecked = !hasInFlight && (!userHasUnsentChecked || serverChangedChecked);",
 		"cur.__goxServerChecked = nextChecked;",
 	} {
 		if !strings.Contains(js, marker) {

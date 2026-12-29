@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Open this page in a browser. PASS means that a box or radio button goes back when the server
+     answers without accepting it, and that one the server was never told about stays. -->
+<meta charset="utf-8">
+<title>GoVex rejected toggles</title>
+<div id="gox-root"></div>
+<output id="result">running</output>
+<script>
+  const sent = [];
+  let socket;
+  window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(payload) { sent.push(JSON.parse(payload)); }
+  };
+</script>
+<script src="../client.js"></script>
+<script>
+  (async () => {
+    const result = document.getElementById("result");
+    const root = document.getElementById("gox-root");
+    const page = (n) => `<input id="box" type="checkbox" data-gox-on-change="x"><input id="live" type="checkbox" data-gox-bind="l" data-gox-live="0"><input id="free" type="checkbox"><input id="a" name="plan" type="radio" value="a" checked data-gox-on-change="x"><input id="b" name="plan" type="radio" value="b" data-gox-on-change="x"><p>${n}</p>`;
+    const patch = (n, ack) => {
+      socket.onmessage({ data: JSON.stringify({ type: "patch", html: page(n), ack }) });
+      return new Promise(requestAnimationFrame);
+    };
+    const expect = (want, when) => {
+      const got = [...root.querySelectorAll("input")].filter((el) => el.checked).map((el) => el.id).join(" ");
+      if (got !== want) throw new Error(`${when}: checked "${got}", want "${want}"`);
+    };
+    const click = (id) => document.getElementById(id).click();
+    try {
+      await patch(0, 0);
+      expect("a", "at the start");
+      click("free");
+      click("box");
+      click("b");
+      await patch(1, 0);
+      expect("box free b", "before the server answered");
+      await patch(2, sent.at(-1).seq);
+      expect("free a", "after the server rejected both");
+      for (const time of ["once", "twice"]) {
+        const before = sent.length;
+        click("live");
+        if (sent.length === before) throw new Error(`checking the live box ${time} sent nothing`);
+        await patch(time, sent.at(-1).seq);
+        expect("free a", `after rejecting the live box ${time}`);
+      }
+      result.textContent = "PASS";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+    }
+  })();
+</script>
