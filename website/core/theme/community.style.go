@@ -2,70 +2,35 @@ package theme
 
 import "github.com/govex-go/govex/pkg/styles"
 
-// CommunityBand and contributor/CTA cards on the home page.
+// CommunityBand lists contributors at the end of the home page.
 var (
-	CommunityBand = styles.Style{
-		Display:             "grid",
-		Gap:                 "20px",
-		Margin:              "32px 0 0",
-		GridTemplateColumns: "minmax(0, 1fr)",
-		Lg: &styles.Style{
-			GridTemplateColumns: "minmax(0, 1.35fr) minmax(0, 1fr)",
-			Gap:                 "24px",
+	CommunityBand = between("28px", "center").Merge(styles.Style{
+		Padding:   "48px 0 64px",
+		BorderTop: "1px solid var(--rule)",
+		Md:        &styles.Style{Padding: "64px 0 88px"},
+	})
+
+	ContribText = column("12px").Merge(styles.Style{
+		Rules: map[string]*styles.Style{
+			" > p": {Margin: "0 0 8px"},
 		},
-	}
-
-	ContribCard = styles.Style{
-		Radius:         "16px",
-		Padding:        "24px 28px",
-		Display:        "flex",
-		FlexDirection:  "column",
-		JustifyContent: "space-between",
-		Gap:            "18px",
-		Bg:             "var(--card)",
-		Border:         "1px solid var(--rule)",
-		Shadow:         "0 10px 30px rgba(11, 17, 32, .05)",
-	}
-
-	ContribTitle = styles.Style{
-		Margin:        "0",
-		Color:         "var(--ink)",
-		FontFamily:    "var(--display)",
-		FontWeight:    "800",
-		FontSize:      "22px",
-		LineHeight:    "28px",
-		LetterSpacing: "-.02em",
-	}
-
-	ContribSubtitle = styles.Style{
-		Margin:     "4px 0 0",
-		Color:      "var(--mute)",
-		FontSize:   "15px",
-		LineHeight: "22px",
-	}
+	})
 
 	ContribList = styles.Style{
-		Display:    "flex",
-		FlexWrap:   "wrap",
-		AlignItems: "center",
-		Gap:        "8px",
+		Display:             "grid",
+		GridTemplateColumns: "repeat(auto-fill, 56px)",
+		Gap:                 "10px",
+		Lg:                  &styles.Style{GridTemplateColumns: "repeat(8, 56px)", FlexShrink: "0"},
 	}
 
 	ContribAvatar = styles.Style{
-		Display:        "inline-flex",
-		AlignItems:     "center",
-		JustifyContent: "center",
-		Width:          "42px",
-		Height:         "42px",
-		Radius:         "999px",
-		Border:         "2px solid var(--bg)",
-		Shadow:         "0 2px 8px rgba(11, 17, 32, .12)",
-		Overflow:       "hidden",
-		Transition:     "transform .14s ease, border-color .14s ease",
-		Hover: &styles.Style{
-			Transform: "translateY(-2px)",
-			Border:    "2px solid var(--blue)",
-		},
+		Display:  "block",
+		Width:    "56px",
+		Height:   "56px",
+		Radius:   "10px",
+		Overflow: "hidden",
+		Bg:       "var(--soft)",
+		Hover:    &styles.Style{Shadow: "0 0 0 3px var(--blue)"},
 	}
 
 	ContribAvatarImg = styles.Style{
@@ -75,186 +40,75 @@ var (
 		ObjectFit: "cover",
 	}
 
-	ContribMore = ContribAvatar.Merge(styles.Style{
-		Bg:             "var(--pick)",
-		Color:          "var(--link)",
-		FontFamily:     "var(--display)",
-		FontWeight:     "800",
-		FontSize:       "20px",
-		LineHeight:     "1",
-		TextDecoration: "none",
-	})
-
-	ContribCTA = styles.Style{
-		Radius:         "16px",
-		Padding:        "24px 28px",
-		Display:        "flex",
-		FlexDirection:  "column",
-		JustifyContent: "space-between",
-		Gap:            "18px",
-		Bg:             "linear-gradient(135deg, #0057ff 0%, #0095ff 100%)",
-		Color:          white,
-		Shadow:         "0 12px 32px rgba(0, 87, 255, .22)",
-	}
-
-	ContribCTATitle = ContribTitle.Merge(styles.Style{Color: white})
-
-	ContribCTAText = styles.Style{
-		Margin:     "0",
-		Color:      "rgba(255, 255, 255, .9)",
-		FontSize:   "15px",
-		LineHeight: "22px",
-	}
-
-	ContribCTABtn = styles.Style{
-		Width:  "fit-content",
-		Bg:     white,
-		Border: "1.5px solid #ffffff",
-		Color:  "#0047d1",
-		Hover:  &styles.Style{Bg: "#eef4ff", Border: "1.5px solid #eef4ff"},
-	}
-
-	ContribCTAButton = Btn.Merge(ContribCTABtn)
-
-	// macOS-style translucent contribution overlay.
-	MacOverlay = styles.Style{
-		Position:       "fixed",
-		Inset:          "0",
-		ZIndex:         "200",
+	ContribMore = styles.Style{
 		Display:        "flex",
 		AlignItems:     "center",
 		JustifyContent: "center",
-		Padding:        "20px",
+		Height:         "56px",
+		Radius:         "10px",
+		Bg:             "var(--pick)",
+		Color:          "var(--link)",
+		FontWeight:     "700",
+		FontSize:       "16px",
+		TextDecoration: "none",
+		Extra:          map[string]string{"grid-column": "span 2"},
+		Hover:          &styles.Style{TextDecoration: "underline"},
 	}
 
-	MacBackdrop = styles.Style{
-		Position:       "absolute",
-		Inset:          "0",
-		Width:          "100%",
-		Height:         "100%",
-		Padding:        "0",
-		Border:         "0",
-		Bg:             "rgba(10, 15, 28, .42)",
-		BackdropFilter: "blur(14px) saturate(140%)",
-	}
-
-	MacWindow = styles.Style{
-		Position:       "relative",
-		ZIndex:         "1",
-		Width:          "100%",
-		MaxWidth:       "560px",
-		Radius:         "18px",
-		Overflow:       "hidden",
-		Bg:             "rgba(255, 255, 255, .82)",
-		Border:         "1px solid rgba(255, 255, 255, .65)",
-		Color:          "var(--ink)",
-		Shadow:         "0 24px 64px rgba(10, 15, 28, .28), 0 2px 8px rgba(10, 15, 28, .08)",
-		BackdropFilter: "blur(24px) saturate(180%)",
-		Dark: &styles.Style{
-			Bg:     "rgba(15, 23, 42, .80)",
-			Border: "1px solid rgba(255, 255, 255, .14)",
-			Shadow: "0 28px 72px rgba(0, 0, 0, .55)",
-		},
-	}
-
-	MacTitleBar = styles.Style{
-		Display:        "flex",
-		AlignItems:     "center",
-		JustifyContent: "space-between",
-		Padding:        "14px 18px",
-		Extra:          map[string]string{"border-bottom": "1px solid rgba(15, 23, 42, .08)"},
-		Dark:           &styles.Style{Extra: map[string]string{"border-bottom": "1px solid rgba(255, 255, 255, .10)"}},
-		Rules: map[string]*styles.Style{
-			" span": {FontSize: "13px", FontWeight: "600", Color: "var(--mute)"},
-		},
-	}
-
-	MacLights = styles.Style{
-		Display:    "flex",
-		AlignItems: "center",
-		Gap:        "8px",
-	}
-
-	macDot = styles.Style{
-		Display: "inline-block",
-		Width:   "12px",
-		Height:  "12px",
-		Padding: "0",
-		Border:  "0",
-		Radius:  "999px",
-	}
-
-	MacDotClose  = macDot.Merge(styles.Style{Bg: "#ff5f57", Cursor: "pointer"})
-	MacDotAmber  = macDot.Merge(styles.Style{Bg: "#febc2e"})
-	MacDotGreen  = macDot.Merge(styles.Style{Bg: "#28c840"})
-	MacCloseText = styles.Style{
-		Padding:    "4px 10px",
-		Border:     "0",
-		Radius:     "8px",
-		Bg:         "rgba(15, 23, 42, .06)",
-		Color:      "var(--mute)",
-		FontSize:   "13px",
-		FontWeight: "600",
-		Cursor:     "pointer",
-		Hover:      &styles.Style{Color: "var(--ink)", Bg: "rgba(15, 23, 42, .12)"},
-		Dark:       &styles.Style{Bg: "rgba(255, 255, 255, .08)", Hover: &styles.Style{Bg: "rgba(255, 255, 255, .15)"}},
-	}
-
-	MacBody = styles.Style{
-		Display: "grid",
-		Gap:     "16px",
-		Padding: "22px 24px 24px",
-		Rules: map[string]*styles.Style{
-			" h3":  {Margin: "0", FontFamily: "var(--display)", FontWeight: "800", FontSize: "22px", LineHeight: "28px", LetterSpacing: "-0.02em"},
-			" > p": {Margin: "0", FontSize: "15px", LineHeight: "22px", Color: "var(--mute)"},
-		},
-	}
-
-	MacSteps = styles.Style{
-		Display:   "grid",
-		Gap:       "10px",
-		Margin:    "0",
+	// The contribution dialog.
+	GuideWindow = styles.Style{
+		Width:     "calc(100% - 40px)",
+		MaxWidth:  "560px",
+		MaxHeight: "calc(100dvh - 40px)",
+		OverflowY: "auto",
 		Padding:   "0",
-		ListStyle: "none",
+		Border:    "0",
+		Color:     "inherit",
+		Radius:    "14px",
+		Bg:        "var(--bg)",
+		Shadow:    "0 24px 60px rgba(11, 17, 32, 0.35)",
+		Dark:      &styles.Style{Border: "1px solid var(--rule)"},
 		Rules: map[string]*styles.Style{
+			"::backdrop": {Bg: "rgba(11, 17, 32, 0.6)"},
+			// The padding is inside, so a click on the dialog itself is a click outside.
+			" > div": {
+				Position: "relative",
+				Padding:  "24px 20px",
+				Md:       &styles.Style{Padding: "32px"},
+			},
+			" h2": {
+				Margin:        "0 48px 0 0",
+				Color:         "var(--ink)",
+				FontFamily:    "var(--display)",
+				FontWeight:    "900",
+				FontSize:      "30px",
+				LineHeight:    "34px",
+				LetterSpacing: "-0.03em",
+			},
+			" ol": {Margin: "18px 0 24px", Padding: "0", ListStyle: "none"},
 			" li": {
-				Display:    "grid",
-				GridCols:   "28px minmax(0, 1fr)",
-				Gap:        "12px",
-				AlignItems: "start",
-				Padding:    "12px 14px",
-				Radius:     "12px",
-				Bg:         "rgba(255, 255, 255, .58)",
-				Border:     "1px solid rgba(15, 23, 42, .07)",
+				Padding:   "12px 0",
+				BorderTop: "1px solid var(--rule)",
 			},
-			" b": {
-				Display:        "grid",
-				Width:          "28px",
-				Height:         "28px",
-				Radius:         "999px",
-				Bg:             "var(--blue)",
-				Color:          white,
-				FontSize:       "13px",
-				FontWeight:     "700",
-				AlignItems:     "center",
-				JustifyContent: "center",
-			},
-			" strong": {Display: "block", FontSize: "15px", LineHeight: "20px", Color: "var(--ink)"},
-			" small":  {Display: "block", MarginTop: "2px", FontSize: "14px", LineHeight: "20px", Color: "var(--mute)"},
-			" code":   {FontSize: "13px", Padding: "1px 5px", Radius: "5px", Bg: "rgba(15, 23, 42, .06)"},
-		},
-		Dark: &styles.Style{
-			Rules: map[string]*styles.Style{
-				" li":   {Bg: "rgba(30, 41, 59, .62)", Border: "1px solid rgba(255, 255, 255, .08)"},
-				" code": {Bg: "rgba(255, 255, 255, .10)"},
-			},
+			" strong": {Display: "block", Color: "var(--ink)", FontSize: "17px", LineHeight: "24px"},
+			" small":  {Color: "var(--mute)", FontSize: "16px", LineHeight: "24px"},
+			" code":   {FontSize: "15px"},
 		},
 	}
 
-	MacActions = styles.Style{
-		Display:  "flex",
-		FlexWrap: "wrap",
-		Gap:      "10px",
-		Margin:   "4px 0 0",
+	GuideClose = styles.Style{
+		Position: "absolute",
+		Top:      "18px",
+		Right:    "14px",
+		Display:  "grid",
+		Width:    "44px",
+		Height:   "44px",
+		Padding:  "0",
+		Border:   "0",
+		Radius:   "8px",
+		Bg:       "none",
+		Color:    "var(--ink)",
+		Extra:    map[string]string{"place-items": "center"},
+		Hover:    &styles.Style{Bg: "var(--soft)"},
 	}
 )

@@ -6,56 +6,39 @@ import "github.com/govex-go/govex/pkg/styles"
 var (
 	Hero = styles.Style{
 		Position: "relative",
-		Bg:       "url(/art/hero-bg.jpg) right center / cover no-repeat #eef6ff",
+		Bg:       "#e7efff",
 		Color:    "var(--ink)",
 		Overflow: "hidden",
-		Dark: &styles.Style{
-			Bg: "url(/art/hero-bg-dark.jpg) right center / cover no-repeat #0b1120",
+		Dark:     &styles.Style{Bg: "#0f1a33"},
+		Lg: &styles.Style{
+			Bg:   "url(/art/hero-bands.svg) right top / auto 100% no-repeat #e7efff",
+			Dark: &styles.Style{Bg: "url(/art/hero-bands-dark.svg) right top / auto 100% no-repeat #0f1a33"},
 		},
 	}
 
 	HeroRow  = Wrap.Merge(between("8px", "flex-end"))
 	HeroText = column("22px").Merge(styles.Style{
-		Padding: "28px 0 36px",
-		Lg:      &styles.Style{Padding: "64px 0 124px", Gap: "26px"},
+		Padding: "36px 0 44px",
+		Md:      &styles.Style{Padding: "52px 0 104px"},
+		Lg:      &styles.Style{Padding: "72px 0 128px", Gap: "24px"},
 	})
-	HeroTitle = heading("clamp(50px, 6.4vw, 92px)", ".96").Merge(styles.Style{MaxWidth: "650px"})
+	HeroTitle = heading("clamp(48px, 5.9vw, 84px)", "1").Merge(styles.Style{MaxWidth: "650px"})
 	HeroLead  = Lead.Merge(styles.Style{MaxWidth: "560px"})
 
-	HeroAccent = styles.Style{
-		Color:    "var(--blue)",
-		Position: "relative",
-		Display:  "inline-block",
-		Rules: map[string]*styles.Style{
-			"::after": {
-				Content:  `""`,
-				Position: "absolute",
-				Left:     "0",
-				Right:    "0",
-				Bottom:   "-6px",
-				Height:   "5px",
-				Radius:   "999px",
-				Bg:       "linear-gradient(90deg, var(--blue) 0%, #00b4ff 100%)",
-				Opacity:  "0.85",
-			},
-		},
-	}
+	HeroAccent = styles.Style{Color: "var(--blue)", Dark: &styles.Style{Color: "var(--link)"}}
 
-	HeroQuiet = styles.Style{
-		Bg:          "rgba(255, 255, 255, 0.72)",
-		BorderColor: "rgba(11, 17, 32, 0.22)",
-		Dark: &styles.Style{
-			Bg:          "rgba(15, 23, 41, 0.7)",
-			BorderColor: "var(--control)",
-		},
-	}
+	HeroQuiet = styles.Style{Bg: "var(--bg)", BorderColor: "var(--ink)"}
 
 	Mascot = styles.Style{
 		Display: "none",
-		Width:   "min(330px, 100%)",
 		Height:  "auto",
-		Margin:  "0 0 0 auto",
-		Lg:      &styles.Style{Width: "min(590px, 44vw)", FlexShrink: "0", Margin: "0"},
+		Lg: &styles.Style{
+			Display:    "block",
+			Width:      "min(590px, 42vw)",
+			FlexShrink: "0",
+			AlignSelf:  "center",
+			Margin:     "0 0 52px",
+		},
 	}
 
 	// The demo panel overlaps the bottom of the hero band.
@@ -78,9 +61,10 @@ var (
 
 	Panel = styles.Style{
 		Overflow: "hidden",
-		Border:   "1px solid var(--rule)",
+		Border:   "1.5px solid var(--navy)",
 		Radius:   "14px",
 		Bg:       "var(--bg)",
+		Dark:     &styles.Style{BorderColor: "var(--rule)"},
 		Rules: map[string]*styles.Style{
 			" wire-log": {
 				Display:   "block",
@@ -219,7 +203,13 @@ var (
 		},
 	}
 
-	Section   = wrap("64px", "88px", "112px")
+	Section = wrap("64px", "88px", "112px")
+	// SectionNext follows another Section, which already leaves the space above.
+	SectionNext = Wrap.Merge(styles.Style{
+		Padding: "0 20px 64px",
+		Md:      &styles.Style{Padding: "0 40px 88px"},
+		Xl:      &styles.Style{Padding: "0 80px 112px"},
+	})
 	Band      = styles.Style{Bg: cobalt, Color: white}
 	BandRow   = wrap("56px", "72px", "96px").Merge(between("28px", "center"))
 	BandText  = column("22px").Merge(styles.Style{MaxWidth: "570px"})
@@ -299,67 +289,71 @@ var (
 	StartGap     = styles.Style{Height: "48px", Md: &styles.Style{Height: "72px"}}
 	HeroQuietBtn = BtnQuiet.Merge(HeroQuiet)
 
-	BenchGrid = styles.Style{
-		Display:  "grid",
-		GridCols: "minmax(0, 1fr)",
-		Gap:      "16px",
-		Margin:   "28px 0 22px",
-		Sm:       &styles.Style{GridCols: "repeat(2, minmax(0, 1fr))"},
-		Lg:       &styles.Style{GridCols: "repeat(4, minmax(0, 1fr))"},
-	}
-
-	BenchCard = styles.Style{
-		Display: "grid",
-		Gap:     "6px",
-		Padding: "20px",
-		Radius:  "14px",
-		Bg:      "var(--card)",
-		Border:  "1px solid var(--rule)",
-		Shadow:  "0 6px 20px rgba(10, 15, 28, .04)",
+	BenchTable = styles.Style{
+		OverflowX: "auto",
 		Rules: map[string]*styles.Style{
-			" strong": {
-				FontFamily:    "var(--display)",
-				FontWeight:    "900",
-				FontSize:      "34px",
-				LineHeight:    "38px",
-				LetterSpacing: "-0.03em",
-				Color:         "var(--blue)",
+			" table": {
+				Width:          "100%",
+				MinWidth:       "560px",
+				FontSize:       "15px",
+				WhiteSpace:     "nowrap",
+				Lg:             &styles.Style{FontSize: "17px"},
+				BorderCollapse: "collapse",
+				TextAlign:      "right",
 			},
-			" b": {
+			" th:first-child": {TextAlign: "left"},
+			" thead th": {
+				Padding:    "0 12px 10px",
+				Color:      "var(--mute)",
+				FontWeight: "600",
 				FontSize:   "15px",
 				LineHeight: "22px",
-				Color:      "var(--ink)",
+				Lg:         &styles.Style{Padding: "0 20px 10px"},
 			},
-			" span": {
-				FontSize:   "14px",
-				LineHeight: "20px",
-				Color:      "var(--mute)",
+			" tbody :is(th, td)": {Padding: "8px 12px", Lg: &styles.Style{Padding: "10px 20px"}},
+			" tbody th": {
+				Color:      "var(--ink)",
+				FontWeight: "500",
+			},
+			" tbody tr":              {BorderBottom: "1px solid var(--rule)"},
+			` [data-ours="true"]`:    {Bg: "var(--pick)"},
+			` [data-ours="true"] th`: {FontWeight: "700"},
+			` [data-ours="true"] td`: {
+				Color:         "var(--link)",
+				FontFamily:    "var(--display)",
+				FontWeight:    "800",
+				FontSize:      "18px",
+				LetterSpacing: "-0.02em",
+				Lg:            &styles.Style{FontSize: "24px", LineHeight: "36px"},
 			},
 		},
 	}
 
 	BenchFoot = styles.Style{
-		Display:        "flex",
-		FlexWrap:       "wrap",
-		AlignItems:     "center",
-		JustifyContent: "space-between",
-		Gap:            "12px",
-		Margin:         "18px 0 0",
+		Display:       "flex",
+		FlexDirection: "column",
+		Gap:           "16px",
+		Margin:        "20px 0 0",
+		Lg:            &styles.Style{FlexDirection: "row", AlignItems: "flex-start", JustifyContent: "space-between"},
 		Rules: map[string]*styles.Style{
-			" > p": {Margin: "0", FontSize: "15px", LineHeight: "22px", Color: "var(--mute)"},
+			" p":     {Margin: "0", MaxWidth: "760px", FontSize: "16px", LineHeight: "25px", Color: "var(--mute)"},
+			" p + p": {MarginTop: "8px"},
 		},
 	}
 
 	BenchCmd = styles.Style{
 		Display:    "inline-flex",
 		AlignItems: "center",
+		AlignSelf:  "flex-start",
+		FlexShrink: "0",
 		Gap:        "12px",
-		Padding:    "6px 8px 6px 14px",
+		Padding:    "6px 8px 6px 16px",
 		Radius:     "10px",
-		Bg:         "var(--navy)",
+		Bg:         "var(--code)",
 		Color:      "#fff",
+		Dark:       &styles.Style{Shadow: "inset 0 0 0 1px var(--code-rule)"},
 		Rules: map[string]*styles.Style{
-			" code":  {FontSize: "14px"},
+			" code":  {FontSize: "15px"},
 			" .copy": {Color: "#8fb8ff"},
 		},
 	}

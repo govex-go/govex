@@ -1,13 +1,13 @@
 mod pages
 
 from "ui" use { 
-        HomeHero, 
-        CommunityBand, 
+        HomeHero,
+        ChoresSection,
         BenchSection,
-        ChoresSection, 
-        WallBand, 
-        PicksSection, 
-        StartSection 
+        WallBand,
+        PicksSection,
+        StartSection,
+        CommunityBand
 }
 
 import "govex/router"
@@ -22,12 +22,12 @@ export component Home(nav *router.Nav) {
     return (
         <div>
             <HomeHero />
-            <CommunityBand />
-            <BenchSection />
             <ChoresSection />
+            <BenchSection />
             <WallBand />
             <PicksSection />
             <StartSection />
+            <CommunityBand />
         </div>
     )
 }

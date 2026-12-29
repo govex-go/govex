@@ -10,22 +10,6 @@ var (
 		ZIndex:       "30",
 		Bg:           "var(--bg)",
 		BorderBottom: "1px solid var(--rule)",
-		Rules: map[string]*styles.Style{
-			`[data-home="true"]`: {
-				Position:       "sticky",
-				Top:            "0",
-				Bg:             "rgba(255, 255, 255, 0.78)",
-				BackdropFilter: "blur(12px)",
-				BorderColor:    "rgba(0, 87, 255, 0.12)",
-				Color:          "var(--ink)",
-				Extra:          map[string]string{"-webkit-backdrop-filter": "blur(12px)"},
-				Dark: &styles.Style{
-					Bg:          "rgba(11, 17, 32, 0.85)",
-					BorderColor: "var(--rule)",
-					Extra:       map[string]string{"--ink": "#f1f5fb"},
-				},
-			},
-		},
 	}
 
 	Brand = styles.Style{
