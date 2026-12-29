@@ -367,7 +367,7 @@ func (b *Builder) Check() (int, error) {
 		opts := t.opts
 		opts.SourceFile, opts.SourceDir = t.path, filepath.Dir(t.path)
 		opts.PackageName = vex.EffectiveModuleName(t.path, file.Module, opts.ModFile)
-		if _, err := vex.Compile(file, opts); err != nil {
+		if err := vex.Check(file, opts); err != nil {
 			results[i].err = fmt.Errorf("vex compile %s: %w", t.path, err)
 			return
 		}

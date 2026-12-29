@@ -75,7 +75,14 @@ func CompileWithLineMap(file *parser.File, opts Options) ([]byte, *LineMap, erro
 		file: file,
 		opts: opts,
 	}
-	return c.compile()
+	return c.compile(false)
+}
+
+// Check validates a parsed .gox file without producing formatted Go or a line map.
+func Check(file *parser.File, opts Options) error {
+	c := &compiler{file: file, opts: opts}
+	_, _, err := c.compile(true)
+	return err
 }
 
 // CompileSource parses and compiles .gox source code into Go source code.
@@ -215,7 +222,7 @@ type compiler struct {
 	lineSpans         [][]LineSpan
 }
 
-func (c *compiler) compile() ([]byte, *LineMap, error) {
+func (c *compiler) compile(checkOnly bool) ([]byte, *LineMap, error) {
 	pkgName := c.file.Module
 	if c.opts.PackageName != "" {
 		pkgName = c.opts.PackageName
@@ -299,6 +306,15 @@ func (c *compiler) compile() ([]byte, *LineMap, error) {
 	c.buf.Write(body.Bytes())
 
 	raw := c.buf.Bytes()
+	if checkOnly {
+		// Match go/format's syntax check for a complete Go file. The CLI
+		// discards the output, so it doesn't need sorted imports or printing.
+		_, err := goparser.ParseFile(token.NewFileSet(), "", raw, goparser.ParseComments|goparser.SkipObjectResolution)
+		if err != nil {
+			return nil, nil, generatedGoError(raw, err)
+		}
+		return nil, nil, nil
+	}
 	if !c.opts.Format {
 		clean, lineMap := extractLineMap(raw, c.lineSpans)
 		return clean, lineMap, nil
@@ -307,10 +323,14 @@ func (c *compiler) compile() ([]byte, *LineMap, error) {
 	formatted, err := format.Source(raw)
 	if err != nil {
 		cleanRaw, _ := extractLineMap(raw, c.lineSpans)
-		return cleanRaw, nil, fmt.Errorf("vex format generated Go: %w%s", err, sourceLine(raw, err))
+		return cleanRaw, nil, generatedGoError(raw, err)
 	}
 	clean, lineMap := extractLineMap(formatted, c.lineSpans)
 	return clean, lineMap, nil
+}
+
+func generatedGoError(raw []byte, err error) error {
+	return fmt.Errorf("vex format generated Go: %w%s", err, sourceLine(raw, err))
 }
 
 // sourceLine quotes the line of generated code a syntax error points at.

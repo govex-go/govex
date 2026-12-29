@@ -41,6 +41,28 @@ func TestCompileGoxAndCheckParallel(t *testing.T) {
 	}
 }
 
+func TestCheckReportsGeneratedGoSyntaxError(t *testing.T) {
+	dir := t.TempDir()
+	// GoX accepts the attribute expression, but the generated Go is invalid.
+	const src = "mod app\nexport component App() { return <p title={one two}>x</p> }\n"
+	if err := os.WriteFile(filepath.Join(dir, "App.gox"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewBuilder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checked, checkErr := b.Check()
+	_, _, _, buildErr := b.CompileGox()
+	if buildErr == nil || !strings.Contains(buildErr.Error(), "one two") {
+		t.Fatalf("expected a build error quoting the bad expression, got %v", buildErr)
+	}
+	if checked != 0 || checkErr == nil || checkErr.Error() != buildErr.Error() {
+		t.Fatalf("Check() = (%d, %v), want (0, %v)", checked, checkErr, buildErr)
+	}
+}
+
 func TestCheckRefreshesSiblingScans(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, src string) {
