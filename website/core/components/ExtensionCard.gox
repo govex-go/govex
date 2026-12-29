@@ -1,0 +1,58 @@
+mod ui
+
+import (
+	"website/core/catalog"
+	"website/core/theme"
+)
+
+var extIconNames = []string{
+	"check", "search", "flag", "moon", "pencil", "plus",
+	"message-circle", "terminal", "info", "trash-2", "copy", "sun",
+}
+
+// ExtensionCard shows a registered extension with its install command.
+export component ExtensionCard(ext catalog.Extension) {
+	kind := ext.Kind()
+	command := "govex add " + ext.Name
+
+    return (
+        <article style={theme.ExtCard}>
+            <div style={theme.ExtArtFor(kind)} aria-hidden="true">
+                @go(if kind == "icons" {
+                        <div style={theme.ExtIcons}>
+                            @go(for _, name := range extIconNames {
+                                    <i class={"ic ic-" + name}></i>
+                            })
+                        </div>
+                } else if kind == "components" {
+                        <div style={theme.ExtParts}>
+                            <div class="dialog">
+                                <b>Delete this project?</b>
+                                Its files go to the bin.
+                                <span><i class="danger">Delete</i><i>Keep it</i></span>
+                            </div>
+                            <div class="side">
+                                <span class="toast"><i class="ic ic-check"></i>Invoice sent</span>
+                                <span class="bars">
+                                    <i style="--h: 35%"></i><i style="--h: 52%"></i><i style="--h: 44%"></i><i style="--h: 78%"></i><i style="--h: 64%"></i><i class="top" style="--h: 100%"></i><i style="--h: 86%"></i>
+                                </span>
+                            </div>
+                        </div>
+                } else {
+                        <i class="px px-build s96"></i>
+                })
+            </div>
+            <div style={theme.ExtBody}>
+                <h2><a href={ext.Repo}>{ext.Name}</a></h2>
+                <p>{ext.Description}</p>
+                <div style={theme.ExtFoot}>
+                    <span style={theme.WithCopy}>
+                        <code>{command}</code>
+                        <button type="button" class="copy icon" data-copy={command} aria-label={"Copy " + command}><i class="ic ic-copy" aria-hidden="true"></i></button>
+                    </span>
+                    <a href={"https://github.com/" + ext.Author}>{"by " + ext.Author}</a>
+                </div>
+            </div>
+        </article>
+    )
+}

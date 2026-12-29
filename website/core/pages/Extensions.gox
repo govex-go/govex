@@ -1,58 +1,18 @@
 mod pages
 
+from "ui" use { ExtensionCard }
+
 import (
 	"govex/router"
-	"govex/styles"
 	"website/core/catalog"
 	"website/core/theme"
 )
 
-var extSearchInput = styles.Style{
-	Width:     "100%",
-	MaxWidth:  "340px",
-	Padding:   "9px 12px",
-	Radius:    "8px",
-	Border:    "1px solid var(--line)",
-	Bg:        "var(--surface)",
-	Color:     "var(--ink)",
-	FontSize:  "14px",
-	MarginTop: "12px",
-}
-
-var extCard = styles.Style{
-	Display:       "flex",
-	FlexDirection: "column",
-	Gap:           "10px",
-	Padding:       "18px",
-	Radius:        "12px",
-	Border:        "1px solid var(--line)",
-	Bg:            "var(--surface)",
-}
-
-var extCardHead = styles.Style{
-	Display:        "flex",
-	JustifyContent: "space-between",
-	AlignItems:     "baseline",
-	Gap:            "8px",
-}
-
-var extMeta = styles.Style{
-	FontSize: "12px",
-	Color:    "var(--muted)",
-}
-
-var extDesc = styles.Style{
-	FontSize:   "14px",
-	LineHeight: "1.5",
-	Color:      "var(--ink)",
-	Margin:     "0",
-}
-
 export component Extensions(nav *router.Nav) {
 	state query = ""
-	state activeTag = ""
-	derived items = catalog.FilterExtensions(query, activeTag)
-	derived tags = catalog.ExtensionTags()
+	state kind = ""
+	derived items = catalog.FilterExtensions(query, kind)
+	derived kinds = catalog.ExtensionKinds()
 
 	nav.SetTitle("Extensions")
 	nav.SetMeta("description", "Community and official GoVex extensions from the GoVex package registry.")
@@ -62,50 +22,48 @@ export component Extensions(nav *router.Nav) {
         <div>
             <section style={theme.Top}>
                 <h1 style={theme.PageTitle}>Extensions</h1>
-                <p style={theme.Lead}>
-					Reusable GoVex component libraries and tools. Install any package with <code>govex add &lt;name&gt;</code>.
-                </p>
-                <p style={theme.CompareLink}>
-                    <a href="https://github.com/govex-go/extension-template">Use the extension template<i class="ic ic-arrow-right" aria-hidden="true"></i></a>
-                    {" · "}
-                    <a href="https://github.com/govex-go/registry">Submit to the registry</a>
-                </p>
-                <input
-                    type="search"
-                    style={extSearchInput}
-                    placeholder="Search extensions..."
-                    aria-label="Search extensions"
-                    bind:live:150={query}
-                />
-                <div style={theme.Chips} role="group" aria-label="Filter by tag">
-                    <button type="button" style={theme.Chip} aria-pressed={activeTag == ""} onClick={() => activeTag = ""}>
-						All<span>{len(catalog.Extensions())}</span>
-                    </button>
-                    @go(for _, t := range tags {
-                            <button type="button" style={theme.Chip} aria-pressed={activeTag == t} onClick={() => activeTag = t}>{t}</button>
-					})
+                <div style={theme.TopRow}>
+                    <p style={theme.Lead}>Components and tools other people have built. One command adds them, and only what you use ends up in your binary.</p>
+                    <router.Link to="/docs/creating-extensions" style={theme.ExtPublishBtn}>Publish yours</router.Link>
+                </div>
+                <div style={theme.ExtSearch}>
+                    <label class="search" style={theme.Filter}>
+                        <i class="ic ic-search" aria-hidden="true"></i>
+                        <input type="search" placeholder="Name or what it does" aria-label="Search extensions" bind:live:80={query} />
+                    </label>
+                    <div style={theme.Chips} role="group" aria-label="Show">
+                        <button type="button" style={theme.Chip} aria-pressed={kind == ""} onClick={() => kind = ""}>All<span>{len(catalog.Extensions())}</span></button>
+                        @go(for _, k := range kinds {
+                                <button type="button" style={theme.Chip} aria-pressed={kind == k.Name} onClick={() => kind = k.Name}>{k.Label}<span>{k.Count}</span></button>
+						})
+                    </div>
                 </div>
             </section>
-            <div style={theme.Gallery}>
+            <div style={theme.ExtGrid}>
                 @go(for _, ext := range items {
-                        <article key={ext.Name} style={extCard}>
-                            <div style={extCardHead}>
-                                <strong>{ext.Name}</strong>
-                                <span style={extMeta}>{"by @" + ext.Author}</span>
-                            </div>
-                            <p style={extDesc}>{ext.Description}</p>
-                            <span style={theme.WithCopy}>
-                                <code>{"govex add " + ext.Name}</code>
-                                <button type="button" class="copy icon" data-copy={"govex add " + ext.Name} aria-label={"Copy govex add " + ext.Name}>
-                                    <i class="ic ic-copy" aria-hidden="true"></i>
-                                </button>
-                            </span>
-                            <div>
-                                <a href={ext.Repo}>GitHub repository<i class="ic ic-arrow-right" aria-hidden="true"></i></a>
-                            </div>
-                        </article>
+                        <ExtensionCard key={ext.Name} ext={ext} />
+				})
+                @go(if len(items) == 0 {
+                        <div style={theme.ExtEmpty} role="status">
+                            <h2>No extension matches</h2>
+                            <p>Try another word, or <button type="button" class="link" onClick={() => { query = ""; kind = "" }}>show all of them</button>.</p>
+                        </div>
 				})
             </div>
+            <section style={theme.ExtPublish} aria-labelledby="publish">
+                <div style={theme.ExtPublishRow}>
+                    <div style={theme.ExtPublishText}>
+                        <h2 id="publish" style={theme.SmallTitle}>Publish your own</h2>
+                        <p style={theme.Body}>An extension is a Git repository with .gox files in it. The registry gives it a short name.</p>
+                    </div>
+                    <nav style={theme.ExtSteps} aria-label="Publish an extension">
+                        <a href="https://github.com/govex-go/extension-template"><b>Start</b><span>Copy the extension template</span><i class="ic ic-arrow-right" aria-hidden="true"></i></a>
+                        <router.Link to="/docs/creating-extensions#5-test-locally-before-publishing"><b>Test</b><span>Preview it before you publish</span><i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
+                        <a href="https://github.com/govex-go/registry"><b>Register</b><span>Add one file to the registry</span><i class="ic ic-arrow-right" aria-hidden="true"></i></a>
+                        <a href="https://github.com/govex-go/govex/issues/446"><b>Need an idea?</b><span>Charts are wanted, and nobody has built them yet</span><i class="ic ic-arrow-right" aria-hidden="true"></i></a>
+                    </nav>
+                </div>
+            </section>
         </div>
     )
 }

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,7 +18,13 @@ type Extension struct {
 	Tags        []string `json:"tags,omitempty"`
 }
 
-const registryIndexURL = "https://govex-go.github.io/registry/index.json"
+// registryIndexURL is a variable so that tests can serve their own index.
+var registryIndexURL = "https://govex-go.github.io/registry/index.json"
+
+const (
+	extFresh = 5 * time.Minute // how long a fetched index is served as is
+	extRetry = time.Minute     // how long to wait after a failed fetch
+)
 
 var fallbackExtensions = []Extension{
 	{
@@ -32,33 +37,30 @@ var fallbackExtensions = []Extension{
 }
 
 var (
-	extMu      sync.Mutex
-	extCached  []Extension
-	extFetched time.Time
+	extMu       sync.Mutex
+	extCached   []Extension
+	extNext     time.Time // when to ask the registry again
+	extFetching bool
 )
 
-// Extensions returns the registered GoVex extensions, caching the live registry index for 5 minutes.
+// Extensions returns the registered GoVex extensions. Only the first call waits
+// for the registry. Later calls get the cached index while a new one is fetched,
+// and a registry that is down is asked once a minute, not on every render.
 func Extensions() []Extension {
 	extMu.Lock()
 	defer extMu.Unlock()
-	if len(extCached) > 0 && time.Since(extFetched) < 5*time.Minute {
-		return extCached
-	}
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(registryIndexURL)
-	if err == nil {
-		defer resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			if body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20)); readErr == nil {
-				var idx struct {
-					Packages []Extension `json:"packages"`
-				}
-				if json.Unmarshal(body, &idx) == nil && len(idx.Packages) > 0 {
-					extCached = idx.Packages
-					extFetched = time.Now()
-					return extCached
-				}
-			}
+	if !extFetching && !time.Now().Before(extNext) {
+		if extNext.IsZero() {
+			storeExtensions(fetchExtensions())
+		} else {
+			extFetching = true
+			go func() {
+				found := fetchExtensions()
+				extMu.Lock()
+				defer extMu.Unlock()
+				storeExtensions(found)
+				extFetching = false
+			}()
 		}
 	}
 	if len(extCached) > 0 {
@@ -67,22 +69,74 @@ func Extensions() []Extension {
 	return fallbackExtensions
 }
 
-// ExtensionTags returns sorted unique tags across all registered extensions.
-func ExtensionTags() []string {
-	seen := make(map[string]bool)
-	for _, ext := range Extensions() {
-		for _, t := range ext.Tags {
-			if t != "" {
-				seen[t] = true
+// storeExtensions keeps the last good index when found is empty. The caller
+// holds extMu.
+func storeExtensions(found []Extension) {
+	if len(found) == 0 {
+		extNext = time.Now().Add(extRetry)
+		return
+	}
+	extCached, extNext = found, time.Now().Add(extFresh)
+}
+
+// fetchExtensions reads the registry index, or returns nil if it cannot.
+func fetchExtensions() []Extension {
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(registryIndexURL)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var idx struct {
+		Packages []Extension `json:"packages"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&idx) != nil {
+		return nil
+	}
+	return idx.Packages
+}
+
+// ExtensionKind is a group of extensions to filter by.
+type ExtensionKind struct {
+	Name  string
+	Label string
+	Count int
+}
+
+// extKinds are the groups worth a filter button. Authors choose their own tags,
+// so most tags name one package only, and the search box covers those.
+var extKinds = []ExtensionKind{
+	{Name: "components", Label: "Components"},
+	{Name: "icons", Label: "Icons"},
+	{Name: "charts", Label: "Charts"},
+	{Name: "forms", Label: "Forms"},
+	{Name: "tools", Label: "Tools"},
+}
+
+// Kind returns the first group the extension is tagged with, or "".
+func (e Extension) Kind() string {
+	for _, k := range extKinds {
+		for _, t := range e.Tags {
+			if strings.EqualFold(t, k.Name) {
+				return k.Name
 			}
 		}
 	}
-	tags := make([]string, 0, len(seen))
-	for t := range seen {
-		tags = append(tags, t)
+	return ""
+}
+
+// ExtensionKinds returns the groups that have at least one extension.
+func ExtensionKinds() []ExtensionKind {
+	var out []ExtensionKind
+	for _, k := range extKinds {
+		if k.Count = len(FilterExtensions("", k.Name)); k.Count > 0 {
+			out = append(out, k)
+		}
 	}
-	sort.Strings(tags)
-	return tags
+	return out
 }
 
 // FilterExtensions filters extensions by search query and optional tag.
