@@ -141,6 +141,7 @@ var (
 			Rules: map[string]*styles.Style{
 				`[data-all="true"] > :nth-child(1)`:   {Lg: &styles.Style{GridColumn: "span 2"}},
 				`[data-all="true"] > :nth-child(7)`:   {Lg: &styles.Style{GridColumn: "span 2"}},
+				" .card-board":                         {Display: "none"},
 				`[data-all="true"] .card-board`:       {Lg: &styles.Style{Display: "block"}},
 				`[data-all="true"] .card-board + .px`: {Lg: &styles.Style{Display: "none"}},
 			},

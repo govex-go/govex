@@ -66,7 +66,7 @@ func TestRoutes(t *testing.T) {
 			"<link rel=\"canonical\" href=\"https://govex-website.onrender.com/\" />",
 			"<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\" />",
 		}, nil},
-		{"/docs", http.StatusOK, []string{"<title>Docs | GoVex</title>", "/docs/architecture"}, nil, nil},
+		{"/docs", http.StatusOK, []string{"<title>Docs | GoVex</title>", "/docs/architecture", "/docs/deployment"}, nil, nil},
 		{"/docs/getting-started", http.StatusOK, []string{"<title>Getting started | GoVex</title>", "go install"}, []string{
 			"<meta property=\"og:title\" content=\"Getting started | GoVex Docs\" />",
 			"<link rel=\"canonical\" href=\"https://govex-website.onrender.com/docs/getting-started\" />",
@@ -75,7 +75,7 @@ func TestRoutes(t *testing.T) {
 		{"/examples", http.StatusOK, []string{"<title>Examples | GoVex</title>", "/examples/minesweeper"}, []string{
 			"<meta property=\"og:title\" content=\"GoVex Examples &amp; Routing Tour\" />",
 			"<link rel=\"canonical\" href=\"https://govex-website.onrender.com/examples\" />",
-		}, nil},
+		}, []string{"class=\"card-board\" style=\"display:none"}},
 		{"/examples/undo-board", http.StatusOK, []string{"<title>Undo board | GoVex</title>", "UndoBoard.gox"}, nil, nil},
 		{"/does-not-exist", http.StatusNotFound, []string{"This page fell off the wall", "/does-not-exist"}, []string{
 			"<meta property=\"og:title\" content=\"Page not found | GoVex\" />",
@@ -104,7 +104,7 @@ func TestRoutes(t *testing.T) {
 			}
 			for _, unwanted := range tc.notHead {
 				if strings.Contains(body, unwanted) {
-					t.Errorf("response still contains shared head %q", unwanted)
+					t.Errorf("response still contains %q", unwanted)
 				}
 			}
 			if tc.status == http.StatusNotFound {

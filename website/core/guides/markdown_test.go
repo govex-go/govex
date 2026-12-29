@@ -3,6 +3,8 @@ package guides
 import (
 	"strings"
 	"testing"
+
+	"github.com/govex-go/govex/docs"
 )
 
 func TestRender(t *testing.T) {
@@ -44,6 +46,22 @@ func TestGuideLinksResolve(t *testing.T) {
 			if strings.HasPrefix(href, "/docs/") && !ids[href] {
 				t.Errorf("%s links to missing %s", g.Slug, href)
 			}
+		}
+	}
+}
+
+func TestEveryDocIsListed(t *testing.T) {
+	files, err := docs.Files.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, g := range index {
+		listed[g.Slug+".md"] = true
+	}
+	for _, f := range files {
+		if !listed[f.Name()] {
+			t.Errorf("docs/%s is not in the guide index", f.Name())
 		}
 	}
 }

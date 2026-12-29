@@ -41,8 +41,9 @@ var (
 		"blush":  "#ffe3dc",
 	}
 
+	// Display stays out of this style: it renders inline, where it would beat the
+	// grid rules that swap the icon for the board on wide screens.
 	cardBoardBase = styles.Style{
-		Display:  "none",
 		MaxWidth: "88%",
 		Height:   "82%",
 	}

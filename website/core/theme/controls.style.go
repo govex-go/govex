@@ -275,7 +275,8 @@ func buildControlsStyle() styles.Style {
 						Color:         "var(--mute)",
 						PointerEvents: "none",
 					},
-					" input": {PaddingLeft: "44px"},
+					// The type selector outranks the shared text input padding.
+					` input[type="search"]`: {PaddingLeft: "44px"},
 				},
 			},
 			" .slider": {

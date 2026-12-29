@@ -29,9 +29,12 @@ var index = []Guide{
 	{Slug: "routing", Icon: "routing", Title: "Routing", Summary: "Routes, layouts, guards, parameters and static files."},
 	{Slug: "styling-and-responsive", Icon: "styling", Title: "Styling", Summary: "Typed Go styles with breakpoints, states and dark mode."},
 	{Slug: "testing-components", Icon: "testing", Title: "Testing", Summary: "Mount components and routers in memory and assert on the HTML."},
+	{Slug: "deployment", Icon: "build", Title: "Deployment", Summary: "Put your app online with Docker, Caddy or Nginx."},
+	{Slug: "security-notes", Icon: "bridge", Title: "Security notes", Summary: "What GoVex escapes for you, and what you have to check yourself."},
 	{Slug: "creating-extensions", Icon: "syntax", Title: "Creating extensions", Summary: "Build, test and publish reusable community GoVex packages."},
 	{Slug: "editors", Icon: "editors", Title: "Editors", Summary: "Set up the language server in VS Code, Neovim and others."},
 	{Slug: "architecture", Icon: "architecture", Title: "Architecture", Summary: "What happens between a .gox file and a patched page."},
+	{Slug: "benchmarks", Icon: "grid", Title: "Benchmarks", Summary: "How the numbers are measured, and how to run them yourself."},
 }
 
 var load = sync.OnceValue(func() []Guide {

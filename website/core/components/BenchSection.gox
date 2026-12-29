@@ -17,9 +17,9 @@ var benchStats = []benchStat{
 type benchRow struct{ Stack, Click, Wire, SSR, FirstLoad string }
 
 var benchRows = []benchRow{
-	{"GoVex (--client-js)", "0.2 ms", "0 B", "2,945 pages/s", "38 kB"},
+	{"GoVex (--client-js)", "0.2 ms", "0 B", "2,656 pages/s", "38 kB"},
 	{"GoVex (server WS)", "5.3 ms", "63 B", "2,945 pages/s", "27 kB"},
-	{"templ + htmx", "2.6 ms", "—", "3,623 pages/s", "—"},
+	{"templ + htmx", "2.6 ms", "40 B", "3,623 pages/s", "27 kB"},
 	{"Next.js 16", "43 ms", "227 kB", "28 pages/s", "172 kB"},
 }
 

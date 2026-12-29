@@ -17,7 +17,7 @@ export component DocsIndex(nav *router.Nav) {
             <section style={theme.Top}>
                 <h1 style={theme.PageTitle}>Docs</h1>
                 <div style={theme.TopRow}>
-                    <p style={theme.Lead}>Eight guides, from installing the command to how the compiler works.</p>
+                    <p style={theme.Lead}>{len(guides.All())} guides, from installing the command to putting your app online.</p>
                     <label class="search" style={theme.Filter}>
                         <i class="ic ic-search" aria-hidden="true"></i>
                         <input type="search" placeholder="Filter the guides" aria-label="Filter the guides" bind:live:80={query} />
