@@ -271,3 +271,22 @@ func TestStaticOnlyChange(t *testing.T) {
 		}
 	}
 }
+
+func TestDevStatusReportsBuildTime(t *testing.T) {
+	r := &devRunner{readyCh: make(chan struct{})}
+	r.setRebuilding()
+	if st := r.devStatusSnapshot(); st["building"] != true {
+		t.Fatalf("status during a build: %v", st)
+	}
+	time.Sleep(20 * time.Millisecond)
+	r.setReady()
+	st := r.devStatusSnapshot()
+	if st["building"] != false || st["lastReadyMs"].(int64) < 10 {
+		t.Fatalf("status after a build: %v", st)
+	}
+	r.setRebuilding()
+	r.setError("Go build error", "boom")
+	if st := r.devStatusSnapshot(); st["building"] != false || st["ok"] != false {
+		t.Fatalf("status after a failed build: %v", st)
+	}
+}

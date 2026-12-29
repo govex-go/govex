@@ -217,6 +217,7 @@ func (r *devRunner) setRebuilding() {
 	defer r.mu.Unlock()
 	r.lastErrStage = ""
 	r.lastErrMsg = ""
+	r.building, r.buildStarted = true, time.Now()
 	if r.ready {
 		r.ready = false
 		r.readyCh = make(chan struct{})
@@ -226,6 +227,9 @@ func (r *devRunner) setRebuilding() {
 func (r *devRunner) setReady() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.building {
+		r.building, r.lastReadyMs = false, time.Since(r.buildStarted).Milliseconds()
+	}
 	if !r.ready {
 		r.ready = true
 		close(r.readyCh)

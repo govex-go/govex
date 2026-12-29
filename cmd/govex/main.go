@@ -259,7 +259,7 @@ Flags:
   --client-js             Run components in the browser where possible, and list which ones
   --allow-local-ext       Allow relative local extension paths outside project root
   --preview <file.gox>    Preview a single .gox file inside a pkg { ... } extension repo
-  --devtools              Enable the in-browser GoVex DevTools Pro HUD & render telemetry
+  --devtools              Show component renders and build times in the page
   -h, --help              Show this help message`,
 	"check": `Usage: govex check [dir] [--allow-local-ext] [--refresh-cache]
 

@@ -214,6 +214,10 @@ func TestClientJSKeepsOneDevToolsPanel(t *testing.T) {
 			t.Errorf("%q must be at the top level of client.js", line)
 		}
 	}
+	// Once for the first message, so the panel is there before the first event, and once per patch.
+	if n := strings.Count(js, "if (msg.devtools) updateDevTools(msg.devtools);"); n != 2 {
+		t.Errorf("client.js updates the panel in %d places, want 2", n)
+	}
 }
 
 // govex dev copies a changed static file without a build, so the page has to load it again by itself.

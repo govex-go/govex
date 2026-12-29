@@ -543,6 +543,7 @@
         }
         dispatchServerEvents(msg.events);
         syncClientEffects(msg.effects);
+        if (msg.devtools) updateDevTools(msg.devtools);
         return;
       }
 
@@ -2013,72 +2014,109 @@
   let dtState = null;
   function updateDevTools(dt) {
     if (!dt || typeof document.createElement !== "function") return;
-    if (!dtState) {
-      dtState = { open: false, inspect: false, cssEpoch: 0, last: dt, wsLog: [] };
-      const host = document.createElement("div");
-      host.setAttribute("data-gox-ignore", "1");
-      host.style.cssText = "position:fixed;bottom:14px;right:14px;z-index:99999;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;";
-      const pill = document.createElement("button");
-      pill.type = "button";
-      pill.style.cssText = "background:#111827;color:#f9fafb;border:1px solid #374151;border-radius:9999px;padding:6px 12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;gap:6px;";
-      pill.textContent = "⚡ GoVex DevTools";
-      const panel = document.createElement("div");
-      panel.style.cssText = "display:none;position:fixed;bottom:52px;right:14px;width:360px;max-height:420px;overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);";
-      const renderPanel = () => {
-        const d = dtState.last || {};
-        const scopes = (d.scopes || []).slice().sort((a, b) => b.us - a.us);
-        const rows = scopes.map((s) =>
-          `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1e293b;"><span>${s.scope || "root"}</span><span style="color:#38bdf8;">${s.us}µs (${s.renders}x)</span></div>`
-        ).join("");
-        panel.innerHTML =
-          `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>GoVex DevTools Pro</strong><button type="button" data-dt-inspect="1" style="background:${dtState.inspect ? "#2563eb" : "#1e293b"};color:#fff;border:1px solid #475569;border-radius:6px;padding:2px 8px;cursor:pointer;">${dtState.inspect ? "Inspecting…" : "Inspect"}</button></div>` +
-          `<div style="color:#94a3b8;margin-bottom:8px;">Patch: ${d.patchBytes || 0} B · Effects: ${d.effects || 0}</div>` +
-          `<div>${rows || "<span style='color:#64748b'>No scoped renders yet</span>"}</div>`;
-        const btn = panel.querySelector("[data-dt-inspect]");
-        if (btn) btn.onclick = () => { dtState.inspect = !dtState.inspect; renderPanel(); };
-      };
-      pill.onclick = () => { dtState.open = !dtState.open; panel.style.display = dtState.open ? "block" : "none"; if (dtState.open) renderPanel(); };
-      document.addEventListener("keydown", (e) => {
-        if (e.ctrlKey && e.shiftKey && (e.key === "G" || e.key === "g")) { e.preventDefault(); pill.click(); }
-      });
-      document.addEventListener("click", (e) => {
-        if (!dtState.inspect || host.contains(e.target)) return;
-        e.preventDefault(); e.stopPropagation();
-        dtState.inspect = false;
-        const el = e.target.closest("[data-gox-effect-root]") || e.target;
-        const root = el.getAttribute && el.getAttribute("data-gox-effect-root");
-        if (root) fetch("/_gox/open?file=" + encodeURIComponent(root) + "&line=1").catch(() => {});
-        renderPanel();
-      }, true);
-      setInterval(async () => {
-        try {
-          const res = await fetch("/_gox/dev-status", { cache: "no-store" });
-          if (!res.ok) return;
-          const st = await res.json();
-          if (st.building) {
-            pill.textContent = `⏳ Building… (${st.elapsedMs || 0}ms)`;
-          } else if (!st.ok) {
-            pill.textContent = `✗ ${st.stage || "Error"}`;
-          } else {
-            pill.textContent = st.lastReadyMs ? `⚡ Ready (${st.lastReadyMs}ms)` : "⚡ GoVex DevTools";
-          }
-          if (st.cssEpoch && st.cssEpoch !== dtState.cssEpoch) {
-            dtState.cssEpoch = st.cssEpoch;
-            document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => {
-              const u = new URL(lnk.href, location.origin);
-              u.searchParams.set("_gox_css", String(st.cssEpoch));
-              lnk.href = u.toString();
-            });
-          }
-        } catch {}
-      }, 600);
-      host.appendChild(pill);
-      host.appendChild(panel);
-      document.body.appendChild(host);
-      dtState.renderPanel = renderPanel;
-    }
-    dtState.last = dt;
-    if (dtState.open && dtState.renderPanel) dtState.renderPanel();
+    if (!dtState) dtState = createDevTools();
+    dtState.draw(dt);
+  }
+
+  // The panel of govex dev --devtools. A shadow root keeps it and the app's styles apart.
+  function createDevTools() {
+    const host = document.createElement("div");
+    host.setAttribute("data-gox-ignore", "1");
+    host.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:99999";
+    const ui = host.attachShadow({ mode: "open" });
+    ui.innerHTML = `<style>
+      :host { font: 14px/20px system-ui, -apple-system, "Segoe UI", sans-serif; color: #e6ebf5; }
+      button { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; border-radius: 8px; cursor: pointer; }
+      :focus-visible { outline: 3px solid #8fb8ff; outline-offset: -3px; }
+      .open, section { background: #0b1120; border: 1px solid #3a465e; box-shadow: 0 10px 30px rgba(0, 0, 0, .28); }
+      .open { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; }
+      [hidden] { display: none !important; }
+      i { flex: none; width: 8px; height: 8px; background: #4ade80; }
+      :host([data-state=building]) i { background: #ffd23f; }
+      :host([data-state=error]) i { background: #ff8a75; }
+      section { width: min(440px, calc(100vw - 26px)); border-radius: 12px; overflow: hidden; }
+      header { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-bottom: 1px solid #2a3550; }
+      header b { flex: 1; }
+      header button { width: 36px; height: 36px; padding: 0; }
+      header button:hover { background: #1c2740; }
+      svg { display: block; margin: auto; }
+      div { max-height: 50vh; overflow: auto; padding: 4px 16px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { height: 32px; padding: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      th { color: #a3afc4; font-weight: 400; }
+      th + th, td { padding-left: 16px; }
+      th:first-child { width: 99%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+      tbody th { color: inherit; font-weight: 600; }
+      small { margin-left: 8px; color: #a3afc4; font-size: 14px; font-weight: 400; }
+      p { margin: 0; padding: 8px 16px 10px; border-top: 1px solid #2a3550; color: #a3afc4; }
+    </style>
+    <button type="button" class="open" title="Ctrl+Shift+G"><i></i><span>DevTools</span></button>
+    <section hidden aria-label="GoVex DevTools">
+      <header><i></i><b>DevTools</b><button type="button" aria-label="Close DevTools"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button></header>
+      <div tabindex="0" role="group" aria-label="Components"><table><thead><tr><th scope="col">Component</th><th scope="col">Renders</th><th scope="col">Last</th></tr></thead><tbody></tbody></table></div>
+      <p></p>
+    </section>`;
+    const [open, close] = ui.querySelectorAll("button");
+    const panel = ui.querySelector("section");
+    const show = (shown) => {
+      panel.hidden = !shown;
+      open.hidden = shown;
+    };
+    const toggle = () => {
+      show(panel.hidden);
+      (panel.hidden ? open : close).focus({ preventScroll: true });
+      try {
+        sessionStorage.setItem("gox:devtools", panel.hidden ? "" : "1");
+      } catch {}
+    };
+    // A save reloads the page, and the panel should still be open after it.
+    try {
+      show(sessionStorage.getItem("gox:devtools") === "1");
+    } catch {}
+    open.onclick = close.onclick = toggle;
+    panel.onkeydown = (e) => { if (e.key === "Escape") toggle(); };
+    document.addEventListener("keydown", (e) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        toggle();
+      }
+    });
+    document.body.appendChild(host);
+
+    // A scope is a path such as route:page://Counter:#1.
+    const label = (scope) => {
+      const part = scope.match(/\/([^/]+):#(\d+)$/);
+      if (part) return [part[1], part[2] === "1" ? "" : "#" + part[2]];
+      const route = scope.match(/^route:(page|layout):(.+)$/);
+      return route ? [route[2], route[1]] : [scope || "App", ""];
+    };
+    const cell = (row, tag, text) => {
+      const el = row.appendChild(document.createElement(tag));
+      el.textContent = text;
+      return el;
+    };
+    return {
+      draw({ scopes = [], patchBytes, effects }) {
+        const list = scopes.slice().sort((a, b) => b.us - a.us || (a.scope < b.scope ? -1 : 1));
+        ui.querySelector("tbody").replaceChildren(...list.map((s) => {
+          const row = document.createElement("tr");
+          const [name, kind] = label(s.scope);
+          const head = cell(row, "th", name);
+          head.scope = "row";
+          head.title = s.scope;
+          if (kind) cell(head, "small", kind);
+          cell(row, "td", s.renders);
+          cell(row, "td", s.us < 100 ? "< 0.1 ms" : (s.us / 1000).toFixed(1) + " ms");
+          return row;
+        }));
+        ui.querySelector("p").textContent = `The page is ${patchBytes.toLocaleString("en")} bytes of HTML` + (effects ? `, with ${effects} client effect${effects > 1 ? "s" : ""}` : "");
+      },
+      status(st) {
+        host.dataset.state = st.building ? "building" : st.ok ? "ok" : "error";
+        const text = st.building ? "Building" : !st.ok ? st.stage || "Build error" : st.lastReadyMs ? "Built in " + (st.lastReadyMs < 1000 ? st.lastReadyMs + " ms" : (st.lastReadyMs / 1000).toFixed(1) + " s") : "DevTools";
+        for (const el of ui.querySelectorAll(".open span, header b")) el.textContent = text;
+      },
+    };
   }
 
   // govex dev copies a changed static file without a build, so the socket stays open and
@@ -2102,7 +2140,10 @@
       if (document.hidden) return;
       try {
         const res = await fetch("/_gox/dev-status", { cache: "no-store" });
-        if (res.ok) refreshStatic(await res.json());
+        if (!res.ok) return;
+        const status = await res.json();
+        refreshStatic(status);
+        if (dtState) dtState.status(status);
       } catch {}
     }, 500);
   }
