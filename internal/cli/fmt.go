@@ -71,7 +71,7 @@ func formatFile(path string, check bool) error {
 	}
 
 	original := string(src)
-	output, err := formatGoX(path, original)
+	output, err := FormatGoX(path, original)
 	if err != nil {
 		return err
 	}

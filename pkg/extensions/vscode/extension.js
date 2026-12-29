@@ -1131,6 +1131,40 @@ function activate(context) {
 
   startServer();
 
+  context.subscriptions.push(
+    vscode.languages.registerDocumentFormattingEditProvider(["gox", "gox-mod"], {
+      async provideDocumentFormattingEdits(doc, _options, token) {
+        if (!proc) return [];
+        const version = doc.version;
+        const text = doc.getText();
+        const result = await sendRequest("textDocument/formatting", {
+          textDocument: { uri: doc.uri.toString() },
+          options: { tabSize: 4, insertSpaces: true },
+        });
+        if (
+          !Array.isArray(result) ||
+          (token && token.isCancellationRequested) ||
+          doc.version !== version ||
+          doc.getText() !== text
+        ) {
+          return [];
+        }
+        return result
+          .filter((e) => e && e.range && typeof e.newText === "string")
+          .map(
+            (e) =>
+              new vscode.TextEdit(
+                new vscode.Range(
+                  new vscode.Position(e.range.start.line, e.range.start.character),
+                  new vscode.Position(e.range.end.line, e.range.end.character)
+                ),
+                e.newText
+              )
+          );
+      },
+    })
+  );
+
   const isGoxDoc = (doc) =>
     doc && (doc.languageId === "gox" || doc.languageId === "gox-mod");
 

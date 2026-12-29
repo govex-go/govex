@@ -12,7 +12,8 @@ import (
 	"github.com/govex-go/govex/internal/parser"
 )
 
-func formatGoX(path, src string) (string, error) {
+// FormatGoX formats path's GoX source in memory and returns the result.
+func FormatGoX(path, src string) (string, error) {
 	f := formatter{src: src}
 	if modfile.IsModFile(filepath.Base(path)) {
 		if _, err := modfile.ParseWithName(path, src); err != nil {

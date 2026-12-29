@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/govex-go/govex/internal/cli"
 	"github.com/govex-go/govex/internal/modfile"
 )
 
@@ -100,9 +102,10 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 				"completionProvider": map[string]any{
 					"triggerCharacters": []string{"@", `"`, "{", "."},
 				},
-				"hoverProvider":      true,
-				"definitionProvider": true,
-				"codeActionProvider": true,
+				"hoverProvider":              true,
+				"definitionProvider":         true,
+				"codeActionProvider":         true,
+				"documentFormattingProvider": true,
 			},
 			"serverInfo": map[string]any{
 				"name":    "gox-lsp",
@@ -153,6 +156,18 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 				}
 			}
 		}
+
+	case "textDocument/formatting":
+		var p struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+		}
+		edits := []textEdit{}
+		if json.Unmarshal(msg.Params, &p) == nil {
+			edits = s.formatEdits(p.TextDocument.URI)
+		}
+		s.sendResponse(msg.ID, edits)
 
 	case "shutdown":
 		s.stopDiagnostics()
@@ -336,6 +351,48 @@ func (s *Server) readMessage() ([]byte, error) {
 		return nil, err
 	}
 	return body, nil
+}
+
+func (s *Server) formatEdits(uri string) []textEdit {
+	path := uriToPath(uri)
+	if path == "" || !strings.HasSuffix(path, ".gox") {
+		return []textEdit{}
+	}
+	text, ok := s.docs[uri]
+	if !ok {
+		if !strings.HasPrefix(uri, "file://") {
+			return []textEdit{}
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return []textEdit{}
+		}
+		text = string(b)
+	}
+	out, err := cli.FormatGoX(path, text)
+	if err != nil || out == text {
+		return []textEdit{}
+	}
+	line, start := 0, 0
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			line++
+			start = i + 1
+		} else if text[i] == '\r' {
+			line++
+			if i+1 < len(text) && text[i+1] == '\n' {
+				i++
+			}
+			start = i + 1
+		}
+	}
+	return []textEdit{{
+		Range: lspRange{
+			Start: lspPosition{},
+			End:   lspPosition{Line: line, Character: utf16Len(text[start:])},
+		},
+		NewText: out,
+	}}
 }
 
 func (s *Server) sendResponse(id json.RawMessage, result any) {

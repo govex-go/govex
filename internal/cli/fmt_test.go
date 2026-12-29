@@ -230,14 +230,14 @@ component App() {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := formatGoX(tt.name, tt.input)
+			got, err := FormatGoX(tt.name, tt.input)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if got != tt.want {
 				t.Fatalf("formatted source:\ngot:\n%s\nwant:\n%s", got, tt.want)
 			}
-			again, err := formatGoX(tt.name, got)
+			again, err := FormatGoX(tt.name, got)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -314,7 +314,7 @@ func TestFormatGoXImports(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := formatGoX("App.gox", tt.input)
+			got, err := FormatGoX("App.gox", tt.input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -324,7 +324,7 @@ func TestFormatGoXImports(t *testing.T) {
 			if _, err := parser.Parse(got); err != nil {
 				t.Fatalf("formatted source no longer parses: %v", err)
 			}
-			again, err := formatGoX("App.gox", got)
+			again, err := FormatGoX("App.gox", got)
 			if err != nil {
 				t.Fatal(err)
 			}

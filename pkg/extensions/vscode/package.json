@@ -17,6 +17,16 @@
     "Programming Languages"
   ],
   "contributes": {
+    "configurationDefaults": {
+      "[gox]": {
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "newoxanamerym.govex-lang"
+      },
+      "[gox-mod]": {
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "newoxanamerym.govex-lang"
+      }
+    },
     "iconThemes": [
       {
         "id": "gox-icons",

@@ -3,7 +3,15 @@
 The GoVex CLI includes a language server for `.gox` files. These examples
 start it with `govex lsp` over standard input and output. They configure
 language-server features (completion, hover, go-to-definition,
-diagnostics, and quick fixes), not GoX syntax highlighting.
+diagnostics, formatting, and quick fixes), not GoX syntax highlighting.
+
+`govex lsp` advertises `documentFormattingProvider` and formats `.gox`,
+`_mod.gox`, and `_mods.gox` buffers with the same pipeline as `govex fmt`.
+If the buffer has a parse error, formatting returns no edits. The VS Code
+extension enables format-on-save for the `gox` and `gox-mod` languages;
+you can override `editor.formatOnSave` in your own settings. Other LSP
+clients can request `textDocument/formatting` or format on save using the
+same server.
 
 Quick fixes are LSP code actions on Vex diagnostics: `W033` offers to turn a
 stale `name := expr` or `var name [type] = expr` into `derived name [type] = expr`,
