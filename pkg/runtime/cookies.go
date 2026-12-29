@@ -4,7 +4,8 @@ import "net/http"
 
 // SetCookie requests that the server set an HTTP cookie on the client browser.
 // Inside a live WebSocket session, GoVex delivers it through a short-lived,
-// single-use /_gox/cookie HTTP handoff so HttpOnly cookies work natively.
+// single-use POST /_gox/cookie HTTP handoff, bound to the tab session, so
+// HttpOnly cookies work natively.
 func (c *Context) SetCookie(cookie http.Cookie) {
 	if c == nil || c.OnSetCookie == nil || cookie.Name == "" {
 		return

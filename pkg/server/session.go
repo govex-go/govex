@@ -264,8 +264,8 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		sess.setPendingNavigate(target, replace)
 	}
 	sess.rtCtx.OnSetCookie = func(c http.Cookie) {
-		if tok, err := a.cookies.put(c); err == nil {
-			sess.ExecJS(`fetch("/_gox/cookie?t="+encodeURIComponent(__v.t),{credentials:"same-origin",keepalive:true})`, map[string]any{"t": tok})
+		if tok, err := a.cookies.put(c, sess.id); err == nil {
+			sess.ExecJS(`fetch("/_gox/cookie",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"X-GoVex-Cookie-Token":__v.t,"X-GoVex-Session":__v.sid}})`, map[string]any{"t": tok, "sid": sess.id})
 		}
 	}
 
