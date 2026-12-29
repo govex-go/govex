@@ -219,6 +219,60 @@
       if (label) label.textContent = "Copy";
     }, 1600);
   });
+
+  // Search box. The server renders the results, and this keeps one of them selected.
+  let picked = 0;
+  let opener = null;
+  const options = () => [...document.querySelectorAll("#search-hits [role=option]")];
+  const searching = () => document.body.classList.contains("search-open");
+  const pick = () => {
+    const field = document.getElementById("site-search");
+    if (!field || !searching()) return;
+    const all = options();
+    picked = Math.max(0, Math.min(picked, all.length - 1));
+    const set = (el, name, value) => { if (el.getAttribute(name) !== value) el.setAttribute(name, value); };
+    all.forEach((el, i) => set(el, "aria-selected", String(i === picked)));
+    set(field, "aria-activedescendant", all[picked]?.id ?? "");
+  };
+  const setSearchOpen = (open) => {
+    const field = document.getElementById("site-search");
+    if (!field || open === searching() || document.getElementById("gox-root")?.dataset.goxState === "static") return;
+    if (open) opener = document.activeElement;
+    document.body.classList.toggle("search-open", open);
+    if (!open) return opener?.focus({ preventScroll: true });
+    setMenuOpen(false);
+    picked = 0;
+    field.focus();
+    field.select();
+    pick();
+  };
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-search-open]")) setSearchOpen(true);
+    else if (e.target.closest("[data-search-close], #search-hits a") || e.target.matches(".search-box")) setSearchOpen(false);
+  });
+  document.addEventListener("input", (e) => { if (e.target.id === "site-search") picked = 0; });
+  document.addEventListener("keydown", (e) => {
+    const typing = e.target.matches?.("input, textarea, select, [contenteditable]");
+    if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") || (e.key === "/" && !typing)) {
+      e.preventDefault();
+      return setSearchOpen(!searching());
+    }
+    if (!searching()) return;
+    if (e.key === "Escape") setSearchOpen(false);
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const n = options().length;
+      picked = n ? (picked + (e.key === "ArrowDown" ? 1 : n - 1)) % n : 0;
+      pick();
+      options()[picked]?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && e.target.id === "site-search") options()[picked]?.click();
+    else if (e.key === "Tab") {
+      // The field and the close button are the only stops in the box.
+      const close = document.querySelector("[data-search-close]");
+      (e.target === close ? document.getElementById("site-search") : close).focus();
+    } else return;
+    e.preventDefault();
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") setMenuOpen(false);
     // The pixel wall uses these keys, so they must not scroll the page as well.
@@ -247,6 +301,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     fill();
     mark();
+    if (/Mac|iP(hone|ad)/.test(navigator.platform)) document.documentElement.classList.add("mac");
     // The static copy of the site marks itself once the page has loaded.
     addEventListener("load", () => document.querySelectorAll("move-timer").forEach((t) => t.shown || t.draw()));
     document.addEventListener("input", fill);
@@ -254,6 +309,7 @@
     new MutationObserver(() => {
       fill();
       mark();
+      pick();
     }).observe(document.getElementById("gox-root"), { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "value", "class"] });
   });
 })();

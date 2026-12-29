@@ -16,14 +16,24 @@ var (
 				MarginBottom:   "2px",
 				Padding:        "8px 12px",
 				Radius:         "8px",
-				Color:          "var(--ink)",
+				Color:          "var(--body)",
 				FontSize:       "16px",
 				LineHeight:     "24px",
 				TextDecoration: "none",
+				Lg:             &styles.Style{Padding: "5px 12px"},
 				Hover: &styles.Style{
 					Bg: "var(--soft)",
 				},
 			},
+			" nav p": {
+				Margin:     "18px 0 4px",
+				Padding:    "0 12px",
+				Color:      "var(--ink)",
+				FontWeight: "700",
+				FontSize:   "16px",
+				LineHeight: "24px",
+			},
+			" nav p:first-child": {MarginTop: "0"},
 			" a[aria-current]": {
 				Bg:         "var(--pick)",
 				Color:      "var(--link)",
@@ -68,9 +78,9 @@ var (
 				Transform: "rotate(180deg)",
 			},
 			" nav": {
-				Padding: "0 8px 12px",
+				Padding: "6px 8px 12px",
 				Md: &styles.Style{
-					Padding: "0 28px 12px",
+					Padding: "6px 28px 12px",
 				},
 			},
 		},
@@ -86,9 +96,6 @@ var (
 			OverflowY:  "auto",
 			Padding:    "40px 32px 40px 3px",
 			MarginLeft: "-3px",
-		},
-		Rules: map[string]*styles.Style{
-			" nav": {MarginTop: "16px"},
 		},
 	}
 

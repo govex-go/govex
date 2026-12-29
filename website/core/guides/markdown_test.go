@@ -66,6 +66,20 @@ func TestEveryDocIsListed(t *testing.T) {
 	}
 }
 
+func TestGroups(t *testing.T) {
+	seen, total := map[string]bool{}, 0
+	for _, g := range Groups() {
+		if g.Name == "" || seen[g.Name] {
+			t.Errorf("group %q is empty or split in two", g.Name)
+		}
+		seen[g.Name] = true
+		total += len(g.Guides)
+	}
+	if total != len(index) {
+		t.Errorf("groups hold %d of %d guides", total, len(index))
+	}
+}
+
 func TestFilter(t *testing.T) {
 	if got := Filter("undo"); len(got) != 1 || got[0].Slug != "flow-state" {
 		t.Errorf("filter undo: %d guides", len(got))

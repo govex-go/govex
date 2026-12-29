@@ -1,0 +1,66 @@
+mod ui
+
+import (
+	"strconv"
+	"strings"
+	"website/core/search"
+	"website/core/theme"
+)
+
+var searchStarts = []search.Hit{
+	{Href: "/docs/getting-started", Title: "Getting started", Where: "Guide"},
+	{Href: "/docs/syntax-and-imports", Title: "Syntax and imports", Where: "Guide"},
+	{Href: "/docs/routing", Title: "Routing", Where: "Guide"},
+	{Href: "/docs/deployment", Title: "Deployment", Where: "Guide"},
+	{Href: "/examples", Title: "Examples", Where: "Page"},
+}
+
+// searchHits returns a few places to start until something is typed.
+func searchHits(query string) []search.Hit {
+	if strings.TrimSpace(query) == "" {
+		return searchStarts
+	}
+	return search.Find(query)
+}
+
+// SiteSearch is the search box behind the button in the header and Ctrl+K. The
+// results come from Go. site.js opens and closes it and moves the selection.
+export component SiteSearch() {
+	state query = ""
+	derived hits = searchHits(query)
+
+    return (
+        <div class="search-box" style={theme.SearchBox} role="dialog" aria-modal="true" aria-label="Search">
+            <div style={theme.SearchPanel}>
+                <label>
+                    <i class="ic ic-search" aria-hidden="true"></i>
+                    <input id="site-search" type="text" role="combobox" aria-label="Search the docs and examples" aria-expanded="true" aria-controls="search-hits" placeholder="Search the docs and examples" autocomplete="off" spellcheck="false" maxlength="80" bind:live:60={query} />
+                    <button type="button" data-search-close aria-label="Close search"><i class="ic ic-x" aria-hidden="true"></i></button>
+                </label>
+                <div id="search-hits" role="listbox" aria-label="Results">
+                    @go(for i, h := range hits {
+                            <a id={"hit-" + strconv.Itoa(i)} href={h.Href} data-gox-link="1" role="option" tabindex="-1">
+                                <b>{h.Title}</b>
+                                <small>{h.Where}</small>
+                                @go(if len(h.Text) > 0 {
+                                        <span>
+                                            @go(for _, p := range h.Text {
+                                                @go(if p.Match {
+                                                        <mark>{p.Text}</mark>
+                                                } else {
+                                                        <i>{p.Text}</i>
+                                                })
+                                            })
+                                        </span>
+                                })
+                            </a>
+                    })
+                </div>
+                @go(if len(hits) == 0 {
+                        <p role="status">Nothing matches that. Try one word, or <a href="https://github.com/govex-go/govex/discussions">ask in Discussions</a>.</p>
+                })
+                <footer aria-hidden="true"><span>Arrow keys to move</span><span>Enter to open</span><span>Esc to close</span></footer>
+            </div>
+        </div>
+    )
+}

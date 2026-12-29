@@ -1,7 +1,7 @@
 mod layouts
 
 from "css" use { "tokens.css", "base.css" }
-from "ui" use { SiteFooter }
+from "ui" use { SiteFooter, SiteSearch }
 
 import (
     "govex/router"
@@ -27,6 +27,11 @@ export component Main(nav *router.Nav) {
                             <router.Link to="/extensions" style={theme.NavLink}>Extensions</router.Link>
                             <a style={theme.NavLink} href="https://github.com/govex-go/govex"><i class="ic ic-github" aria-hidden="true"></i>GitHub</a>
                         </nav>
+                        <button type="button" class="live-only" style={theme.SearchBtn} data-search-open aria-label="Search" aria-keyshortcuts="Control+K Meta+K">
+                            <i class="ic ic-search" aria-hidden="true"></i>
+                            <span>Search</span>
+                            <kbd><span class="key"></span> K</kbd>
+                        </button>
                         <button type="button" style={theme.IconBtn} aria-label="Switch between light and dark" onClick={@js(window.siteTheme())}>
                             <i class="ic ic-moon" aria-hidden="true"></i>
                             <i class="ic ic-sun" aria-hidden="true"></i>
@@ -42,6 +47,7 @@ export component Main(nav *router.Nav) {
                 <router.Outlet />
             </main>
             <SiteFooter peek={home || nav.IsExact("/docs") || nav.IsExact("/examples")} />
+            <SiteSearch />
             <div class="offline" style={theme.OfflineBanner} role="status">
                 <i class="ic ic-wifi-off" aria-hidden="true"></i>
                 <p><strong>Reconnecting to the server</strong>You can keep typing. Buttons work again once it is back.</p>

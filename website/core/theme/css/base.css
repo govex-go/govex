@@ -163,6 +163,20 @@ main {
   }
 }
 
+/* Search box (opened by site.js on body) */
+.search-open .search-box {
+  display: flex;
+}
+html:has(> .search-open) {
+  overflow: hidden;
+}
+kbd .key::before {
+  content: "Ctrl";
+}
+.mac kbd .key::before {
+  content: "\2318";
+}
+
 /* Connection state & reduced motion */
 #gox-root[data-gox-state="reconnecting"] .offline {
   display: flex;
