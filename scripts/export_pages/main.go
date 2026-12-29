@@ -13,7 +13,7 @@ import (
 func main() {
 	projectDir := flag.String("project", "website", "GoVex project directory")
 	outDir := flag.String("out", "dist/pages", "Output directory for static GitHub Pages files")
-	basePath := flag.String("base", "/GoVex", "URL base path (e.g. /GoVex or empty for root)")
+	basePath := flag.String("base", "/govex", "URL base path (e.g. /govex or empty for root)")
 	flag.Parse()
 
 	if _, err := cli.Export(cli.ExportOptions{

@@ -36,7 +36,7 @@ jobs:
         run: go run ./cmd/govex check website
 
       - name: Export static GitHub Pages bundle
-        run: go run ./scripts/export_pages -project website -out dist/pages -base /GoVex
+        run: go run ./scripts/export_pages -project website -out dist/pages -base "/${{ github.event.repository.name }}"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

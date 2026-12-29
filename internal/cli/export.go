@@ -54,7 +54,8 @@ const exportStaticShim = `<script>(function(){document.querySelectorAll("[data-g
 //
 // Crawling starts at "/" and every parameter-free route in _app.gox, then
 // follows the root-relative <a href> links of each page. When BasePath is set,
-// root-relative href, src and content attributes are prefixed with it.
+// root-relative href, src and content attributes and the url() addresses in the
+// page's styles are prefixed with it.
 func Export(opts ExportOptions) (*ExportResult, error) {
 	if opts.ProjectDir == "" {
 		opts.ProjectDir = "."
@@ -417,9 +418,16 @@ var exportPosterActionRE = regexp.MustCompile(`(\s(?:poster|action)=")/([^/])`)
 // of a srcset value or after a comma, but not a protocol-relative "//" URL.
 var exportSrcsetCandidateRE = regexp.MustCompile(`(?:^|,\s*)/(?:[^/]|$)`)
 
+// exportStyleRE matches the CSS of a page: a <style> element or a style attribute.
+var exportStyleRE = regexp.MustCompile(`(?s)<style[\s>].*?</style>|\sstyle="[^"]*"`)
+
+// exportStyleURLRE matches the start of a root-relative url() in CSS. A quote in a
+// style attribute is escaped.
+var exportStyleURLRE = regexp.MustCompile(`(url\(\s*(?:["']|&#34;|&#39;|&quot;)?)/([^/])`)
+
 // rewriteExportHTML swaps client.js for the static shim and, when base is
-// set, prefixes root-relative href, src, content, poster, action and every
-// srcset candidate with it.
+// set, prefixes root-relative href, src, content, poster, action, every
+// srcset candidate and every url() in the page's CSS with it.
 func rewriteExportHTML(page, base string) string {
 	if strings.Contains(page, `<script src="/_gox/components.js"></script>`) {
 		// client.js runs the components, and does not look for a server.
@@ -440,6 +448,12 @@ func rewriteExportHTML(page, base string) string {
 	page = exportPosterActionRE.ReplaceAllStringFunc(page, func(m string) string {
 		sm := exportPosterActionRE.FindStringSubmatch(m)
 		return sm[1] + base + "/" + sm[2]
+	})
+	page = exportStyleRE.ReplaceAllStringFunc(page, func(css string) string {
+		return exportStyleURLRE.ReplaceAllStringFunc(css, func(m string) string {
+			sm := exportStyleURLRE.FindStringSubmatch(m)
+			return sm[1] + base + "/" + sm[2]
+		})
 	})
 	return exportSrcsetRE.ReplaceAllStringFunc(page, func(attr string) string {
 		lead := attr[:1]

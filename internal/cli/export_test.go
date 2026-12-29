@@ -282,6 +282,19 @@ func TestExportMultilineAnchorsAndBaseRewrite(t *testing.T) {
 	}
 }
 
+func TestExportRewritesStyleAddresses(t *testing.T) {
+	in := `<style>@font-face{src:url(/fonts/a.woff2)}` + "\n" + `.b{background:url("/b.svg"), url( '/c.svg' ), url(//cdn.example/d.svg), url(e.svg), url(data:image/png;base64,/9j/)}</style>` +
+		`<div style="mask:url(/f.svg);background:url(&#34;/g.svg&#34;)"></div><code>url(/h.svg)</code>`
+	want := `<style>@font-face{src:url(/base/fonts/a.woff2)}` + "\n" + `.b{background:url("/base/b.svg"), url( '/base/c.svg' ), url(//cdn.example/d.svg), url(e.svg), url(data:image/png;base64,/9j/)}</style>` +
+		`<div style="mask:url(/base/f.svg);background:url(&#34;/base/g.svg&#34;)"></div><code>url(/h.svg)</code>`
+	if got := rewriteExportHTML(in, "/base"); got != want {
+		t.Errorf("rewrite:\n got %s\nwant %s", got, want)
+	}
+	if got := rewriteExportHTML(in, ""); got != in {
+		t.Errorf("rewrite without a base changed the page: %s", got)
+	}
+}
+
 func TestCheckExportOutDirReplaceable(t *testing.T) {
 	root := t.TempDir()
 	projectDir := filepath.Join(root, "project")
