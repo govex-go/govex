@@ -26,7 +26,7 @@ export component DocsIndex(nav *router.Nav) {
             </section>
             <div style={theme.DocsBody}>
                 @go(if query == "" {
-                        <section style={theme.DocsStart}>
+                        <section class="start" style={theme.DocsStart}>
                             <i class="px px-start s96" aria-hidden="true"></i>
                             <div>
                                 <h2><router.Link to="/docs/getting-started">Getting started</router.Link></h2>

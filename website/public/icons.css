@@ -1,30 +1,85 @@
 /* Generated art: pixel icons name things, line icons (Lucide, ISC) mark actions. */
-.px-jobs { --on-light: url(icons/jobs.svg); --on-dark: url(icons/dark/jobs.svg); }
-.px-sheet { --on-light: url(icons/sheet.svg); --on-dark: url(icons/dark/sheet.svg); }
-.px-fractal { --on-light: url(icons/fractal.svg); --on-dark: url(icons/dark/fractal.svg); }
-.px-architecture { --on-light: url(icons/architecture.svg); --on-dark: url(icons/dark/architecture.svg); }
-.px-bill { --on-light: url(icons/bill.svg); --on-dark: url(icons/dark/bill.svg); }
-.px-binary { --on-light: url(icons/binary.svg); --on-dark: url(icons/dark/binary.svg); }
-.px-books { --on-light: url(icons/books.svg); --on-dark: url(icons/dark/books.svg); }
-.px-bridge { --on-light: url(icons/bridge.svg); --on-dark: url(icons/dark/bridge.svg); }
-.px-build { --on-light: url(icons/build.svg); --on-dark: url(icons/dark/build.svg); }
-.px-click { --on-light: url(icons/click.svg); --on-dark: url(icons/dark/click.svg); }
-.px-editors { --on-light: url(icons/editors.svg); --on-dark: url(icons/dark/editors.svg); }
-.px-flow { --on-light: url(icons/flow.svg); --on-dark: url(icons/dark/flow.svg); }
-.px-format { --on-light: url(icons/format.svg); --on-dark: url(icons/dark/format.svg); }
-.px-grid { --on-light: url(icons/grid.svg); --on-dark: url(icons/dark/grid.svg); }
-.px-lost { --on-light: url(icons/lost.svg); --on-dark: url(icons/dark/lost.svg); }
-.px-mine { --on-light: url(icons/mine.svg); --on-dark: url(icons/dark/mine.svg); }
-.px-regex { --on-light: url(icons/regex.svg); --on-dark: url(icons/dark/regex.svg); }
-.px-routing { --on-light: url(icons/routing.svg); --on-dark: url(icons/dark/routing.svg); }
-.px-search { --on-light: url(icons/search.svg); --on-dark: url(icons/dark/search.svg); }
-.px-start { --on-light: url(icons/start.svg); --on-dark: url(icons/dark/start.svg); }
-.px-store { --on-light: url(icons/store.svg); --on-dark: url(icons/dark/store.svg); }
-.px-styling { --on-light: url(icons/styling.svg); --on-dark: url(icons/dark/styling.svg); }
-.px-syntax { --on-light: url(icons/syntax.svg); --on-dark: url(icons/dark/syntax.svg); }
-.px-testing { --on-light: url(icons/testing.svg); --on-dark: url(icons/dark/testing.svg); }
-.px-undo { --on-light: url(icons/undo.svg); --on-dark: url(icons/dark/undo.svg); }
-.px-wall { --on-light: url(icons/wall.svg); --on-dark: url(icons/dark/wall.svg); }
+/* The images are set here, not through custom properties: a url() in a custom
+   property resolves against the page it is used on, so /docs/* asked for
+   /docs/icons/*. */
+.px-jobs { background-image: url(icons/jobs.svg); }
+.px-sheet { background-image: url(icons/sheet.svg); }
+.px-fractal { background-image: url(icons/fractal.svg); }
+.px-architecture { background-image: url(icons/architecture.svg); }
+.px-bill { background-image: url(icons/bill.svg); }
+.px-binary { background-image: url(icons/binary.svg); }
+.px-books { background-image: url(icons/books.svg); }
+.px-bridge { background-image: url(icons/bridge.svg); }
+.px-build { background-image: url(icons/build.svg); }
+.px-click { background-image: url(icons/click.svg); }
+.px-editors { background-image: url(icons/editors.svg); }
+.px-flow { background-image: url(icons/flow.svg); }
+.px-format { background-image: url(icons/format.svg); }
+.px-grid { background-image: url(icons/grid.svg); }
+.px-lost { background-image: url(icons/lost.svg); }
+.px-mine { background-image: url(icons/mine.svg); }
+.px-regex { background-image: url(icons/regex.svg); }
+.px-routing { background-image: url(icons/routing.svg); }
+.px-search { background-image: url(icons/search.svg); }
+.px-start { background-image: url(icons/start.svg); }
+.px-store { background-image: url(icons/store.svg); }
+.px-styling { background-image: url(icons/styling.svg); }
+.px-syntax { background-image: url(icons/syntax.svg); }
+.px-testing { background-image: url(icons/testing.svg); }
+.px-undo { background-image: url(icons/undo.svg); }
+.px-wall { background-image: url(icons/wall.svg); }
+:is(body.dark .px-jobs, .px-jobs.on-dark) { background-image: url(icons/dark/jobs.svg); }
+:is(body.dark .px-sheet, .px-sheet.on-dark) { background-image: url(icons/dark/sheet.svg); }
+:is(body.dark .px-fractal, .px-fractal.on-dark) { background-image: url(icons/dark/fractal.svg); }
+:is(body.dark .px-architecture, .px-architecture.on-dark) { background-image: url(icons/dark/architecture.svg); }
+:is(body.dark .px-bill, .px-bill.on-dark) { background-image: url(icons/dark/bill.svg); }
+:is(body.dark .px-binary, .px-binary.on-dark) { background-image: url(icons/dark/binary.svg); }
+:is(body.dark .px-books, .px-books.on-dark) { background-image: url(icons/dark/books.svg); }
+:is(body.dark .px-bridge, .px-bridge.on-dark) { background-image: url(icons/dark/bridge.svg); }
+:is(body.dark .px-build, .px-build.on-dark) { background-image: url(icons/dark/build.svg); }
+:is(body.dark .px-click, .px-click.on-dark) { background-image: url(icons/dark/click.svg); }
+:is(body.dark .px-editors, .px-editors.on-dark) { background-image: url(icons/dark/editors.svg); }
+:is(body.dark .px-flow, .px-flow.on-dark) { background-image: url(icons/dark/flow.svg); }
+:is(body.dark .px-format, .px-format.on-dark) { background-image: url(icons/dark/format.svg); }
+:is(body.dark .px-grid, .px-grid.on-dark) { background-image: url(icons/dark/grid.svg); }
+:is(body.dark .px-lost, .px-lost.on-dark) { background-image: url(icons/dark/lost.svg); }
+:is(body.dark .px-mine, .px-mine.on-dark) { background-image: url(icons/dark/mine.svg); }
+:is(body.dark .px-regex, .px-regex.on-dark) { background-image: url(icons/dark/regex.svg); }
+:is(body.dark .px-routing, .px-routing.on-dark) { background-image: url(icons/dark/routing.svg); }
+:is(body.dark .px-search, .px-search.on-dark) { background-image: url(icons/dark/search.svg); }
+:is(body.dark .px-start, .px-start.on-dark) { background-image: url(icons/dark/start.svg); }
+:is(body.dark .px-store, .px-store.on-dark) { background-image: url(icons/dark/store.svg); }
+:is(body.dark .px-styling, .px-styling.on-dark) { background-image: url(icons/dark/styling.svg); }
+:is(body.dark .px-syntax, .px-syntax.on-dark) { background-image: url(icons/dark/syntax.svg); }
+:is(body.dark .px-testing, .px-testing.on-dark) { background-image: url(icons/dark/testing.svg); }
+:is(body.dark .px-undo, .px-undo.on-dark) { background-image: url(icons/dark/undo.svg); }
+:is(body.dark .px-wall, .px-wall.on-dark) { background-image: url(icons/dark/wall.svg); }
+body.dark :is(.card-art, .start) .px-jobs { background-image: url(icons/jobs.svg); }
+body.dark :is(.card-art, .start) .px-sheet { background-image: url(icons/sheet.svg); }
+body.dark :is(.card-art, .start) .px-fractal { background-image: url(icons/fractal.svg); }
+body.dark :is(.card-art, .start) .px-architecture { background-image: url(icons/architecture.svg); }
+body.dark :is(.card-art, .start) .px-bill { background-image: url(icons/bill.svg); }
+body.dark :is(.card-art, .start) .px-binary { background-image: url(icons/binary.svg); }
+body.dark :is(.card-art, .start) .px-books { background-image: url(icons/books.svg); }
+body.dark :is(.card-art, .start) .px-bridge { background-image: url(icons/bridge.svg); }
+body.dark :is(.card-art, .start) .px-build { background-image: url(icons/build.svg); }
+body.dark :is(.card-art, .start) .px-click { background-image: url(icons/click.svg); }
+body.dark :is(.card-art, .start) .px-editors { background-image: url(icons/editors.svg); }
+body.dark :is(.card-art, .start) .px-flow { background-image: url(icons/flow.svg); }
+body.dark :is(.card-art, .start) .px-format { background-image: url(icons/format.svg); }
+body.dark :is(.card-art, .start) .px-grid { background-image: url(icons/grid.svg); }
+body.dark :is(.card-art, .start) .px-lost { background-image: url(icons/lost.svg); }
+body.dark :is(.card-art, .start) .px-mine { background-image: url(icons/mine.svg); }
+body.dark :is(.card-art, .start) .px-regex { background-image: url(icons/regex.svg); }
+body.dark :is(.card-art, .start) .px-routing { background-image: url(icons/routing.svg); }
+body.dark :is(.card-art, .start) .px-search { background-image: url(icons/search.svg); }
+body.dark :is(.card-art, .start) .px-start { background-image: url(icons/start.svg); }
+body.dark :is(.card-art, .start) .px-store { background-image: url(icons/store.svg); }
+body.dark :is(.card-art, .start) .px-styling { background-image: url(icons/styling.svg); }
+body.dark :is(.card-art, .start) .px-syntax { background-image: url(icons/syntax.svg); }
+body.dark :is(.card-art, .start) .px-testing { background-image: url(icons/testing.svg); }
+body.dark :is(.card-art, .start) .px-undo { background-image: url(icons/undo.svg); }
+body.dark :is(.card-art, .start) .px-wall { background-image: url(icons/wall.svg); }
 .ic-arrow-left { -webkit-mask-image: url(icons/line/arrow-left.svg); mask-image: url(icons/line/arrow-left.svg); }
 .ic-arrow-right { -webkit-mask-image: url(icons/line/arrow-right.svg); mask-image: url(icons/line/arrow-right.svg); }
 .ic-arrow-up-right { -webkit-mask-image: url(icons/line/arrow-up-right.svg); mask-image: url(icons/line/arrow-up-right.svg); }

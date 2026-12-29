@@ -100,16 +100,10 @@ main {
   flex-shrink: 0;
   width: var(--s);
   height: var(--s);
-  background: var(--on-light) center / contain no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
   image-rendering: pixelated;
-}
-body.dark .px,
-.px.on-dark {
-  background-image: var(--on-dark);
-}
-body.dark .card-art .px,
-body.dark .start .px {
-  background-image: var(--on-light);
 }
 .s24 {
   --s: 24px;
