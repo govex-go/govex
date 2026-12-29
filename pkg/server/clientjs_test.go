@@ -201,3 +201,17 @@ for (const [domEvent, attr] of hoverCases) {
 		t.Fatalf("node check failed: %v\n%s", err, out)
 	}
 }
+
+// The DevTools panel keeps its state next to updateDevTools. A copy inside applyPatch would start
+// from an empty state on every patch and add another panel, listener and poll timer each time.
+func TestClientJSKeepsOneDevToolsPanel(t *testing.T) {
+	js := strings.ReplaceAll(string(clientJS), "\r\n", "\n")
+	for _, line := range []string{"let dtState = null;", "function updateDevTools(dt) {"} {
+		if n := strings.Count(js, line); n != 1 {
+			t.Errorf("client.js has %q %d times, want 1", line, n)
+		}
+		if !strings.Contains(js, "\n  "+line) {
+			t.Errorf("%q must be at the top level of client.js", line)
+		}
+	}
+}
