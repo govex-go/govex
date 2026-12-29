@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Message}}</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f6fa; --ink: #0b1120; --body: #3b4559; --mute: #5a6579; --red: #c22a12; --rule: #cbd3e0; --blue: #0057ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #131b2c; --ink: #f1f5fb; --body: #c3ccdc; --mute: #a3afc4; --red: #ff8a75; --rule: #3a465e; --blue: #8fb8ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--body); font: 16px/24px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1088px; margin: 0 auto; padding: clamp(28px, 7vh, 72px) clamp(16px, 3vw, 24px) 48px; }
+  .label { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--red); font-weight: 700; }
+  .label svg { flex-shrink: 0; }
+  h1 { margin: 10px 0 0; color: var(--ink); font-size: clamp(26px, 4vw, 44px); line-height: 1.15; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+  h1.long { font-size: clamp(20px, 2.4vw, 28px); line-height: 1.3; letter-spacing: -0.01em; }
+  .hint { max-width: 760px; margin: 12px 0 0; font-size: 18px; line-height: 28px; overflow-wrap: anywhere; }
+  .code { margin: 28px 0 0; overflow: hidden; border-radius: 12px; background: #0b1120; color: #e6ebf5; color-scheme: dark; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 10px 10px 20px; border-bottom: 1px solid #2a3550; }
+  .bar b { min-width: 0; font: 600 15px/24px var(--mono); overflow-wrap: anywhere; }
+  .bar span { color: #a3afc4; font-weight: 400; white-space: nowrap; }
+  button { flex-shrink: 0; height: 36px; padding: 0 14px; border: 1px solid #6b7894; border-radius: 8px; background: none; color: inherit; font: 600 15px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
+  button:hover { border-color: currentColor; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .code :focus-visible { outline-color: #8fb8ff; outline-offset: -3px; }
+  .lines { overflow-x: auto; padding: 12px 0; font: 15px/28px var(--mono); }
+  ol { width: max-content; min-width: 100%; margin: 0; padding: 0; list-style: none; }
+  li { display: flex; padding-right: 20px; white-space: pre; }
+  i { position: sticky; left: 0; flex-shrink: 0; width: 64px; margin-right: 12px; padding-left: 20px; background: #0b1120; color: #8c9ab5; font-style: normal; user-select: none; }
+  li[aria-current], li[aria-current] i { background: #40191b; }
+  li[aria-current] i { color: #ff8a75; font-weight: 700; }
+  mark { background: none; color: #ffd23f; font-weight: 700; }
+  .foot { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 32px; margin-top: 24px; }
+  .foot p { margin: 0; color: var(--mute); }
+  details { flex: 1 1 340px; min-width: 0; }
+  summary { width: fit-content; color: var(--ink); font-weight: 600; cursor: pointer; }
+  details pre { margin: 12px 0 0; padding: 16px; overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; color: var(--ink); font: 14px/22px var(--mono); }
+  details[open] { flex-basis: 100%; }
+</style>
+</head>
+<body>
+<main>
+  <div role="alert">
+    <p class="label"><svg width="22" height="22" viewBox="0 0 11 11" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path fill-rule="evenodd" d="M3 0h5v1h2v2h1v5h-1v2H8v1H3v-1H1V8H0V3h1V1h2zM5 2v4h1V2zM5 7v2h1V7z"/></svg>{{.Label}}</p>
+    <h1{{if gt (len .Message) 70}} class="long"{{end}}>{{.Message}}</h1>
+    {{- if .Hint}}
+    <p class="hint">{{.Hint}}</p>
+    {{- end}}
+  </div>
+  {{- if .Code}}
+  <section class="code" aria-label="The failing code">
+    <div class="bar"><b>{{.File}}, <span>line {{.Line}}</span></b><button type="button" id="copy">Copy error</button></div>
+    <div class="lines" tabindex="0" role="group" aria-label="{{.File}}"><ol>
+      {{- range .Code}}
+      <li{{if .Bad}} aria-current="true"{{end}}><i>{{.N}}</i><code>{{range .Parts}}{{if .Mark}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</code></li>
+      {{- end}}
+    </ol></div>
+  </section>
+  {{- end}}
+  <div class="foot">
+    <details{{if not .Code}} open{{end}}>
+      <summary>Full compiler output</summary>
+      <pre id="output" tabindex="0">{{.Output}}</pre>
+    </details>
+    <p>Save the file and this page reloads by itself.</p>
+  </div>
+</main>
+<script>
+  const clean = (s) => s.replace(/\r\n?/g, "\n").trim();
+  const shown = clean(document.getElementById("output").textContent);
+  const copy = document.getElementById("copy");
+  copy?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(shown);
+      copy.textContent = "Copied";
+    } catch {
+      // Without clipboard access, select the text so that Ctrl+C works.
+      document.querySelector("details").open = true;
+      getSelection().selectAllChildren(document.getElementById("output"));
+      copy.textContent = "Press Ctrl+C";
+    }
+    setTimeout(() => { copy.textContent = "Copy error"; }, 1600);
+  });
+  setInterval(async () => {
+    try {
+      const status = await (await fetch("/_gox/dev-status", { cache: "no-store" })).json();
+      if (status.ok || clean(status.error || "") !== shown) location.reload();
+    } catch {}
+  }, 350);
+</script>
+</body>
+</html>

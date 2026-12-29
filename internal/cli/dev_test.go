@@ -154,7 +154,7 @@ export component App() {
 }
 
 func TestDevProxyHandlerServesOverlayOnQueuedRebuildError(t *testing.T) {
-	runner := &devRunner{readyCh: make(chan struct{})}
+	runner := &devRunner{readyCh: make(chan struct{}), builder: &Builder{ProjectDir: t.TempDir()}}
 
 	upstreamCalled := false
 	rp := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

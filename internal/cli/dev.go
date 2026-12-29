@@ -530,7 +530,7 @@ func newDevProxyHandler(runner *devRunner, rp http.Handler) http.Handler {
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte(RenderErrorOverlayHTML(stage, errMsg)))
+			_, _ = w.Write([]byte(RenderErrorOverlayHTML(runner.builder.ProjectDir, stage, errMsg)))
 		}
 
 		if stage, errMsg := runner.getError(); errMsg != "" {
