@@ -23,7 +23,10 @@
     const root = document.getElementById("gox-root");
     const unchecked = root.innerHTML;
     const controls = [...root.querySelectorAll("input")];
-    const patch = (html, ack) => socket.onmessage({data: JSON.stringify({type: "patch", html, ack})});
+    const patch = (html, ack) => {
+      socket.onmessage({data: JSON.stringify({type: "patch", html, ack})});
+      return new Promise(requestAnimationFrame); // A second patch within a frame waits for it
+    };
     try {
       for (const control of controls) {
         control.click();

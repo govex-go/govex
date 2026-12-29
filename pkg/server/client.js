@@ -24,6 +24,56 @@
   let pageHTML = ""; // The page as the server last described it; partial patches build on it
   let shownHTML = null; // The page on screen, which is behind pageHTML while a view transition starts
   let pageGen = 0; // Version of the page on screen, sent with every event
+
+  // The first patch in a frame is applied at once. Others that arrive before the browser draws
+  // wait and are applied together, because each one costs script time and nobody would see it.
+  // At most 8 wait: the server remembers the handlers of the last 16 pages only.
+  let waiting = null; // Those patches as one: { before, parts, count, apply }
+  let frameDrawn = null; // The animation frame that is on its way
+
+  // Patches that do more than change the page keep their place in the order of messages.
+  const NEVER_WAITS = ["css", "title", "head", "url", "nav", "target", "events", "effects"];
+
+  function applyWaiting() {
+    const patch = waiting;
+    waiting = null;
+    if (patch) patch.apply();
+  }
+
+  function waitForFrame() {
+    if (frameDrawn !== null || typeof requestAnimationFrame !== "function") return;
+    frameDrawn = requestAnimationFrame(() => {
+      frameDrawn = null;
+      if (!waiting) return;
+      waitForFrame();
+      applyWaiting();
+    });
+  }
+
+  // Two patches as one: second describes its page with ranges of the page that first makes.
+  function joinParts(first, second) {
+    const out = [];
+    let i = 0;
+    let at = 0; // Where first[i] starts in the page between the two
+    for (const p of second) {
+      if (typeof p === "string") {
+        out.push(p);
+        continue;
+      }
+      if (p[0] < at) i = at = 0;
+      for (; i < first.length; i++) {
+        const q = first[i];
+        const text = typeof q === "string";
+        const size = text ? q.length : q[1] - q[0];
+        const from = Math.max(p[0] - at, 0);
+        const to = Math.min(p[1] - at, size);
+        if (from < to) out.push(text ? q.slice(from, to) : [q[0] + from, q[0] + to]);
+        if (p[1] < at + size) break;
+        at += size;
+      }
+    }
+    return out;
+  }
   const debounceTimers = new Map();
   const pendingEls = new Map();
 
@@ -508,6 +558,8 @@
       } catch {
         return;
       }
+      const canWait = msg.type === "patch" && frameDrawn !== null && !document.hidden && !NEVER_WAITS.some((k) => k in msg);
+      if (!canWait) applyWaiting();
 
       if (typeof msg.ack === "number" && msg.ack > lastAck) {
         lastAck = msg.ack;
@@ -559,9 +611,9 @@
         }
         // A patch describes the page as new text and [from, to) ranges of the page before.
         // keep is short for one change: the lengths to reuse before and after msg.html.
-        const before = pageHTML;
+        let before = pageHTML;
         const changed = msg.html || "";
-        const parts = msg.keep
+        let parts = msg.keep
           ? [[0, msg.keep[0]], changed, [before.length - msg.keep[1], before.length]]
           : msg.parts;
         const html = parts
@@ -574,6 +626,10 @@
           if (/^https?:\/\//i.test(msg.url)) location[msg.replace ? "replace" : "assign"](msg.url);
           else console.error("GoVex: cannot navigate to " + msg.url);
           return;
+        }
+        if (canWait && waiting) {
+          before = waiting.before;
+          parts = parts && waiting.parts && joinParts(waiting.parts, parts);
         }
         const applyPatch = () => {
           restoreEchoes();
@@ -696,6 +752,13 @@
           if (msg.devtools) updateDevTools(msg.devtools);
         };
 
+        if (canWait) {
+          waiting = { before, parts, count: waiting ? waiting.count + 1 : 1, apply: applyPatch };
+          if (waiting.count >= 8) applyWaiting();
+          return;
+        }
+        waitForFrame();
+
         const reduceMotion =
           typeof window.matchMedia === "function" &&
           window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -757,6 +820,7 @@
 
     ws.onclose = async () => {
       clearAllPending();
+      applyWaiting();
       restoreEchoes();
       pendingIntents.clear();
       if (isDev) {

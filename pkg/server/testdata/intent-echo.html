@@ -32,7 +32,10 @@
     const click = () => tea.querySelector("button").click();
     const last = () => sent.at(-1).seq;
     const reply = (msg) => socket.onmessage({ data: JSON.stringify(msg) });
-    const patch = (html, ack) => reply({ type: "patch", html, ack });
+    const patch = (html, ack) => {
+      reply({ type: "patch", html, ack });
+      return new Promise(requestAnimationFrame); // A second patch within a frame waits for it
+    };
     function check(ok, hint) { if (!ok) throw new Error(hint); }
     function expect(n) {
       check(tea.querySelector("span").textContent === String(n), "quantity " + n);

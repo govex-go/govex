@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Open this page in a browser. PASS means that patches change only the elements they touch,
-     and that after thousands of random edits the page is still exactly what the server sent.
+     and that after thousands of random edits the page is still exactly what the server sent,
+     whether the patches come one by one or several within one frame.
      Add ?runs=2000 for a longer run. -->
 <meta charset="utf-8">
 <title>GoVex targeted patches</title>
@@ -20,7 +21,12 @@
   const root = document.getElementById("gox-root");
   let gen = 0;
   let page = "";
-  const receive = (msg) => socket.onmessage({ data: JSON.stringify({ type: "patch", gen: ++gen, ...msg }) });
+  let together = false; // Leaves patches waiting, like a burst within one frame does
+  const settle = () => socket.onmessage({ data: '{"type":"ack"}' }); // Any other message applies them
+  const receive = (msg) => {
+    socket.onmessage({ data: JSON.stringify({ type: "patch", gen: ++gen, ...msg }) });
+    if (!together) settle();
+  };
   const check = (ok, what) => { if (!ok) throw new Error(what); };
 
   function load(html) {
@@ -164,7 +170,9 @@
     };
     for (let run = 0; run < runs; run++) {
       const tree = { tag: "main", n: 0, kids: many(4, () => make(4)) };
+      together = false;
       load(html(tree));
+      together = run % 2 === 1;
       for (let step = 0; step < 8; step++) {
         for (let i = 0; i <= R(3); i++) {
           const list = all(tree).filter((x) => !x.fixed);
@@ -175,7 +183,9 @@
           else if (action === 2 && !/^(table|tbody|tr|path|circle)$/.test(x.tag)) x.kids.splice(R(x.kids.length + 1), 0, make(2, x.svg));
           else if (typeof x.kids[0] === "string") x.kids[0] = "new " + R(99);
         }
-        changes(html(tree));
+        (R(4) ? changes : change)(html(tree));
+        if (together && R(5)) continue;
+        settle();
         same(`run ${run}, step ${step}`);
       }
     }
