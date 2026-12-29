@@ -2135,14 +2135,14 @@
     const header = ui.querySelector("header");
     let pos = null;
     let justDragged = false;
+    // pos is where the user left it. A panel that has to move to fit in the window does not
+    // change it, so the button is back in its place when the panel closes.
     const place = (x, y) => {
       const maxX = Math.max(8, window.innerWidth - host.offsetWidth - 8);
       const maxY = Math.max(8, window.innerHeight - host.offsetHeight - 8);
-      const cx = Math.min(Math.max(8, x), maxX);
-      const cy = Math.min(Math.max(8, y), maxY);
-      pos = { x: cx, y: cy };
-      host.style.left = cx + "px";
-      host.style.top = cy + "px";
+      pos = { x, y };
+      host.style.left = Math.min(Math.max(8, x), maxX) + "px";
+      host.style.top = Math.min(Math.max(8, y), maxY) + "px";
       host.style.right = "auto";
       host.style.bottom = "auto";
     };
@@ -2199,6 +2199,8 @@
           try { handle.releasePointerCapture(e.pointerId); } catch {}
         }
         if (moved) {
+          const rect = host.getBoundingClientRect();
+          pos = { x: rect.left, y: rect.top };
           if (handle === open) {
             justDragged = true;
             setTimeout(() => { justDragged = false; }, 0);
@@ -2254,6 +2256,7 @@
           return row;
         }));
         ui.querySelector("p").textContent = `The page is ${patchBytes.toLocaleString("en")} bytes of HTML` + (effects ? `, with ${effects} client effect${effects > 1 ? "s" : ""}` : "");
+        if (pos) place(pos.x, pos.y);
       },
       status(st) {
         host.dataset.state = st.building ? "building" : st.ok ? "ok" : "error";

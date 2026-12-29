@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- Open this page in a browser. PASS means that the DevTools button is back where it was dragged
+     after the panel was opened and closed, and that the panel stays inside the window. -->
+<meta charset="utf-8">
+<title>GoVex DevTools position</title>
+<div id="gox-root"></div>
+<output id="result">running</output>
+<script>
+  let socket;
+  window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send() {}
+  };
+  sessionStorage.clear();
+</script>
+<script src="../client.js"></script>
+<script>
+  (async () => {
+    const result = document.getElementById("result");
+    const patch = (rows) => {
+      const scopes = Array.from({ length: rows }, (_, i) => ({ scope: `route:page://Row${i}:#1`, renders: 1, us: 1 }));
+      socket.onmessage({ data: JSON.stringify({ type: "patch", html: `<p>${rows}</p>`, ack: 0, devtools: { scopes, patchBytes: 1 } }) });
+      return new Promise(requestAnimationFrame);
+    };
+    const toggle = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "g", ctrlKey: true, shiftKey: true }));
+    try {
+      await patch(1);
+      const host = [...document.body.children].find((el) => el.shadowRoot);
+      const place = () => {
+        const r = host.getBoundingClientRect();
+        return `${Math.round(r.left)},${Math.round(r.top)}`;
+      };
+      const inside = (when) => {
+        const r = host.getBoundingClientRect();
+        if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) throw new Error(`${when}: the panel leaves the window`);
+      };
+      const drag = (dx, dy) => {
+        const button = host.shadowRoot.querySelector(".open");
+        const r = button.getBoundingClientRect();
+        const fire = (type, x, y) => button.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true, clientX: x, clientY: y }));
+        fire("pointerdown", r.left + 5, r.top + 5);
+        fire("pointermove", r.left + 5 + dx, r.top + 5 + dy);
+        fire("pointerup", r.left + 5 + dx, r.top + 5 + dy);
+      };
+      const start = place();
+      drag(2000, -20);
+      const left = place();
+      if (left === start) throw new Error("the button did not move");
+      toggle();
+      inside("after opening");
+      await patch(6);
+      inside("after more rows");
+      toggle();
+      if (place() !== left) throw new Error(`the button is at ${place()} after closing, want ${left}`);
+      result.textContent = "PASS";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+    }
+  })();
+</script>
