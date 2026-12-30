@@ -16,12 +16,20 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/govex-go/govex/internal/parser"
+)
+
+const (
+	// debounce must exceed interval so changes across consecutive polls coalesce
+	// into one build instead of flushing between polls.
+	devPollInterval = 30 * time.Millisecond
+	devDebounce     = 75 * time.Millisecond
 )
 
 // DevOptions configures `govex dev`.
@@ -79,9 +87,12 @@ func RunDev(opts DevOptions) error {
 		devTools:     opts.DevTools,
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	// Initial build & start
 	PrintDevBanner(opts.Port, builder.ProjectDir)
-	if err := runner.rebuildAndSwap(); err != nil {
+	if err := runner.rebuildAndSwap(ctx); err != nil && ctx.Err() == nil {
 		stage := classifyErrorStage(err)
 		runner.setError(stage, err.Error())
 		PrintBuildError(stage, err)
@@ -96,18 +107,27 @@ func RunDev(opts DevOptions) error {
 		Handler: proxyHandler,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Printf("dev proxy error: %v", err)
 		}
 	}()
 
-	// File watcher loop (150ms poll — zero external deps, works everywhere)
+	buildQueue := &devBuildQueue{
+		ctx: ctx,
+		rebuild: func(buildCtx context.Context, _ []string) error {
+			return runner.rebuildAndSwap(buildCtx)
+		},
+		onError: func(err error) {
+			stage := classifyErrorStage(err)
+			runner.setError(stage, err.Error())
+			PrintBuildError(stage, err)
+		},
+	}
+
+	// File watcher loop (30ms poll + 75ms debounce — zero external deps, works everywhere)
 	staticDir := resolveAppStaticDir(builder.ProjectDir)
-	go watchLoop(ctx, builder.ProjectDir, 150*time.Millisecond, func(changed []string) {
+	go watchLoop(ctx, builder.ProjectDir, devPollInterval, devDebounce, func(changed []string) {
 		fmt.Printf("  %s %s\n", Yellow("↻ Changed:"), Bold(strings.Join(changed, ", ")))
 		if !builder.HasCustomMain && builder.isStaticOnlyChange(staticDir, changed) {
 			if _, err := builder.syncStaticAssets(staticDir); err != nil {
@@ -119,15 +139,12 @@ func RunDev(opts DevOptions) error {
 			return
 		}
 		runner.setChanged(strings.Join(changed, ", "))
-		if err := runner.rebuildAndSwap(); err != nil {
-			stage := classifyErrorStage(err)
-			runner.setError(stage, err.Error())
-			PrintBuildError(stage, err)
-		}
+		buildQueue.request(changed)
 	})
 
 	<-ctx.Done()
 	fmt.Printf("\n  %s\n", Dim("Shutting down GoVex dev..."))
+	buildQueue.wait()
 	runner.stopChild()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
@@ -291,7 +308,76 @@ func (r *devRunner) stopChild() {
 	}
 }
 
-func (r *devRunner) rebuildAndSwap() error {
+// devBuildQueue serializes rebuilds so the fixed .gox/dev-server.next path is
+// never written by two builds at once. A newer request cancels the in-flight
+// build; superseded builds are discarded without surfacing an error overlay.
+type devBuildQueue struct {
+	mu      sync.Mutex
+	wg      sync.WaitGroup
+	ctx     context.Context
+	running bool
+	cancel  context.CancelFunc
+	pending []string
+	rebuild func(context.Context, []string) error
+	onError func(error)
+}
+
+func (q *devBuildQueue) request(changed []string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.ctx.Err() != nil {
+		return
+	}
+	if q.cancel != nil {
+		q.cancel()
+	}
+	q.pending = append(q.pending, changed...)
+	if !q.running {
+		q.running = true
+		q.wg.Add(1)
+		go q.loop()
+	}
+}
+
+func (q *devBuildQueue) loop() {
+	defer q.wg.Done()
+	for {
+		q.mu.Lock()
+		if q.ctx.Err() != nil || len(q.pending) == 0 {
+			q.running = false
+			q.mu.Unlock()
+			return
+		}
+		batch := q.pending
+		q.pending = nil
+		buildCtx, cancel := context.WithCancel(q.ctx)
+		q.cancel = cancel
+		q.mu.Unlock()
+
+		err := q.rebuild(buildCtx, batch)
+
+		q.mu.Lock()
+		superseded := buildCtx.Err() != nil
+		cancel()
+		q.cancel = nil
+		q.mu.Unlock()
+
+		if err != nil && !superseded && q.onError != nil {
+			q.onError(err)
+		}
+	}
+}
+
+func (q *devBuildQueue) wait() {
+	q.mu.Lock()
+	if q.cancel != nil {
+		q.cancel()
+	}
+	q.mu.Unlock()
+	q.wg.Wait()
+}
+
+func (r *devRunner) rebuildAndSwap(ctx context.Context) error {
 	r.setRebuilding()
 
 	// Build to a temp path first, then swap atomically
@@ -299,8 +385,11 @@ func (r *devRunner) rebuildAndSwap() error {
 	if runtime.GOOS == "windows" {
 		tmpBin = strings.TrimSuffix(r.binPath, ".exe") + ".next.exe"
 	}
-	stats, err := r.builder.Build(tmpBin, true)
+	stats, err := r.builder.BuildContext(ctx, tmpBin, true)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -309,6 +398,9 @@ func (r *devRunner) rebuildAndSwap() error {
 		_ = os.Remove(r.binPath)
 	}
 	if err := os.Rename(tmpBin, r.binPath); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -336,7 +428,10 @@ func (r *devRunner) rebuildAndSwap() error {
 	r.mu.Unlock()
 
 	// Wait until the internal TCP port accepts connections (or fail fast if child exits)
-	if err := waitForPort(r.internalAddr, 3*time.Second, childDone); err != nil {
+	if err := waitForPort(ctx, r.internalAddr, 3*time.Second, childDone); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -365,13 +460,18 @@ func classifyErrorStage(err error) string {
 	}
 }
 
-func waitForPort(addr string, timeout time.Duration, childDone <-chan error) error {
+func waitForPort(ctx context.Context, addr string, timeout time.Duration, childDone <-chan error) error {
 	deadline := time.Now().Add(timeout)
 	timer := time.NewTimer(25 * time.Millisecond)
 	defer timer.Stop()
 
 	for time.Now().Before(deadline) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case err, ok := <-childDone:
 			if !ok || err == nil {
 				return fmt.Errorf("dev-server exited before listening on %s", addr)
@@ -402,6 +502,8 @@ func waitForPort(addr string, timeout time.Duration, childDone <-chan error) err
 		timer.Reset(wait)
 
 		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case err, ok := <-childDone:
 			if !ok || err == nil {
 				return fmt.Errorf("dev-server exited before listening on %s", addr)
@@ -441,7 +543,7 @@ func shouldWatchFile(root, path, name, staticDir string) bool {
 	return ext == ".gox" || ext == ".go" || ext == ".css"
 }
 
-func watchLoop(ctx context.Context, root string, interval time.Duration, onChange func(changed []string)) {
+func watchLoop(ctx context.Context, root string, interval, debounce time.Duration, onChange func(changed []string)) {
 	snapshot := make(map[string]watchEntry)
 	staticDir := resolveAppStaticDir(root)
 	var gen uint64 = 1
@@ -451,25 +553,69 @@ func watchLoop(ctx context.Context, root string, interval time.Duration, onChang
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
+	// Coalesce changes across polls until the filesystem is quiet for `debounce`.
+	pending := make(map[string]struct{})
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	arm := func() {
+		if timer == nil {
+			timer = time.NewTimer(debounce)
+		} else {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(debounce)
+		}
+		timerC = timer.C
+	}
+	flush := func() {
+		out := make([]string, 0, len(pending))
+		for rel := range pending {
+			out = append(out, rel)
+		}
+		slices.Sort(out)
+		clear(pending)
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timerC = nil
+		onChange(out)
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-timerC:
+			flush()
 		case <-ticker.C:
 			gen++
 			changed = changed[:0]
 			scanChanges(root, staticDir, snapshot, gen, true, &changed)
-			if len(changed) > 0 {
-				for _, rel := range changed {
-					if rel == "_app.gox" || rel == "_app.gox (deleted)" {
-						staticDir = resolveAppStaticDir(root)
-						break
-					}
-				}
-				out := make([]string, len(changed))
-				copy(out, changed)
-				onChange(out)
+			if len(changed) == 0 {
+				continue
 			}
+			for _, rel := range changed {
+				if rel == "_app.gox" || rel == "_app.gox (deleted)" {
+					staticDir = resolveAppStaticDir(root)
+					break
+				}
+			}
+			for _, rel := range changed {
+				pending[rel] = struct{}{}
+			}
+			arm()
 		}
 	}
 }

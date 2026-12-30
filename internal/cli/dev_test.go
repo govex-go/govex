@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -30,7 +33,7 @@ func TestWaitForPortAbortsWhenChildExits(t *testing.T) {
 	close(childDone)
 
 	start := time.Now()
-	err = waitForPort(addr, 3*time.Second, childDone)
+	err = waitForPort(context.Background(), addr, 3*time.Second, childDone)
 	elapsed := time.Since(start)
 	if err == nil || !strings.Contains(err.Error(), "exited before listening") {
 		t.Fatalf("expected early exit error, got %v", err)
@@ -288,5 +291,138 @@ func TestDevStatusReportsBuildTime(t *testing.T) {
 	r.setError("Go build error", "boom")
 	if st := r.devStatusSnapshot(); st["building"] != false || st["ok"] != false {
 		t.Fatalf("status after a failed build: %v", st)
+	}
+}
+
+func TestWatchLoopCoalescesBurst(t *testing.T) {
+	root := t.TempDir()
+	appGox := "mod __app__\nexport component App() {\n    return <h1>Hi</h1>\n}\n"
+	t0 := time.Now().Add(-10 * time.Second).Truncate(time.Second)
+	write := func(rel, content string, mt time.Time) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("_app.gox", appGox, t0)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	batches := make(chan []string, 8)
+	go watchLoop(ctx, root, 15*time.Millisecond, 60*time.Millisecond, func(changed []string) {
+		select {
+		case batches <- changed:
+		default:
+		}
+	})
+
+	// Save 4 files over several poll intervals; a single debounced callback should follow.
+	for i := 0; i < 4; i++ {
+		time.Sleep(25 * time.Millisecond)
+		write(fmt.Sprintf("core/f%d.gox", i), appGox, t0.Add(time.Duration(i+1)*time.Second))
+	}
+
+	var got []string
+	select {
+	case got = <-batches:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for debounced onChange")
+	}
+	// Give any stray extra callback a chance to arrive before asserting a single batch.
+	time.Sleep(120 * time.Millisecond)
+	select {
+	case extra := <-batches:
+		t.Fatalf("expected one coalesced rebuild, got a second batch %v", extra)
+	default:
+	}
+
+	want := []string{
+		filepath.Join("core", "f0.gox"),
+		filepath.Join("core", "f1.gox"),
+		filepath.Join("core", "f2.gox"),
+		filepath.Join("core", "f3.gox"),
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("changed paths = %v, want %v", got, want)
+	}
+}
+
+func TestDevBuildQueueCancelsSupersededBuild(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var mu sync.Mutex
+	var calls [][]string
+	var firstCtx context.Context
+	var errReports int
+	started := make(chan struct{})
+
+	q := &devBuildQueue{
+		ctx: ctx,
+		rebuild: func(buildCtx context.Context, batch []string) error {
+			mu.Lock()
+			calls = append(calls, batch)
+			first := len(calls) == 1
+			if first {
+				firstCtx = buildCtx
+				close(started)
+			}
+			mu.Unlock()
+			if first {
+				<-buildCtx.Done()
+				return buildCtx.Err()
+			}
+			return nil
+		},
+		onError: func(error) {
+			mu.Lock()
+			errReports++
+			mu.Unlock()
+		},
+	}
+
+	q.request([]string{"a.gox"})
+	<-started
+	q.request([]string{"b.gox"})
+	q.wg.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if firstCtx.Err() == nil {
+		t.Fatal("expected the in-flight build context to be canceled by the newer request")
+	}
+	if len(calls) != 2 {
+		t.Fatalf("rebuild called %d times, want 2 (one canceled, one latest)", len(calls))
+	}
+	want := []string{"b.gox"}
+	if !slices.Equal(calls[1], want) {
+		t.Fatalf("final build batch = %v, want %v", calls[1], want)
+	}
+	if errReports != 0 {
+		t.Fatalf("canceled build reported %d errors, want 0", errReports)
+	}
+}
+
+func TestWaitForPortRespectsCancel(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := waitForPort(ctx, addr, 3*time.Second, make(chan error)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
