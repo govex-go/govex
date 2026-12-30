@@ -361,7 +361,6 @@ type routerRootComponent struct {
 	tree        *Tree
 	ctx         *goxrt.Context
 	lastRouteID string
-	pageTitles  map[string]string
 }
 
 func (r *routerRootComponent) Render(w io.Writer) error {
@@ -423,22 +422,12 @@ func (r *routerRootComponent) Render(w io.Writer) error {
 			return res.Page(r.ctx, Use(r.ctx), res.Params)
 		}); ok && mounted != nil {
 			r.lastRouteID = routeID
-			// A page title takes precedence over a layout title.
-			pageTitle := r.ctx.CurrentTitle()
-			if pageTitle != "" {
-				if r.pageTitles == nil {
-					r.pageTitles = make(map[string]string)
-				}
-				r.pageTitles[pageKey] = pageTitle
-			} else if keepLimit > 0 {
-				if cached := r.pageTitles[pageKey]; cached != "" {
-					pageTitle = cached
-				}
-			}
-			layoutComps := r.mountLayouts(res.Layouts)
 			if keepLimit > 0 {
 				r.ctx.MarkKeepAlive(pageKey, keepOwnerKey, keepLimit)
 			}
+			// A page title takes precedence over a layout title.
+			pageTitle := r.ctx.CurrentTitle()
+			layoutComps := r.mountLayouts(res.Layouts)
 			if pageTitle != "" {
 				r.ctx.SetTitle(pageTitle)
 			}

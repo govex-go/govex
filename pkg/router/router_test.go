@@ -500,3 +500,75 @@ func TestLayoutKeepAlivePreservesLRUAndPurgesOnExit(t *testing.T) {
 		t.Fatalf("after exiting Main, /a=%q Main mounts=%d, want A#2 and 2", h.RenderedHTML(), mounts["Main"])
 	}
 }
+
+func TestKeepAliveRestoresPageHeadBeforeRender(t *testing.T) {
+	tree := NewTree()
+	layout := LayoutEntry{
+		Key: "Main", KeepAlive: 2,
+		Factory: func(ctx *goxrt.Context) goxrt.Component {
+			ctx.SetMeta("layout", "mounted")
+			return &testViewComp{fn: func(w io.Writer) error {
+				return NewOutlet(ctx).Render(w)
+			}}
+		},
+	}
+	mounts := map[string]int{}
+	err := tree.Add("/{id}", func(ctx *goxrt.Context, nav *Nav, p Params) (goxrt.Component, bool) {
+		id := p["id"]
+		mounts[id]++
+		if mounts[id] == 1 {
+			nav.SetTitle(id)
+			nav.SetMeta("description", id)
+			nav.SetProperty("og:title", id)
+			nav.SetCanonical("https://example.com/" + id)
+			ctx.SetHeadHTML(`<link rel="alternate" href="/feed">`)
+		}
+		return &testViewComp{fn: func(w io.Writer) error {
+			if value := nav.Query("override"); value != "" {
+				nav.SetTitle(value)
+				nav.SetMeta("description", value)
+			}
+			return nil
+		}}, true
+	}, WithLayouts(layout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := MountTestRouter(tree, "/a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(title, head string) {
+		t.Helper()
+		if h.Title() != title || h.HeadHTML() != head {
+			t.Fatalf("%s: title = %q, head = %q, want %q and %q", h.Path(), h.Title(), h.HeadHTML(), title, head)
+		}
+	}
+	visit := func(path string) {
+		t.Helper()
+		if err := h.Navigate(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	head := func(id, description string) string {
+		return fmt.Sprintf(`<meta name="description" content="%s" />
+<meta property="og:title" content="%s" />
+<link rel="canonical" href="https://example.com/%s" />
+<link rel="alternate" href="/feed">`, description, id, id)
+	}
+	check("a", head("a", "a")+"\n"+`<meta name="layout" content="mounted" />`)
+	visit("/b")
+	check("b", head("b", "b"))
+	visit("/a")
+	check("a", head("a", "a"))
+	visit("/a?override=updated")
+	check("updated", head("a", "updated"))
+	visit("/b")
+	visit("/a")
+	check("a", head("a", "a"))
+
+	// Evict /b, then remount it without metadata.
+	visit("/c")
+	visit("/b")
+	check("", "")
+}

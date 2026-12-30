@@ -360,6 +360,7 @@ routes {
 ```
 
 - **Fresh data, preserved drafts:** Local `state` (such as an unsent chat draft or active filter) stays intact in session memory, while `derived` and `flow` declarations recompute automatically when you return to the page.
+- **Page metadata** set when a page mounts is restored on return, including its title, meta tags, canonical link and raw head elements. Calls such as `nav.SetMeta` during rendering can replace the restored values.
 - **Safe logout / layout exit:** Leaving the layout (for example redirecting to `/login` outside `Main`) unmounts `Main` and immediately purges all pages kept alive under it.
 - **Memory bounded:** Each `keepAlive` layout enforces an LRU cap per session (`8` by default, or the explicit positive integer passed to `keepAlive(n)`).
 

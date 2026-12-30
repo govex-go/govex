@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,12 @@ type childEntry struct {
 	keepOwner     string  // non-empty if kept alive while owner layout stays mounted
 	keepLimit     int     // per-owner LRU page cap
 	lastSeenOrder uint64  // renderTick when last seen
+	pageMetadata  *pageMetadata
+}
+
+type pageMetadata struct {
+	title string
+	head  []HeadTag
 }
 
 type scopedComponent struct {
@@ -267,6 +274,7 @@ func (c *Context) TryMountChild(
 
 // MarkKeepAlive marks a mounted page scope to stay alive across navigations
 // while ownerKey (its enclosing layout scope) remains mounted, up to limit pages (LRU).
+// Call it immediately after mounting the page, before layouts add their own metadata.
 func (c *Context) MarkKeepAlive(pageKey, ownerKey string, limit int) {
 	if c == nil || pageKey == "" || ownerKey == "" || limit <= 0 {
 		return
@@ -274,6 +282,18 @@ func (c *Context) MarkKeepAlive(pageKey, ownerKey string, limit int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if entry, ok := c.children[pageKey]; ok {
+		// The page factory runs only on mount. Keep its defaults with the
+		// instance so eviction also drops them and Render can override them.
+		if entry.keepOwner == "" {
+			if c.PageTitle != "" || len(c.pageHead) > 0 {
+				entry.pageMetadata = &pageMetadata{title: c.PageTitle, head: slices.Clone(c.pageHead)}
+			}
+		} else if meta := entry.pageMetadata; meta != nil && entry.lastSeenOrder != c.renderTick {
+			if c.PageTitle == "" {
+				c.PageTitle = meta.title
+			}
+			c.pageHead = append(c.pageHead, meta.head...)
+		}
 		entry.keepOwner = ownerKey
 		entry.keepLimit = limit
 		entry.lastSeenOrder = c.renderTick
