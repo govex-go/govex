@@ -231,3 +231,19 @@ unsubscribe := Cart.Subscribe(ctx, func(prev, next CartState) {
 })
 defer unsubscribe()
 ```
+
+---
+
+## 7. Subtree-scoped values (`ctx.Provide` / `runtime.Inject`)
+
+`pkg/flow` shares session or process state. Compound components that mount twice on one page still need instance-local values without threading props through every wrapper.
+
+During render, a parent calls `ctx.Provide(key, val)`. `key` must be a Go-comparable value. Any descendant calls `runtime.Inject[T](ctx, key)` for the nearest provided value of type `T`. Bindings with the same key but a different type are skipped. When several values of type `T` are in scope, the last `Provide` wins. Bindings last only for the current component's render, so sibling instances stay isolated and nothing remains after the scope exits or `EndRender`.
+
+```go
+ctx.Provide("tabs", tabs)
+
+tabs, ok := runtime.Inject[tabsState](ctx, "tabs")
+```
+
+`Provide` and `Inject` do not persist state. `VaultGetOrCreate` is session-wide: a per-instance store needs a key that distinguishes instances before it is provided.

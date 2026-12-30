@@ -77,9 +77,14 @@ func (c *Context) withScope(scope string, fn func()) {
 	c.mu.Lock()
 	prev := c.scope
 	c.scope = scope
+	n := len(c.provides)
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
+		if n < len(c.provides) {
+			clear(c.provides[n:])
+			c.provides = c.provides[:n]
+		}
 		c.scope = prev
 		c.mu.Unlock()
 	}()

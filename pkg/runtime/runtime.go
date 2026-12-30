@@ -109,6 +109,7 @@ type Context struct {
 	outletStack    []Component
 	outletIdx      int
 	vault          map[any]any
+	provides       []provideBinding
 	scope          string            // Absolute key of the component being constructed or rendered ("" at the root)
 	binderScope    map[string]string // Scope that registered each binder, so it can be pruned with its component
 	mounted        map[string]bool   // Scopes whose OnMount callback has already fired
@@ -184,6 +185,8 @@ func (c *Context) BeginRender() {
 	clear(c.outletStack)
 	c.outletStack = c.outletStack[:0]
 	c.outletIdx = 0
+	clear(c.provides)
+	c.provides = c.provides[:0]
 }
 
 // EndRender prunes child component instances that were not rendered in the latest pass (prevents memory leaks).
@@ -196,6 +199,8 @@ func (c *Context) EndRender() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.inRender = false
+	clear(c.provides)
+	c.provides = c.provides[:0]
 
 	type keptPage struct {
 		key   string
