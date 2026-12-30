@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -15,6 +16,10 @@ import (
 )
 
 const defaultMaxUploadBytes = 32 << 20 // 32 MiB
+
+// maxUploadFiles is the most files one upload request may carry. client.js checks
+// the same number before it sends anything.
+const maxUploadFiles = 64
 
 // normalizeUploadName strips control characters and both kinds of path
 // separators, regardless of the server's operating system. An empty result
@@ -50,7 +55,12 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 	sidParam := strings.TrimSpace(r.URL.Query().Get("sid"))
 	var sess *wsSession
 	if sidParam != "" {
-		sess = a.lookupWSSession(sidParam)
+		// client.js always sends the sid in the URL, so an upload for a session that is
+		// gone can be refused without reading its body.
+		if sess = a.lookupWSSession(sidParam); sess == nil {
+			http.Error(w, "active session not found", http.StatusNotFound)
+			return
+		}
 	}
 	maxBytes := a.MaxUploadBytes
 	if sess != nil {
@@ -77,6 +87,26 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 		for _, f := range files {
 			_ = f.Cleanup()
 		}
+	}
+	// checkTarget resolves the session and the handler from what was sent so far.
+	// It returns status 0 when the upload may go on.
+	checkTarget := func() (status int, msg string) {
+		if sid == "" {
+			sid = sidParam
+		}
+		if sid == "" || handlerID == "" {
+			return http.StatusBadRequest, "missing upload session or handler id"
+		}
+		if sess == nil {
+			sess = a.lookupWSSession(sid)
+		}
+		if sess == nil {
+			return http.StatusNotFound, "active session not found"
+		}
+		if sess.rtCtx.LacksUploadHandler(handlerID) {
+			return http.StatusNotFound, "upload handler not found"
+		}
+		return 0, ""
 	}
 
 	for {
@@ -112,6 +142,24 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			continue
+		}
+
+		// Checked before the first file is staged, so the sid and id fields have to come
+		// first. This takes no render lock: a slow handler holds it, and waiting here
+		// leaves the body unread until the server's ReadTimeout.
+		if len(files) == 0 {
+			if status, msg := checkTarget(); status != 0 {
+				_ = part.Close()
+				http.Error(w, msg, status)
+				return
+			}
+		}
+		if len(files) >= maxUploadFiles {
+			_ = part.Close()
+			cleanupAll()
+			log.Printf("gox: upload rejected (sid=%q): more than %d files", sid, maxUploadFiles)
+			http.Error(w, fmt.Sprintf("too many files (max %d)", maxUploadFiles), http.StatusRequestEntityTooLarge)
+			return
 		}
 
 		fn = normalizeUploadName(fn)
@@ -165,19 +213,11 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cleanupAll()
 
-	if sid == "" {
-		sid = sidParam
-	}
-	if sid == "" || handlerID == "" {
-		http.Error(w, "missing upload session or handler id", http.StatusBadRequest)
-		return
-	}
-	if sess == nil {
-		sess = a.lookupWSSession(sid)
-	}
-	if sess == nil {
-		http.Error(w, "active session not found", http.StatusNotFound)
-		return
+	if len(files) == 0 {
+		if status, msg := checkTarget(); status != 0 {
+			http.Error(w, msg, status)
+			return
+		}
 	}
 
 	done := make(chan bool, 1)

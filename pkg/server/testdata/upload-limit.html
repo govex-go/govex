@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- Open this page in a browser. PASS means that 64 files are uploaded, with the session and handler
+     before the files, and that 65 files are refused with a message and without a request. -->
+<meta charset="utf-8">
+<title>GoVex upload limit</title>
+<div id="gox-root"></div>
+<output id="result">running</output>
+<script>
+  const sent = [];
+  const uploads = [];
+  let socket;
+  window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(payload) { sent.push(JSON.parse(payload)); }
+  };
+  const realFetch = window.fetch;
+  window.fetch = (url, options) => {
+    if (!String(url).startsWith("/_gox/upload")) return realFetch(url, options);
+    uploads.push([...options.body.keys()]);
+    return Promise.resolve(new Response("{}"));
+  };
+</script>
+<script src="../client.js"></script>
+<script>
+  (async () => {
+    const result = document.getElementById("result");
+    const drop = (count) => {
+      const data = new DataTransfer();
+      for (let i = 0; i < count; i++) data.items.add(new File(["x"], `${i}.txt`));
+      document.getElementById("zone").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+      return new Promise((resolve) => setTimeout(resolve));
+    };
+    const errors = () => sent.filter((msg) => msg.id === "err").map((msg) => msg.value).join("|");
+    try {
+      socket.onmessage({ data: JSON.stringify({ type: "patch", html: `<div id="zone" data-gox-on-dropfiles="u1" data-gox-on-upload-error="err"></div>`, ack: 0 }) });
+      await new Promise(requestAnimationFrame);
+      await drop(64);
+      if (uploads.length !== 1 || uploads[0].length !== 66) throw new Error(`64 files: uploads ${JSON.stringify(uploads)}`);
+      if (uploads[0].slice(0, 2).join() !== "sid,id") throw new Error(`the first fields are ${uploads[0].slice(0, 2)}`);
+      if (errors() !== "") throw new Error(`64 files: ${errors()}`);
+      await drop(65);
+      if (uploads.length !== 1) throw new Error("65 files were sent");
+      if (errors() !== "too many files (max 64)") throw new Error(`65 files: error "${errors()}"`);
+      result.textContent = "PASS";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+    }
+  })();
+</script>

@@ -1295,6 +1295,11 @@
       }
     }
     const customURL = target.getAttribute("data-gox-upload-to");
+    // The same number as maxUploadFiles in upload.go.
+    if (!customURL && files.length > 64) {
+      emitUploadError("too many files (max 64)");
+      return;
+    }
     const doneID = target.getAttribute("data-gox-on-upload-done");
     const handlerID = target.getAttribute(handlerAttr);
     const fd = new FormData();

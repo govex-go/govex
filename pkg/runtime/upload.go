@@ -91,6 +91,18 @@ func (c *Context) RegisterUploadHandler(id string, fn func(files []UploadFile)) 
 	c.mu.Unlock()
 }
 
+// LacksUploadHandler reports whether a finished render registered no upload handler
+// for id. Before the first render ends, while one runs and after one that panicked,
+// the handlers are not known and the answer is false.
+func (c *Context) LacksUploadHandler(id string) bool {
+	if c == nil {
+		return true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.renderTick > 0 && !c.inRender && c.UploadHandlers[id] == nil
+}
+
 // DispatchUpload invokes the registered upload handler for id with the uploaded files.
 func (c *Context) DispatchUpload(id string, files []UploadFile) bool {
 	if c == nil {
