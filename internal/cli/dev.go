@@ -125,7 +125,7 @@ func RunDev(opts DevOptions) error {
 		},
 	}
 
-	// File watcher loop (30ms poll + 75ms debounce — zero external deps, works everywhere)
+	// File watcher loop (30ms poll + 75ms debounce)
 	staticDir := resolveAppStaticDir(builder.ProjectDir)
 	go watchLoop(ctx, builder.ProjectDir, devPollInterval, devDebounce, func(changed []string) {
 		fmt.Printf("  %s %s\n", Yellow("↻ Changed:"), Bold(strings.Join(changed, ", ")))
