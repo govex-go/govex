@@ -308,46 +308,121 @@ func (s *Server) unusedImportDiagnostics(uri, text string) []lspDiagnostic {
 	// and the import lines blanked out, so references inside them don't count as usage.
 	searchable := stripCommentsAndStrings(text)
 	searchableLines := strings.Split(searchable, "\n")
+	starts := lineStartOffsets(lines)
 
-	var out []lspDiagnostic
-	check := func(symbol string, line int) {
-		if symbol == "" || line < 1 || line > len(lines) {
+	blankSpan := func(startOff, endOff int) {
+		if startOff < 0 {
+			startOff = 0
+		}
+		if endOff > len(text) {
+			endOff = len(text)
+		}
+		if startOff >= endOff || len(searchableLines) == 0 {
 			return
 		}
-		// Blank the import line itself so the symbol name in `from ... use { Symbol }` is not counted.
-		if line-1 < len(searchableLines) {
-			searchableLines[line-1] = strings.Repeat(" ", len(searchableLines[line-1]))
+		startLine, startCol := offsetToLineCol(starts, startOff)
+		endLine, endCol := offsetToLineCol(starts, endOff-1)
+		if startLine < 0 {
+			startLine = 0
 		}
-		if containsIdent(searchableLines, symbol) {
+		if endLine >= len(searchableLines) {
+			endLine = len(searchableLines) - 1
+		}
+		for l := startLine; l <= endLine; l++ {
+			from, to := 0, len(searchableLines[l])
+			if l == startLine {
+				from = startCol
+			}
+			if l == endLine {
+				to = endCol + 1
+			}
+			if from < 0 {
+				from = 0
+			}
+			if to > len(searchableLines[l]) {
+				to = len(searchableLines[l])
+			}
+			if from < to {
+				searchableLines[l] = searchableLines[l][:from] + strings.Repeat(" ", to-from) + searchableLines[l][to:]
+			}
+		}
+	}
+	blankLine := func(line int) {
+		if line < 0 || line >= len(searchableLines) {
 			return
 		}
-		col := strings.Index(lines[line-1], symbol)
-		if col < 0 {
-			col = 0
+		searchableLines[line] = strings.Repeat(" ", len(searchableLines[line]))
+	}
+
+	// Blank every import declaration first so symbols inside one import never
+	// count as usage of another (or of themselves).
+	for _, imp := range astFile.GoxImports {
+		line := imp.Line - 1
+		if imp.IsNamed && imp.End > imp.Start && imp.End <= len(text) && line >= 0 && line < len(starts) {
+			blankSpan(starts[line], imp.End+1)
+		} else {
+			blankLine(line)
 		}
-		out = append(out, lspDiagnostic{
-			Range: lspRange{
-				Start: lspPosition{Line: line - 1, Character: col},
-				End:   lspPosition{Line: line - 1, Character: col + len(symbol)},
-			},
-			Severity: 4, // Hint
-			Code:     "H001",
-			Source:   "vex",
-			Message:  "unused import: " + symbol,
-			Tags:     []int{1}, // DiagnosticTag.Unnecessary
-		})
+	}
+	for _, imp := range astFile.GoImports {
+		blankLine(imp.Line - 1)
+	}
+
+	type importCheck struct {
+		symbol string
+		line   int
+		col    int
+	}
+	var checks []importCheck
+	locateFallback := func(imp parser.GoxImport, symbol string) (int, int) {
+		if imp.End > imp.Start && imp.Start >= 0 && imp.End <= len(text) {
+			if idx := indexIdentInString(text[imp.Start:imp.End], symbol); idx >= 0 {
+				return offsetToLineCol(starts, imp.Start+idx)
+			}
+		}
+		line := imp.Line - 1
+		if line < 0 {
+			line = 0
+		}
+		if line >= len(lines) {
+			line = len(lines) - 1
+		}
+		col := 0
+		if line >= 0 {
+			col = strings.Index(lines[line], symbol)
+			if col < 0 {
+				col = 0
+			}
+		}
+		return line, col
 	}
 
 	for _, imp := range astFile.GoxImports {
 		if imp.IsExport || imp.IsCSS {
 			continue
 		}
-		for _, item := range imp.Items {
+		spans := importItemSpans(text, imp)
+		for idx, item := range imp.Items {
 			sym := item.Alias
 			if sym == "" {
 				sym = item.Name
 			}
-			check(sym, imp.Line)
+			if sym == "" {
+				continue
+			}
+			line, col := 0, 0
+			if idx < len(spans) && spans[idx].local == sym {
+				line, col = offsetToLineCol(starts, spans[idx].offset)
+			} else {
+				line, col = locateFallback(imp, sym)
+			}
+			if line < 0 || line >= len(lines) {
+				line = 0
+			}
+			if col < 0 {
+				col = 0
+			}
+			checks = append(checks, importCheck{symbol: sym, line: line, col: col})
 		}
 	}
 	for _, imp := range astFile.GoImports {
@@ -355,7 +430,42 @@ func (s *Server) unusedImportDiagnostics(uri, text string) []lspDiagnostic {
 		if sym == "" {
 			sym = goImportDefaultName(imp.Path)
 		}
-		check(sym, imp.Line)
+		line := imp.Line - 1
+		if line < 0 {
+			line = 0
+		}
+		if line >= len(lines) {
+			line = len(lines) - 1
+		}
+		col := 0
+		if line >= 0 {
+			col = strings.Index(lines[line], sym)
+			if col < 0 {
+				col = 0
+			}
+		}
+		checks = append(checks, importCheck{symbol: sym, line: line, col: col})
+	}
+
+	var out []lspDiagnostic
+	for _, c := range checks {
+		if c.symbol == "" {
+			continue
+		}
+		if containsIdent(searchableLines, c.symbol) {
+			continue
+		}
+		out = append(out, lspDiagnostic{
+			Range: lspRange{
+				Start: lspPosition{Line: c.line, Character: c.col},
+				End:   lspPosition{Line: c.line, Character: c.col + len(c.symbol)},
+			},
+			Severity: 4, // Hint
+			Code:     "H001",
+			Source:   "vex",
+			Message:  "unused import: " + c.symbol,
+			Tags:     []int{1}, // DiagnosticTag.Unnecessary
+		})
 	}
 	return out
 }

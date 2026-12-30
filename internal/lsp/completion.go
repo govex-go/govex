@@ -25,7 +25,7 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 	}
 	trimmed := strings.TrimSpace(curLine)
 
-	// 1-2. Strictly scope `from ... use ...` lines to `_mod.gox` (never fall through to Go/GoX snippets)
+	// 1-2. Strictly scope `from ... use/export ...` lines to `_mod.gox` (never fall through to Go/GoX snippets)
 	if strings.HasPrefix(trimmed, "from ") || trimmed == "from" {
 		if mf == nil {
 			return nil
@@ -42,8 +42,8 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 			}
 			return items
 		}
-		// Inside `from "<alias>" use ...` -> resolve targetDir from _mod.gox
-		if strings.HasPrefix(trimmed, `from "`) && strings.Contains(trimmed, " use") {
+		// Inside `from "<alias>" use/export ...` -> resolve targetDir from _mod.gox
+		if strings.HasPrefix(trimmed, `from "`) && strings.Count(trimmed, `"`) >= 2 {
 			parts := strings.SplitN(trimmed, `"`, 3)
 			if len(parts) < 3 {
 				return nil
@@ -52,58 +52,92 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 			if err != nil {
 				return nil
 			}
-			afterUse := parts[2]
-			if strings.Count(afterUse, `"`)%2 == 1 {
-				var cssItems []completionItem
-				for _, f := range cssFilesInDir(targetDir) {
-					cssItems = append(cssItems, completionItem{
-						Label:  f,
-						Kind:   17,
-						Detail: "CSS stylesheet",
-					})
+			afterAlias := strings.TrimSpace(parts[2])
+			action := ""
+			afterAction := ""
+			for _, candidate := range []string{"use", "export"} {
+				if !strings.HasPrefix(afterAlias, candidate) {
+					continue
 				}
-				return cssItems
-			}
-			if strings.Contains(afterUse, "{") {
-				if comps := exportedComponentsInDir(targetDir); len(comps) > 0 {
-					return comps
+				remainder := afterAlias[len(candidate):]
+				if len(remainder) > 0 && isIdentChar(remainder[0]) {
+					continue
 				}
-				var cssItems []completionItem
-				for _, f := range cssFilesInDir(targetDir) {
-					cssItems = append(cssItems, completionItem{
-						Label:  fmt.Sprintf("%q", f),
-						Kind:   17,
-						Detail: "CSS stylesheet",
-					})
+				action = candidate
+				afterAction = strings.TrimSpace(remainder)
+				break
+			}
+			if action != "" {
+				if strings.Contains(afterAction, "{") {
+					if block, ok := findEnclosingFromBlock(text, lines, line, char); ok {
+						return fromBlockItems(text, lines, block, mf)
+					}
+					if comps := exportedComponentsInDir(targetDir); len(comps) > 0 {
+						return comps
+					}
+					var cssItems []completionItem
+					for _, f := range cssFilesInDir(targetDir) {
+						cssItems = append(cssItems, completionItem{
+							Label:  fmt.Sprintf("%q", f),
+							Kind:   17,
+							Detail: "CSS stylesheet",
+						})
+					}
+					return cssItems
 				}
-				return cssItems
+				if strings.Count(afterAction, `"`)%2 == 1 {
+					var cssItems []completionItem
+					for _, f := range cssFilesInDir(targetDir) {
+						cssItems = append(cssItems, completionItem{
+							Label:  f,
+							Kind:   17,
+							Detail: "CSS stylesheet",
+						})
+					}
+					return cssItems
+				}
+				if action == "use" {
+					items, hasExports := moduleChoicesInDir(targetDir)
+					if hasExports {
+						items = append(items, completionItem{
+							Label:            "{ ... }",
+							Kind:             15,
+							Detail:           "Import specific exported components",
+							InsertText:       "{ $0 }",
+							InsertTextFormat: 2,
+						})
+					}
+					for _, f := range cssFilesInDir(targetDir) {
+						items = append(items, completionItem{
+							Label:  fmt.Sprintf("%q", f),
+							Kind:   17,
+							Detail: "Import CSS stylesheet",
+						})
+					}
+					return items
+				}
+				return []completionItem{
+					{Label: "*", Kind: 15, Detail: "Re-export all exported components", InsertText: "*"},
+					{Label: "{ ... }", Kind: 15, Detail: "Re-export specific exported components", InsertText: "{ $0 }", InsertTextFormat: 2},
+				}
 			}
-			items, hasExports := moduleChoicesInDir(targetDir)
-			if hasExports {
-				items = append(items, completionItem{
-					Label:            "{ ... }",
-					Kind:             15,
-					Detail:           "Import specific exported components",
-					InsertText:       "{ $0 }",
-					InsertTextFormat: 2,
-				})
+			// After `from "ui" ` before `use`/`export`
+			if !strings.Contains(afterAlias, "use") && !strings.Contains(afterAlias, "export") {
+				return []completionItem{
+					{Label: "use", Kind: 14, Detail: "Import components or module from GoX alias"},
+				}
 			}
-			for _, f := range cssFilesInDir(targetDir) {
-				items = append(items, completionItem{
-					Label:  fmt.Sprintf("%q", f),
-					Kind:   17,
-					Detail: "Import CSS stylesheet",
-				})
-			}
-			return items
-		}
-		// After `from "ui" ` before `use`
-		if strings.Count(trimmed, `"`) >= 2 && !strings.Contains(trimmed, "use") {
-			return []completionItem{
-				{Label: "use", Kind: 14, Detail: "Import components or module from GoX alias"},
-			}
+			return nil
 		}
 		return nil
+	}
+
+	// 2b. Interior lines of multiline `from "<alias>" use/export { ... }` blocks.
+	if block, ok := findEnclosingFromBlock(text, lines, line, char); ok {
+		if mf == nil {
+			return nil
+		}
+		return fromBlockItems(text, lines, block, mf)
 	}
 
 	// 3. Directives `@...`
@@ -308,23 +342,126 @@ func buildAutoImportEdits(lines []string, alias, compName string) []textEdit {
 		}
 		if strings.HasPrefix(trimmed, "from ") {
 			lastFromLine = i
-			if strings.HasPrefix(trimmed, prefix) && strings.Contains(trimmed, " use ") {
-				if closeBrace := strings.LastIndexByte(l, '}'); closeBrace >= 0 {
-					beforeBrace := strings.TrimSpace(l[:closeBrace])
-					insertText := ", " + compName
-					if strings.HasSuffix(beforeBrace, "{") {
-						insertText = " " + compName + " "
-					}
-					return []textEdit{{
-						Range: lspRange{
-							Start: lspPosition{Line: i, Character: closeBrace},
-							End:   lspPosition{Line: i, Character: closeBrace},
-						},
-						NewText: insertText,
-					}}
+		}
+	}
+	text := strings.Join(lines, "\n")
+	code := stripCommentsAndStrings(text)
+	codeLines := strings.Split(code, "\n")
+	starts := lineStartOffsets(lines)
+	for i, l := range lines {
+		trimmed := strings.TrimSpace(l)
+		if !strings.HasPrefix(trimmed, "from ") || !strings.HasPrefix(trimmed, prefix) {
+			continue
+		}
+		rest := strings.TrimSpace(trimmed[len(prefix):])
+		if !strings.HasPrefix(rest, "use") {
+			continue
+		}
+		afterUse := rest[len("use"):]
+		if len(afterUse) > 0 && isIdentChar(afterUse[0]) {
+			continue
+		}
+		afterUse = strings.TrimSpace(afterUse)
+		if !strings.HasPrefix(afterUse, "{") {
+			continue
+		}
+		if i >= len(codeLines) || i >= len(starts) {
+			continue
+		}
+		openCol := strings.IndexByte(codeLines[i], '{')
+		if openCol < 0 {
+			continue
+		}
+		openOff := starts[i] + openCol
+		depth := 0
+		closeOff := -1
+		for j := openOff; j < len(code); j++ {
+			if code[j] == '{' {
+				depth++
+			} else if code[j] == '}' {
+				depth--
+				if depth == 0 {
+					closeOff = j
+					break
 				}
 			}
 		}
+		if closeOff < 0 {
+			continue
+		}
+		closeLine, closeCol := offsetToLineCol(starts, closeOff)
+		if closeLine < 0 || closeLine >= len(lines) {
+			continue
+		}
+		if closeLine == i {
+			beforeBrace := strings.TrimRight(l[:closeCol], " \t")
+			insertText := ", " + compName
+			if len(beforeBrace) > 0 {
+				switch beforeBrace[len(beforeBrace)-1] {
+				case '{':
+					insertText = " " + compName + " "
+				case ',':
+					insertText = " " + compName
+				}
+			}
+			return []textEdit{{
+				Range: lspRange{
+					Start: lspPosition{Line: closeLine, Character: closeCol},
+					End:   lspPosition{Line: closeLine, Character: closeCol},
+				},
+				NewText: insertText,
+			}}
+		}
+		closePrefix := ""
+		if closeCol <= len(lines[closeLine]) {
+			closePrefix = lines[closeLine][:closeCol]
+		}
+		lastSig := byte(0)
+		lastSigOff := -1
+		for j := closeOff - 1; j > openOff; j-- {
+			c := code[j]
+			if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+				continue
+			}
+			lastSig = c
+			lastSigOff = j
+			break
+		}
+		if strings.TrimSpace(closePrefix) == "" {
+			if lastSig == 0 || lastSig == '{' || lastSig == ',' {
+				return []textEdit{{
+					Range: lspRange{
+						Start: lspPosition{Line: closeLine, Character: 0},
+						End:   lspPosition{Line: closeLine, Character: 0},
+					},
+					NewText: "    " + compName + ",\n",
+				}}
+			}
+			lastLine, lastCol := offsetToLineCol(starts, lastSigOff)
+			if lastLine >= 0 && lastLine < len(lines) {
+				return []textEdit{{
+					Range: lspRange{
+						Start: lspPosition{Line: lastLine, Character: lastCol + 1},
+						End:   lspPosition{Line: lastLine, Character: lastCol + 1},
+					},
+					NewText: ",\n    " + compName + ",",
+				}}
+			}
+		}
+		insertText := ", " + compName
+		switch lastSig {
+		case '{':
+			insertText = " " + compName + " "
+		case ',':
+			insertText = " " + compName
+		}
+		return []textEdit{{
+			Range: lspRange{
+				Start: lspPosition{Line: closeLine, Character: closeCol},
+				End:   lspPosition{Line: closeLine, Character: closeCol},
+			},
+			NewText: insertText,
+		}}
 	}
 	insertLine := 0
 	if lastFromLine >= 0 {
@@ -386,25 +523,68 @@ func importedSymbolsCompletion(text string) []completionItem {
 func scanFromUseSymbols(text string) []completionItem {
 	var items []completionItem
 	seen := make(map[string]bool)
-	for _, line := range strings.Split(text, "\n") {
+	lines := strings.Split(text, "\n")
+	code := stripCommentsAndStrings(text)
+	codeLines := strings.Split(code, "\n")
+	starts := lineStartOffsets(lines)
+	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "from ") {
+		if !strings.HasPrefix(trimmed, `from "`) || i >= len(codeLines) || i >= len(starts) {
 			continue
 		}
-		open := strings.IndexByte(trimmed, '{')
-		closeIdx := strings.IndexByte(trimmed, '}')
-		if open == -1 || closeIdx <= open {
+		if !strings.Contains(codeLines[i], "{") {
 			continue
 		}
-		for _, part := range strings.Split(trimmed[open+1:closeIdx], ",") {
-			fields := strings.Fields(part)
-			if len(fields) == 0 {
+		parts := strings.SplitN(trimmed, `"`, 3)
+		if len(parts) < 3 {
+			continue
+		}
+		after := strings.TrimSpace(parts[2])
+		actionOK := false
+		for _, action := range []string{"use", "export"} {
+			if !strings.HasPrefix(after, action) {
 				continue
 			}
-			name := fields[0]
-			if len(fields) >= 3 && fields[1] == "as" {
-				name = fields[2]
+			remainder := after[len(action):]
+			if len(remainder) > 0 && isIdentChar(remainder[0]) {
+				continue
 			}
+			if strings.HasPrefix(strings.TrimSpace(remainder), "{") {
+				actionOK = true
+			}
+		}
+		if !actionOK {
+			continue
+		}
+		openCol := strings.IndexByte(codeLines[i], '{')
+		if openCol < 0 {
+			continue
+		}
+		openOff := starts[i] + openCol + 1
+		if openOff < 0 {
+			openOff = 0
+		}
+		if openOff > len(text) {
+			openOff = len(text)
+		}
+		closeOff := len(text)
+		depth := 1
+		for j := openOff; j < len(code); j++ {
+			if code[j] == '{' {
+				depth++
+			} else if code[j] == '}' {
+				depth--
+				if depth == 0 {
+					closeOff = j
+					break
+				}
+			}
+		}
+		if closeOff > len(text) {
+			closeOff = len(text)
+		}
+		for _, span := range scanImportList(text, openOff, closeOff) {
+			name := span.local
 			if name != "" && !seen[name] {
 				seen[name] = true
 				items = append(items, completionItem{Label: name, Kind: 7, Detail: "imported GoX symbol"})
