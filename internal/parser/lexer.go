@@ -355,8 +355,9 @@ func (d sourceDiagnostic) Error() string {
 }
 
 func (p *parser) unmatchedJSXBrace(pos, line int) error {
+	col := pos - strings.LastIndexByte(p.src[:pos], '\n')
 	return sourceDiagnostic{diag.Diagnostic{
-		Line: line, Col: pos - strings.LastIndexByte(p.src[:pos], '\n'),
+		Line: line, Col: col, EndCol: col + 1,
 		Code: "E000", Severity: diag.Error,
 		Message: fmt.Sprintf("unmatched %q in JSX text", p.src[pos]),
 		Hints:   []string{`wrap literal braces in JSX/SVG text as {"{"} or {"}"}`},

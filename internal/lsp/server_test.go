@@ -44,9 +44,69 @@ func TestValidateDocumentJSXBraceDiagnostic(t *testing.T) {
 		t.Fatalf("expected one parse diagnostic, got %v", diags)
 	}
 	d := diags[0]
-	if d.File != "App.gox" || d.Code != "E000" || d.Line != 3 || d.Col != 11 ||
+	if d.File != "App.gox" || d.Code != "E000" || d.Line != 3 || d.Col != 11 || d.EndCol != 12 ||
 		len(d.Hints) != 1 || !strings.Contains(d.Hints[0], `{"}"}`) {
 		t.Errorf("unexpected diagnostic: %+v", d)
+	}
+}
+
+func TestLSPPublishesJSXBraceRange(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		character  int
+	}{
+		{"ASCII closing brace", "plain}", 15},
+		{"ASCII opening brace", "plain{", 15},
+		{"BMP opening brace", "\u00e9{", 11},
+		{"Non-BMP closing brace", "\u00e9\U0001f642}", 13},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "mod app\ncomponent App() {\nreturn <p>" + tc.text + "</p>\n}"
+			uri := pathToFileURI(filepath.Join(t.TempDir(), "App.gox"))
+			body, err := json.Marshal(map[string]any{
+				"jsonrpc": "2.0", "method": "textDocument/didOpen",
+				"params": map[string]any{
+					"textDocument": map[string]any{"uri": uri, "text": src},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)
+			var out bytes.Buffer
+			srv := NewServer(strings.NewReader(input), &out)
+			srv.gopls = nil // This is a parse error, no external Go server needed.
+			if err := srv.Serve(); err != nil {
+				t.Fatal(err)
+			}
+			frame, err := readLSPFrame(bufio.NewReader(&out))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var msg struct {
+				Method string
+				Params struct {
+					URI         string
+					Diagnostics []lspDiagnostic
+				}
+			}
+			if err := json.Unmarshal(frame, &msg); err != nil {
+				t.Fatal(err)
+			}
+			if msg.Method != "textDocument/publishDiagnostics" || msg.Params.URI != uri ||
+				len(msg.Params.Diagnostics) != 1 {
+				t.Fatalf("unexpected diagnostic notification: %s", frame)
+			}
+			d := msg.Params.Diagnostics[0]
+			want := lspRange{
+				Start: lspPosition{Line: 2, Character: tc.character},
+				End:   lspPosition{Line: 2, Character: tc.character + 1},
+			}
+			if d.Range != want || d.Code != "E000" || d.Severity != 1 ||
+				!strings.Contains(d.Message, `{"{"} or {"}"}`) {
+				t.Errorf("diagnostic = %+v, want range %+v and literal brace hint", d, want)
+			}
+		})
 	}
 }
 

@@ -20,6 +20,7 @@ type Diagnostic struct {
 	File     string
 	Line     int
 	Col      int
+	EndCol   int // Optional exclusive byte column on Line (one-based, like Col); zero if unspecified.
 	Code     string
 	Severity Severity
 	Message  string

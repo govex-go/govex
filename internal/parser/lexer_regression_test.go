@@ -91,6 +91,7 @@ func TestJSXTextBraceDiagnostics(t *testing.T) {
 		{"fragment closing tag", "<>before {</>", "line 4: column 10"},
 		{"missing brace after nested element", "<p>{<i>ok</i></p>", "line 4: column 4"},
 		{"stray closing brace in fragment", "<>before }</>", "line 4: column 10"},
+		{"Unicode text byte column", "<p>\u00e9\U0001f642}</p>", "line 4: column 10"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Parse(prefix + tc.view + "\n)\n}")
