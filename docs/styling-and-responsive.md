@@ -44,7 +44,7 @@ Use the fields below for CSS declarations. Each accepts a string, and `Style.CSS
 | SVG | `StrokeDasharray`, `StrokeDashoffset` |
 | Interaction | `Content`, `Cursor`, `PointerEvents`, `Visibility`, `UserSelect`, `Resize`, `Appearance`, `AccentColor`, `ListStyle` |
 | Outline | `Outline`, `OutlineColor`, `OutlineOffset` |
-| Motion | `Transform`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `Transition`, `TransitionBehavior`, `Animation`, `AnimationTimeline`, `AnimationRange`, `WillChange` |
+| Motion | `Transform`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `Transition`, `TransitionBehavior`, `Animation`, `AnimationTimeline`, `AnimationRange`, `ScrollTimeline`, `ScrollTimelineName`, `ScrollTimelineAxis`, `ViewTimeline`, `ViewTimelineName`, `ViewTimelineAxis`, `ViewTimelineInset`, `TimelineScope`, `OffsetPath`, `OffsetDistance`, `OffsetRotate`, `OffsetAnchor`, `WillChange` |
 | Scroll | `ScrollbarWidth`, `ScrollbarColor`, `ScrollbarGutter`, `OverscrollBehavior`, `ScrollBehavior`, `InterpolateSize` |
 | Font | `FontFamily`, `FontSize`, `FontWeight`, `FontStyle`, `FontVariantNumeric` |
 | Text | `TextAlign`, `TextDecoration`, `TextDecorationColor`, `TextUnderlineOffset`, `TextTransform`, `TextShadow`, `LineHeight`, `LetterSpacing`, `VerticalAlign` |
@@ -280,6 +280,36 @@ var Reveal = styles.Style{
     },
 }
 ```
+
+Named scroll and view timelines can be declared and scoped using the typed fields. CSS motion paths support independently styling the path, distance, rotation, and anchor. For example, a scrolling container can drive a marker along a path:
+
+```go
+var ScrollContainer = styles.Style{
+    Overflow: "auto",
+    Height: "24rem",
+    ScrollTimelineName: "--progress",
+    ScrollTimelineAxis: "block",
+}
+var Marker = styles.Style{
+    OffsetPath: `path("M 0 0 L 100 50")`,
+    OffsetRotate: "auto",
+    Supports: map[string]*styles.Style{
+        "animation-timeline: scroll()": {
+            Animation: "travel linear both",
+            AnimationTimeline: "--progress",
+        },
+    },
+    Keyframes: []styles.Keyframes{
+        styles.DefineKeyframes("travel", map[string]styles.Style{
+            "from": {OffsetDistance: "0%"},
+            "to": {OffsetDistance: "100%"},
+        }),
+    },
+    ReducedMotion: styles.ReducedMotionNone(),
+}
+```
+
+Place the marker inside the scroll container. Browser support varies; keep the feature query and reduced-motion override. For text gradients, use `styles.TextGradient("linear-gradient(90deg, red, blue)")` and merge other typography as needed.
 
 ---
 

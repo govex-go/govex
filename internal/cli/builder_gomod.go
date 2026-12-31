@@ -546,6 +546,7 @@ func If(cond bool, cls string) string { return realstyles.If(cond, cls) }
 func IfElse(cond bool, whenTrue, whenFalse string) string {
 	return realstyles.IfElse(cond, whenTrue, whenFalse)
 }
+func TextGradient(gradient string) Style           { return realstyles.TextGradient(gradient) }
 func ReducedMotionNone() *Style                 { return realstyles.ReducedMotionNone() }
 func Fluid(min, preferred, max string) string   { return realstyles.Fluid(min, preferred, max) }
 func AutoGrid(minColWidth, gap string) Style    { return realstyles.AutoGrid(minColWidth, gap) }

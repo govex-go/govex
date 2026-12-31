@@ -112,6 +112,18 @@ type Style struct {
 	Animation            string
 	AnimationTimeline    string
 	AnimationRange       string
+	ScrollTimeline       string
+	ScrollTimelineName   string
+	ScrollTimelineAxis   string
+	ViewTimeline         string
+	ViewTimelineName     string
+	ViewTimelineAxis     string
+	ViewTimelineInset    string
+	TimelineScope        string
+	OffsetPath           string
+	OffsetDistance       string
+	OffsetRotate         string
+	OffsetAnchor         string
 	WillChange           string
 
 	FontFamily          string
@@ -333,6 +345,18 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("animation", s.Animation)
 	writeProp("animation-timeline", s.AnimationTimeline)
 	writeProp("animation-range", s.AnimationRange)
+	writeProp("scroll-timeline", s.ScrollTimeline)
+	writeProp("scroll-timeline-name", s.ScrollTimelineName)
+	writeProp("scroll-timeline-axis", s.ScrollTimelineAxis)
+	writeProp("view-timeline", s.ViewTimeline)
+	writeProp("view-timeline-name", s.ViewTimelineName)
+	writeProp("view-timeline-axis", s.ViewTimelineAxis)
+	writeProp("view-timeline-inset", s.ViewTimelineInset)
+	writeProp("timeline-scope", s.TimelineScope)
+	writeProp("offset-path", s.OffsetPath)
+	writeProp("offset-distance", s.OffsetDistance)
+	writeProp("offset-rotate", s.OffsetRotate)
+	writeProp("offset-anchor", s.OffsetAnchor)
 	writeProp("will-change", s.WillChange)
 
 	writeProp("font-family", s.FontFamily)

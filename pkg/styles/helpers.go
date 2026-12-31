@@ -33,6 +33,17 @@ func IfElse(cond bool, whenTrue, whenFalse string) string {
 	return whenFalse
 }
 
+// TextGradient clips a CSS gradient background to the glyphs of the text.
+func TextGradient(gradient string) Style {
+	return Style{
+		BackgroundImage:      gradient,
+		BackgroundClip:       "text",
+		WebkitBackgroundClip: "text",
+		WebkitTextFillColor:  "transparent",
+		Color:                "transparent",
+	}
+}
+
 // ReducedMotionNone returns a Style override disabling animations and transitions
 // for use in Style.ReducedMotion.
 func ReducedMotionNone() *Style {
