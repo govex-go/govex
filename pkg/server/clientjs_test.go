@@ -282,11 +282,16 @@ const vm = require("node:vm");
   assert.equal(reloads, 1, "other files need a page reload");
 })().catch((err) => { console.error(err); process.exit(1); });
 `
-	file := filepath.Join(t.TempDir(), "static.js")
+	dir := t.TempDir()
+	jsPath := filepath.Join(dir, "client.js")
+	if err := os.WriteFile(jsPath, clientJS, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "static.js")
 	if err := os.WriteFile(file, []byte(script), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(node, file, "client.js").CombinedOutput(); err != nil {
+	if out, err := exec.Command(node, file, jsPath).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
