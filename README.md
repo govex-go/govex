@@ -196,7 +196,7 @@ Each of these is a small app on the [website](website). Click one to read its so
 | **Browser access** | `@js(...)` runs in the browser, and `@js[string](...)` returns a typed answer to Go |
 | **Background work** | `ctx.Update` changes state safely from a goroutine |
 | **Testing** | [In-memory tests](docs/testing-components.md) that click, type and check the HTML, with no browser |
-| **Tools** | Hot reload, `govex check`, `govex doctor`, a language server and a VS Code extension |
+| **Tools** | Hot reload, `govex check` (add `-t` to typecheck generated and sibling Go packages), `govex doctor`, a language server and a VS Code extension |
 
 The compiler, server and tools use only the Go standard library, so there are no other packages to install.
 

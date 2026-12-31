@@ -217,8 +217,8 @@ func printUsage() {
 Usage:
   govex init [dir] [--template app|minimal|flow|fullstack|ext] [--force] Scaffold a new GoVex starter project
   govex dev [dir] [--port 3000] [--client-js] [--allow-local-ext] [--preview <file.gox>] [--devtools] Start dev server with live reload & zero-downtime proxy
-  govex check [dir] [--allow-local-ext] [--refresh-cache]
-                                                   Check sources; optionally refresh SDK and clear LSP shadows
+  govex check [dir] [--typecheck|-t] [--allow-local-ext] [--refresh-cache]
+                                                   Check sources; optionally typecheck Go or refresh caches
   govex doctor [dir] [--preflight]                 Diagnose project setup or run first-run environment preflight
   govex build [dir] [-o <binary>] [--port 3000] [--client-js] [--allow-local-ext] Compile .gox files with Vex and build a single native binary
   govex export [dir] [--out dist] [--base /subpath] [--client-js] [--force] Export the app's pages as a static site (GitHub Pages, Netlify, ...)
@@ -267,12 +267,14 @@ Flags:
   --preview <file.gox>    Preview a single .gox file inside a pkg { ... } extension repo
   --devtools              Show component renders and build times in the page
   -h, --help              Show this help message`,
-	"check": `Usage: govex check [dir] [--allow-local-ext] [--refresh-cache]
+	"check": `Usage: govex check [dir] [--typecheck|-t] [--allow-local-ext] [--refresh-cache]
 
-Validate _mod.gox, .gox syntax, Vex compilation, and lint rules without building a binary.
+Validate _mod.gox, .gox syntax, Vex compilation, and lint rules.
+By default, skip Go typechecking and avoid writing generated sources.
 
 Flags:
   --allow-local-ext       Allow relative local extension paths outside project root
+  -t, --typecheck         Stage generated Go and check it and sibling Go packages without linking
   --refresh-cache         Regenerate .gox/_sdk, .gox/_govex, and purge lsp_shadow_v2
   -h, --help              Show this help message`,
 	"doctor": `Usage: govex doctor [dir] [--preflight]
@@ -535,13 +537,15 @@ func parseDevArgs(args []string) (devArgsConfig, error) {
 }
 
 func runCheck(args []string) error {
-	const usage = "usage: govex check [dir] [--allow-local-ext] [--refresh-cache]"
-	refreshCache := false
+	const usage = "usage: govex check [dir] [--typecheck|-t] [--allow-local-ext] [--refresh-cache]"
+	var refreshCache, typecheck bool
 	dir := "."
 	hasDir := false
 	allowLocalExt := false
 	for _, arg := range args {
 		switch {
+		case arg == "--typecheck", arg == "-t":
+			typecheck = true
 		case arg == "--refresh-cache":
 			refreshCache = true
 		case arg == "--allow-local-ext":
@@ -561,6 +565,9 @@ func runCheck(args []string) error {
 	checked, err := b.Check()
 	if err == nil && refreshCache {
 		err = b.RefreshCache()
+	}
+	if err == nil && typecheck {
+		err = b.Typecheck()
 	}
 	if err == nil {
 		fmt.Printf("Checked %d .gox file(s)\n", checked)

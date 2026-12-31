@@ -227,3 +227,29 @@ func TestParseDevArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestRunCheckTypecheckFlags(t *testing.T) {
+	dir := t.TempDir()
+	app := filepath.Join(dir, "App.gox")
+	if err := os.WriteFile(app, []byte("mod app\nexport component App() { return <p>{missingName}</p> }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCheck([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".gox")); !os.IsNotExist(err) {
+		t.Fatal("plain check wrote generated files")
+	}
+	for _, args := range [][]string{{"--typecheck", dir}, {dir, "-t"}} {
+		err := runCheck(args)
+		if err == nil || !strings.Contains(err.Error(), "App.gox:2:") || !strings.Contains(err.Error(), "missingName") {
+			t.Fatalf("check %v: expected mapped Go error, got %v", args, err)
+		}
+	}
+	if err := os.WriteFile(app, []byte("mod app\nexport component App() { return <p>Hello</p> }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCheck([]string{dir, "-t", "--refresh-cache"}); err != nil {
+		t.Fatalf("valid project: %v", err)
+	}
+}

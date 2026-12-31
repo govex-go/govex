@@ -196,6 +196,10 @@ func (t goxTask) needsRebuild(changed map[string]bool) bool {
 
 // CompileGox builds changed sources and callers of changed modules.
 func (b *Builder) CompileGox() (compiled int, skipped int, elapsed time.Duration, err error) {
+	return b.compileGox(true)
+}
+
+func (b *Builder) compileGox(reportWarnings bool) (compiled int, skipped int, elapsed time.Duration, err error) {
 	start := time.Now()
 	var tasks []goxTask
 	current := make(map[goxSourceKey]*goxSource)
@@ -204,7 +208,7 @@ func (b *Builder) CompileGox() (compiled int, skipped int, elapsed time.Duration
 	markChanged := func(path string) {
 		changed[path], changed[filepath.Dir(path)] = true, true
 	}
-	err = b.walkGox(func(path string, opts vex.Options) error {
+	err = b.walkGox(reportWarnings, func(path string, opts vex.Options) error {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -272,7 +276,7 @@ func (b *Builder) CompileGox() (compiled int, skipped int, elapsed time.Duration
 		src.output = output
 		src.lineMap = lineMap
 		t.opts.SourceFile = t.path
-		if !isExternalGoxFile(b.ProjectDir, t.path) {
+		if reportWarnings && !isExternalGoxFile(b.ProjectDir, t.path) {
 			for _, w := range vex.Lint(src.file, t.opts) {
 				results[i].warnings = append(results[i].warnings, w.Format())
 			}
@@ -337,7 +341,7 @@ func (b *Builder) Check() (int, error) {
 	}
 	var tasks []goxTask
 	var hasPackageEntry bool
-	walkErr := b.walkGox(func(path string, opts vex.Options) error {
+	walkErr := b.walkGox(true, func(path string, opts vex.Options) error {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -406,7 +410,7 @@ func (b *Builder) Check() (int, error) {
 }
 
 // walkGox visits sources in the same scope and module context for check and build.
-func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
+func (b *Builder) walkGox(reportWarnings bool, visit func(string, vex.Options) error) error {
 	var mf *modfile.ModFile
 	if hasModFile(b.ProjectDir) {
 		var err error
@@ -414,8 +418,10 @@ func (b *Builder) walkGox(visit func(string, vex.Options) error) error {
 		if err != nil {
 			return err
 		}
-		for _, w := range mf.Warnings {
-			fmt.Printf("  %s %s\n", Yellow("⚠"), Yellow(w.Format()))
+		if reportWarnings {
+			for _, w := range mf.Warnings {
+				fmt.Printf("  %s %s\n", Yellow("⚠"), Yellow(w.Format()))
+			}
 		}
 	}
 

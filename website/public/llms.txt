@@ -40,6 +40,7 @@ Minimal apps have no `_app.gox`: the root component must be `export component Ap
 govex init [dir] [--template app|minimal|flow] [--force]
 govex dev [dir] [--port 3000]       hot-reload dev server
 govex check [dir]                   compile-check .gox files and aliases (fast, no Go build)
+govex check [dir] --typecheck       also check generated and sibling Go packages (short: -t, stages .gox/, no linking)
 govex check [dir] --refresh-cache   after checking, regenerate SDK and aliases and clear LSP shadows
 govex fmt [path] [--check]          format .gox files
 govex build [dir] [-o out] [--port 3000] [--client-js]   single production binary (PORT env var overrides at runtime)
@@ -95,7 +96,7 @@ export component Card(title string, count int) {   // `export` = visible to othe
 ```
 
 Section order: `mod`, `from`/`import`, optional top-level Go (`type`, `const`, `var`, `func`), then components. Components in the SAME directory and `mod` can use each other without `from`.
-Top-level `func`/`type`/`var` declarations belong to the generated Go package of that `mod`: names must be unique across ALL files that share a `mod` (e.g. two page files with `mod pages` cannot both declare `func filter`). `govex check` does NOT catch a duplicate; `govex build` fails with a Go error. Put shared helpers in a plain Go package instead.
+Top-level `func`/`type`/`var` declarations belong to the generated Go package of that `mod`: names must be unique across ALL files that share a `mod` (e.g. two page files with `mod pages` cannot both declare `func filter`). Use `govex check -t` to catch duplicate declarations before building. Put shared helpers in a plain Go package instead.
 
 Using a component: `<Card title="Hi" count={3} />`. Props are the Go parameters, by name (`attr="..."`/`attr={expr}`). A missing required prop is an error (E033).
 
