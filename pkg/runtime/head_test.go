@@ -15,3 +15,17 @@ func TestParseHeadTagsKeepsUnicodeTextAndClosingTags(t *testing.T) {
 		}
 	}
 }
+
+func TestParseHeadTagsKeepsWhitespaceInEndTags(t *testing.T) {
+	for _, first := range []string{
+		"<title>News</TITLE >",
+		"<style>body { color: red }</style\t\n\f>",
+		"<script>const s = '</scripted>';</script  >",
+	} {
+		const next = "<title>Next</title>"
+		got := ParseHeadTags(first + next)
+		if len(got) != 2 || got[0].HTML != first || got[1].HTML != next {
+			t.Errorf("ParseHeadTags(%q) = %#v", first+next, got)
+		}
+	}
+}
