@@ -28,7 +28,7 @@ type App struct {
 	Factory                 ComponentFactory
 	Router                  *goxrouter.Tree
 	DevMode                 bool
-	Transitions             string                     // Page transition mode on SPA route changes: "none" (default), "fade", or "slide"
+	Transitions             string                     // Page transition mode on SPA route changes: "none" (default), "fade", "slide", or "custom"
 	CheckOrigin             func(r *http.Request) bool // Optional WebSocket Origin validator (defaults to strict same-origin)
 	AllowedOrigins          []string                   // Optional WebSocket Origin allowlist; when set, only these origins may upgrade
 	MaxEventRate            int                        // Max incoming WebSocket frames per second per connection, counting data, continuation, ping and pong frames (close frames are exempt; <= 0 disables rate limiting)

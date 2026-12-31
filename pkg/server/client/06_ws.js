@@ -270,7 +270,7 @@
             }
           } else {
             applyPatch();
-            if (typeof root.animate === "function") {
+            if (hasTransitionPreset && typeof root.animate === "function") {
               const frames =
                 transitionMode === "slide"
                   ? [

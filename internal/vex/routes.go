@@ -130,14 +130,16 @@ func (c *compiler) validateAppConfig(cfg *parser.AppConfig) diag.List {
 		return 1
 	}
 
-	if tr := strings.ToLower(strings.TrimSpace(cfg.Transitions)); tr != "" && tr != "none" && tr != "fade" && tr != "slide" {
+	switch strings.ToLower(strings.TrimSpace(cfg.Transitions)) {
+	case "", "none", "fade", "slide", "custom":
+	default:
 		errs = append(errs, diag.Diagnostic{
 			File:     c.diagFile(),
 			Line:     resolveLine(cfg.TransitionsLine),
 			Code:     "E043",
 			Severity: diag.Error,
 			Message:  fmt.Sprintf("invalid app.transitions mode %q", cfg.Transitions),
-			Hints:    []string{`use "none" (default), "fade", or "slide"`},
+			Hints:    []string{`use "none" (default), "fade", "slide", or "custom"`},
 		})
 	}
 

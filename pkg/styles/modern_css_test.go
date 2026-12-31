@@ -46,6 +46,14 @@ func TestModernCSSFieldsMerge(t *testing.T) {
 	}
 }
 
+func TestViewTransitionStyles(t *testing.T) {
+	base := Style{ViewTransitionName: "logo", ViewTransitionClass: "brand"}
+	merged := base.Merge(Style{ViewTransitionName: "brand-mark"})
+	if css := merged.CSS(); !strings.Contains(css, "view-transition-name:brand-mark;") || !strings.Contains(css, "view-transition-class:brand;") {
+		t.Fatalf("unexpected view transition CSS: %s", css)
+	}
+}
+
 func TestCSSPropertyAndAtRules(t *testing.T) {
 	angle := DefineProperty("--angle", "<angle>", "0deg", false)
 	want := "@property --angle{syntax:\"<angle>\";inherits:false;initial-value:0deg;}\n"

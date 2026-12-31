@@ -158,7 +158,7 @@ func (s *Server) complete(uri string, line, char int) []completionItem {
 			{Label: "titleTemplate", Kind: 10, Detail: "Title format template (e.g. \"%s | Studio\")", InsertText: `titleTemplate = "%s | ${1:Studio}"`, InsertTextFormat: 2},
 			{Label: "src", Kind: 10, Detail: "Source folder for .gox files", InsertText: `src = "${1:./core}"`, InsertTextFormat: 2},
 			{Label: "static", Kind: 10, Detail: "Static assets directory (embedded on build)", InsertText: `static = "${1:./public}"`, InsertTextFormat: 2},
-			{Label: "transitions", Kind: 10, Detail: `Page transition mode ("none", "fade", or "slide")`, InsertText: `transitions = "${1|none,fade,slide|}"`, InsertTextFormat: 2},
+			{Label: "transitions", Kind: 10, Detail: `Page transition mode ("none", "fade", "slide", or "custom")`, InsertText: `transitions = "${1|none,fade,slide,custom|}"`, InsertTextFormat: 2},
 			{Label: "head (...)", Kind: 15, Detail: "Custom HTML <head> elements", InsertText: "head (\n\t$0\n)", InsertTextFormat: 2},
 		}
 	}

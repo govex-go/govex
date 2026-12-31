@@ -110,6 +110,8 @@ func (s Style) Merge(override Style) Style {
 		BackfaceVisibility:   pick(s.BackfaceVisibility, override.BackfaceVisibility),
 		Transition:           pick(s.Transition, override.Transition),
 		TransitionBehavior:   pick(s.TransitionBehavior, override.TransitionBehavior),
+		ViewTransitionName:   pick(s.ViewTransitionName, override.ViewTransitionName),
+		ViewTransitionClass:  pick(s.ViewTransitionClass, override.ViewTransitionClass),
 		InterpolateSize:      pick(s.InterpolateSize, override.InterpolateSize),
 		Animation:            pick(s.Animation, override.Animation),
 		AnimationTimeline:    pick(s.AnimationTimeline, override.AnimationTimeline),

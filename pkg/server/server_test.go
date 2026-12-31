@@ -1044,6 +1044,15 @@ func TestRouterSmoothPageTransitions(t *testing.T) {
 		t.Fatalf("expected data-gox-transitions=\"slide\" when Transitions=\"slide\"")
 	}
 
+	// Custom transitions use the browser API without either CSS preset.
+	app.Transitions = "custom"
+	recCustom := httptest.NewRecorder()
+	app.ServeHTTP(recCustom, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := recCustom.Body.String()
+	if !strings.Contains(body, `data-gox-transitions="custom"`) || strings.Contains(body, "gox-vt-") || strings.Contains(body, "::view-transition-") {
+		t.Fatal("custom mode should opt in without injecting transition CSS")
+	}
+
 	// 4. Transitions = "none" disables View Transitions CSS and data attribute
 	app.Transitions = "none"
 	recOff := httptest.NewRecorder()

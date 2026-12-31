@@ -96,11 +96,9 @@ const (
 )
 
 func normalizeTransitionMode(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "fade":
-		return "fade"
-	case "slide":
-		return "slide"
+	switch mode := strings.ToLower(strings.TrimSpace(raw)); mode {
+	case "fade", "slide", "custom":
+		return mode
 	default:
 		return "none"
 	}
@@ -304,7 +302,7 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if a.DevMode {
 		rootAttr += ` data-gox-dev="1"`
 	}
-	if a.Router != nil && (transitionMode == "fade" || transitionMode == "slide") {
+	if a.Router != nil && transitionMode != "none" {
 		rootAttr += fmt.Sprintf(` data-gox-transitions=%q`, transitionMode)
 	}
 	// client.js keeps this current (connecting, connected, reconnecting); starting it in the

@@ -46,7 +46,7 @@ app {
 | `titleTemplate` | Format string using `%s` to wrap page titles (e.g. `"Projects"` becomes `"Projects \| GoVex Studio"`).                 |
 | `src`           | Source root directory for project `.gox` / Go modules (e.g. `"./core"`).                                               |
 | `static`        | Directory of static files served at `/...` in `govex dev` and embedded via `//go:embed` in `govex build`.              |
-| `transitions`   | SPA page transition mode on route changes: `"none"` (default), `"fade"` (crossfade), or `"slide"` (crossfade + slide). |
+| `transitions`   | SPA page transition mode on route changes: `"none"` (default), `"fade"` (crossfade), `"slide"` (crossfade + slide), or `"custom"` (app-defined CSS). |
 | `head (...)`    | Raw HTML tags injected into `<head>` (links, meta tags, favicons, fonts).                                              |
 
 ---
@@ -144,7 +144,7 @@ Layout components cannot require non-injection parameters; they may accept only 
 
 ### Declarative links with `<router.Link>`
 
-Internal links render an `<a>` tag wired for History API (`pushState` / `replaceState`) and WebSocket DOM morphing without a full page reload. Page transitions default to `"none"` (instant DOM updates); set `transitions = "fade"` or `transitions = "slide"` inside `app { ... }` in `_app.gox` (or `app.Transitions` in Go) to wrap route changes in the browser View Transitions API (`document.startViewTransition` with `prefers-reduced-motion` support and a Web Animations API fallback). Customize shared-element animations in CSS using `view-transition-name` and `::view-transition-*`. When active, `<router.Link>` automatically sets `aria-current="page"`:
+Internal links render an `<a>` tag wired for History API (`pushState` / `replaceState`) and WebSocket DOM morphing without a full page reload. When active, `<router.Link>` automatically sets `aria-current="page"`:
 
 ```go
 <router.Link to="/projects" style={linkStyle} activeStyle={activeStyle}>Projects</router.Link>
@@ -162,6 +162,25 @@ Supported props on `<router.Link>`:
 - `noFocus` (`bool`): Keeps keyboard focus where it is on SPA navigation instead of moving it to the new page content (the new title is still announced; see below).
 
 Navigating forward scrolls to the element named by the `#hash`, or to the top when there is none. Back and forward return to the position the visitor left.
+
+### Page transitions
+
+Set `transitions` in the `app` block of `_app.gox` or set `app.Transitions` in Go. The default `"none"` updates the page immediately. The `"fade"` and `"slide"` presets use the View Transitions API with a Web Animations fallback.
+
+Use `transitions = "custom"` to call `document.startViewTransition` without injecting preset CSS. For example, give the logo on both pages the same unique name and use a class to share timing across several named elements.
+
+```go
+logo := styles.Style{ViewTransitionName: "brand-mark", ViewTransitionClass: "brand"}
+```
+
+In your stylesheet, target the name or the class. The browser applies its default styles to any parts you leave unspecified.
+
+```css
+::view-transition-group(.brand) { animation-duration: 300ms; }
+::view-transition-new(brand-mark) { animation-timing-function: ease-out; }
+```
+
+Custom mode updates the page immediately if the browser lacks the View Transitions API. All modes skip animations when the visitor prefers reduced motion.
 
 ### Programmatic navigation & route state with `*router.Nav`
 

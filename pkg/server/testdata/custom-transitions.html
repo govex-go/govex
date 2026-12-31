@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GoVex custom transitions</title>
+<div id="gox-root" data-gox-transitions="custom"></div>
+<output id="result">running</output>
+<script>
+  let socket;
+  window.WebSocket = class {
+    constructor() { socket = this; }
+    send() {}
+  };
+</script>
+<script src="../client.js"></script>
+<script>
+  (async () => {
+    const root = document.getElementById("gox-root");
+    const result = document.getElementById("result");
+    let reduced = false;
+    let transitions = 0;
+    window.matchMedia = query => ({ matches: reduced && query.includes("prefers-reduced-motion") });
+    document.startViewTransition = update => {
+      transitions++;
+      update();
+      return { finished: Promise.resolve() };
+    };
+    root.animate = () => { throw new Error("unexpected preset animation"); };
+
+    async function patch(html, nav, expected) {
+      await socket.onmessage({ data: JSON.stringify({ type: "patch", html, nav }) });
+      if (root.textContent !== html || transitions !== expected) {
+        throw new Error(`${html}: got "${root.textContent}" and ${transitions} transitions`);
+      }
+    }
+
+    try {
+      await patch("state update", false, 0);
+      await patch("navigation", true, 1);
+      reduced = true;
+      await patch("reduced motion", true, 1);
+      reduced = false;
+      document.startViewTransition = undefined;
+      await patch("unsupported browser", true, 1);
+      result.textContent = "PASS";
+    } catch (error) {
+      result.textContent = "FAIL: " + error.message;
+    }
+  })();
+</script>

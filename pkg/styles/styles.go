@@ -108,6 +108,8 @@ type Style struct {
 	BackfaceVisibility   string
 	Transition           string
 	TransitionBehavior   string
+	ViewTransitionName   string
+	ViewTransitionClass  string
 	InterpolateSize      string
 	Animation            string
 	AnimationTimeline    string
@@ -341,6 +343,8 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("backface-visibility", s.BackfaceVisibility)
 	writeProp("transition", s.Transition)
 	writeProp("transition-behavior", s.TransitionBehavior)
+	writeProp("view-transition-name", s.ViewTransitionName)
+	writeProp("view-transition-class", s.ViewTransitionClass)
 	writeProp("interpolate-size", s.InterpolateSize)
 	writeProp("animation", s.Animation)
 	writeProp("animation-timeline", s.AnimationTimeline)

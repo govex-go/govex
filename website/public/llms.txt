@@ -218,7 +218,7 @@ app {
     titleTemplate = "%s | My App"
     src = "./core"
     static = "./public"
-    transitions = "fade"            // none | fade | slide
+    transitions = "fade"            // none | fade | slide | custom
     head (
         <link rel="icon" href="/favicon.svg" />
         <meta name="description" content="..." />
@@ -237,6 +237,8 @@ routes {
     _              -> NotFound       // 404 fallback
 }   
 ```
+
+Use `transitions = "custom"` to run route changes through `document.startViewTransition` with your own CSS. Set `styles.Style{ViewTransitionName: "brand-mark", ViewTransitionClass: "brand"}` on a shared element. Names must be unique within each page. Custom mode skips animation when the API is unavailable or the visitor prefers reduced motion.
 
 Layout:
 ```go

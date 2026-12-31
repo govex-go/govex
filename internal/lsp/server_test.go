@@ -976,6 +976,12 @@ routes {
 		t.Errorf("expected app config completions, got: %+v", appItems)
 	}
 
+	for _, item := range appItems {
+		if item.Label == "transitions" && !strings.Contains(item.InsertText, "custom") {
+			t.Errorf("expected custom transition option, got %q", item.InsertText)
+		}
+	}
+
 	routeDirectiveItems := srv.complete(appURI, 17, 1) // inside routes { ... }
 	if !hasLabel(routeDirectiveItems, "layout") || !hasLabel(routeDirectiveItems, "guard") {
 		t.Errorf("expected routes directive completions, got: %+v", routeDirectiveItems)

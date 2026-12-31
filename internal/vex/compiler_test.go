@@ -978,7 +978,7 @@ routes {
 		t.Fatalf("expected E043 diagnostics for missing src and static dirs, got: %v", err)
 	}
 
-	// 7. E043: invalid app.transitions mode and valid explicit slide mode
+	// 7. E043: invalid app.transitions mode and valid explicit modes
 	badTransApp := `mod __app__
 from "pages" use { Home }
 app {
@@ -992,21 +992,15 @@ routes {
 		t.Fatalf("expected E043 diagnostic for invalid transitions mode, got: %v", err)
 	}
 
-	slideApp := `mod __app__
-from "pages" use { Home }
-app {
-	lang        = "en"
-	transitions = "slide"
-}
-routes {
-	"/" -> Home
-}`
-	slideCode, err := CompileSource(slideApp, opts)
-	if err != nil {
-		t.Fatalf("expected slide transitions config to compile, got: %v", err)
-	}
-	if !strings.Contains(string(slideCode), `Transitions:   "slide",`) {
-		t.Fatalf("expected Transitions: \"slide\" in compiled code:\n%s", string(slideCode))
+	for _, mode := range []string{"slide", "custom"} {
+		src := strings.Replace(badTransApp, `"zoom"`, fmt.Sprintf("%q", mode), 1)
+		code, err := CompileSource(src, opts)
+		if err != nil {
+			t.Fatalf("expected %s transitions config to compile, got: %v", mode, err)
+		}
+		if !strings.Contains(string(code), fmt.Sprintf("Transitions:   %q,", mode)) {
+			t.Fatalf("expected %s transitions in compiled code:\n%s", mode, code)
+		}
 	}
 }
 

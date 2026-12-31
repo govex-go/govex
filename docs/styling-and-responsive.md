@@ -44,7 +44,7 @@ Use the fields below for CSS declarations. Each accepts a string, and `Style.CSS
 | SVG | `StrokeDasharray`, `StrokeDashoffset` |
 | Interaction | `Content`, `Cursor`, `PointerEvents`, `Visibility`, `UserSelect`, `Resize`, `Appearance`, `AccentColor`, `ListStyle` |
 | Outline | `Outline`, `OutlineColor`, `OutlineOffset` |
-| Motion | `Transform`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `Transition`, `TransitionBehavior`, `Animation`, `AnimationTimeline`, `AnimationRange`, `ScrollTimeline`, `ScrollTimelineName`, `ScrollTimelineAxis`, `ViewTimeline`, `ViewTimelineName`, `ViewTimelineAxis`, `ViewTimelineInset`, `TimelineScope`, `OffsetPath`, `OffsetDistance`, `OffsetRotate`, `OffsetAnchor`, `WillChange` |
+| Motion | `Transform`, `TransformOrigin`, `TransformStyle`, `Perspective`, `BackfaceVisibility`, `Transition`, `TransitionBehavior`, `ViewTransitionName`, `ViewTransitionClass`, `Animation`, `AnimationTimeline`, `AnimationRange`, `ScrollTimeline`, `ScrollTimelineName`, `ScrollTimelineAxis`, `ViewTimeline`, `ViewTimelineName`, `ViewTimelineAxis`, `ViewTimelineInset`, `TimelineScope`, `OffsetPath`, `OffsetDistance`, `OffsetRotate`, `OffsetAnchor`, `WillChange` |
 | Scroll | `ScrollbarWidth`, `ScrollbarColor`, `ScrollbarGutter`, `OverscrollBehavior`, `ScrollBehavior`, `InterpolateSize` |
 | Font | `FontFamily`, `FontSize`, `FontWeight`, `FontStyle`, `FontVariantNumeric` |
 | Text | `TextAlign`, `TextDecoration`, `TextDecorationColor`, `TextUnderlineOffset`, `TextTransform`, `TextShadow`, `LineHeight`, `LetterSpacing`, `VerticalAlign` |
@@ -57,6 +57,8 @@ Use the fields below for CSS declarations. Each accepts a string, and `Style.CSS
 | `BackgroundImage` | `background-image` |
 | `BackgroundRepeat` | `background-repeat` |
 | `TransitionBehavior` | `transition-behavior` |
+| `ViewTransitionName` | `view-transition-name` |
+| `ViewTransitionClass` | `view-transition-class` |
 | `ScrollbarWidth` | `scrollbar-width` |
 | `ScrollbarColor` | `scrollbar-color` |
 | `ScrollbarGutter` | `scrollbar-gutter` |

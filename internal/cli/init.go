@@ -192,7 +192,7 @@ app {
     titleTemplate = %q
     src           = "./core"
     static        = "./public"
-    // "none" (default), "fade", or "slide"
+    // "none" (default), "fade", "slide", or "custom"
     transitions   = "none"
 
     head (
