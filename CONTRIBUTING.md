@@ -77,3 +77,4 @@ If you are looking for a first contribution, here are high-impact areas:
 2. Add or update unit tests covering new behavior or bug fixes.
 3. Ensure `go vet ./...` and `go test -count=1 -race ./...` pass locally.
 4. Keep documentation in `README.md` / `docs/` in sync if user-facing behavior changes.
+5. **AI-assisted contributions**: If you use an AI coding agent, you are responsible for manually reviewing every changed line, running the tests yourself, and confirming in the PR description that the work has been tested and reviewed before opening the PR.
