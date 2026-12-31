@@ -43,6 +43,10 @@ func TestBrowserPages(t *testing.T) {
 			result := make(chan string, 1)
 			mux := http.NewServeMux()
 			mux.Handle("/", http.FileServer(http.Dir(".")))
+			mux.HandleFunc("/client.js", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+				_, _ = w.Write(clientJS)
+			})
 			mux.HandleFunc("/page", func(w http.ResponseWriter, _ *http.Request) {
 				body, err := os.ReadFile(page)
 				if err != nil {
