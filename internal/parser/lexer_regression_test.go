@@ -58,7 +58,7 @@ func TestUnterminatedExpressions(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"child", component + "return <p>{\nvalue", "line 4: column 6: unexpected EOF, expected '}'"},
+		{"child", component + "return <p>{\nvalue", "line 3: column 11: unmatched '{'"},
 		{"attribute", component + "return <p id={value", "expected '}'"},
 		{"parameter", "mod app\ncomponent App(fn func()", "expected ')'"},
 		{"style", "mod app\n@style(\n", "line 3: column 1: unexpected EOF, expected ')'"},
@@ -74,6 +74,50 @@ func TestUnterminatedExpressions(t *testing.T) {
 			_, err := Parse(tt.src)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Parse() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestJSXTextBraceDiagnostics(t *testing.T) {
+	const prefix = "mod app\ncomponent App() {\nreturn (\n"
+	for _, tc := range []struct {
+		name, view, location string
+	}{
+		{"SVG text", "<svg viewBox=\"0 0 200 200\">\n" +
+			"    <text x=\"34\" y=\"60\" fill=\"#FF5D8F\">server {</text>\n" +
+			"    <text x=\"34\" y=\"154\" fill=\"#FF5D8F\">}</text>\n</svg>", "line 5: column 47"},
+		{"stray closing brace", "<text>prefix }</text>", "line 4: column 14"},
+		{"fragment closing tag", "<>before {</>", "line 4: column 10"},
+		{"missing brace after nested element", "<p>{<i>ok</i></p>", "line 4: column 4"},
+		{"stray closing brace in fragment", "<>before }</>", "line 4: column 10"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse(prefix + tc.view + "\n)\n}")
+			if err == nil || !strings.Contains(err.Error(), tc.location) ||
+				!strings.Contains(err.Error(), "{\"{\"}") || !strings.Contains(err.Error(), "{\"}\"}") {
+				t.Fatalf("Parse() error = %v; want %s and literal brace examples", err, tc.location)
+			}
+		})
+	}
+}
+
+func TestJSXTextBraceExpressionBoundaries(t *testing.T) {
+	for _, expr := range []string{
+		"a < b", "a > b", "map[string]int{\n\"a\": 1,\n}", "map[string]int{\"a\": 1}", "struct{ N int }{N: 1}",
+		"\"</text>}\"", "`</text>}`", "'}'",
+		"a </* </text>} */ b", "a <// </text>}\nb",
+		"\"{\"", "\"}\"",
+	} {
+		t.Run(expr, func(t *testing.T) {
+			p := &parser{src: "<text>{" + expr + "}</text>", line: 1}
+			el, err := p.parseElement()
+			if err != nil || len(el.Children) != 1 {
+				t.Fatalf("parseElement() = %v, %v", el, err)
+			}
+			got, ok := el.Children[0].(*ExprNode)
+			if !ok || got.Expr != expr {
+				t.Errorf("expression = %#v, want %q", el.Children[0], expr)
 			}
 		})
 	}

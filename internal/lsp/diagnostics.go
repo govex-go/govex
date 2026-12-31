@@ -88,6 +88,11 @@ func ValidateDocument(filePath, text string) diag.List {
 
 	astFile, err := parser.Parse(text)
 	if err != nil {
+		var d diag.Diagnostic
+		if errors.As(err, &d) {
+			d.File = base
+			return diag.List{d}
+		}
 		line := extractLineFromErr(err.Error())
 		return diag.List{{
 			File:     base,

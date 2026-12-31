@@ -252,7 +252,7 @@ func (p *parser) parseChildren(el *ElementNode) ([]Node, error) {
 				continue
 			}
 			p.pos, p.line = savedPos, savedLine
-			expr, err := p.readUntilMatching('{', '}')
+			expr, err := p.readDelimited('{', '}', jsxChildExpression)
 			if err != nil {
 				return nil, err
 			}
@@ -260,9 +260,12 @@ func (p *parser) parseChildren(el *ElementNode) ([]Node, error) {
 			continue
 		}
 
-		// Literal text until '<', '{', '@go', or '}' (when inside a block)
+		if p.peek() == '}' {
+			return nil, p.unmatchedJSXBrace(p.pos, p.line)
+		}
+
 		line := p.line
-		text := p.readJSXText(closingTag == "")
+		text := p.readJSXText()
 		if normalized := normalizeJSXText(text); normalized != "" {
 			children = append(children, &TextNode{Text: normalized, Line: line})
 		}
@@ -409,17 +412,14 @@ func (p *parser) looksLikeJSXStart(precedingCode string) bool {
 	return false
 }
 
-func (p *parser) readJSXText(stopAtRightBrace bool) string {
+func (p *parser) readJSXText() string {
 	start := p.pos
 	for !p.eof() {
 		ch := p.peek()
-		if ch == '<' || ch == '{' {
+		if ch == '<' || ch == '{' || ch == '}' {
 			break
 		}
 		if ch == '@' && strings.HasPrefix(p.src[p.pos:], "@go") {
-			break
-		}
-		if stopAtRightBrace && ch == '}' {
 			break
 		}
 		p.advance()

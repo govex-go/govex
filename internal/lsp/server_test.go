@@ -38,6 +38,18 @@ export component App() { return <div /> }
 	}
 }
 
+func TestValidateDocumentJSXBraceDiagnostic(t *testing.T) {
+	diags := ValidateDocument("App.gox", "mod app\ncomponent App() {\nreturn <p>}</p>\n}")
+	if len(diags) != 1 {
+		t.Fatalf("expected one parse diagnostic, got %v", diags)
+	}
+	d := diags[0]
+	if d.File != "App.gox" || d.Code != "E000" || d.Line != 3 || d.Col != 11 ||
+		len(d.Hints) != 1 || !strings.Contains(d.Hints[0], `{"}"}`) {
+		t.Errorf("unexpected diagnostic: %+v", d)
+	}
+}
+
 func TestLSPStdioInitializeAndCompletion(t *testing.T) {
 	dir := t.TempDir()
 	uiDir := filepath.Join(dir, "core", "components")
