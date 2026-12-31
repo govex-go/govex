@@ -63,9 +63,9 @@ go run ./cmd/govex dev examples/taskboard --port 3000
 If you are looking for a first contribution, here are high-impact areas:
 
 - **Router & CLI testing (`pkg/router`, `cmd/govex`, `internal/cli`, `pkg/server/ws.go`)**: In-memory router test harness (`MountTestRouter`), CLI/RFC 6455 unit tests, and dev-server tests.
-- **CLI & router UX (`cmd/govex`, `pkg/router`, `pkg/server/client.js`)**: Project scaffolding (`govex init`), fast compile checks (`govex check`), scroll restoration, `#hash` anchors, and `<router.Link exact={...} />`.
+- **CLI & router UX (`cmd/govex`, `pkg/router`, `pkg/server/client/`)**: Project scaffolding (`govex init`), fast compile checks (`govex check`), scroll restoration, `#hash` anchors, and `<router.Link exact={...} />`.
 - **Typed CSS coverage (`pkg/styles`)**: Additional layout properties (`Position`, `ZIndex`, `Overflow`, `BoxSizing`) and unit tests.
-- **DOM morphing (`pkg/server/client.js`)**: Edge cases for keyed elements, focus preservation, form controls, and SVG attributes.
+- **DOM morphing (`pkg/server/client/`)**: Edge cases for keyed elements, focus preservation, form controls, and SVG attributes.
 - **LSP & editor ecosystem (`internal/lsp`, `docs/`)**: Code actions / quick fixes (`E001`–`E032`), better `@js(...)` diagnostics, and setup guides for Neovim, Zed, and Helix.
 - **Persistence & deployment guides (`examples/`, `docs/`)**: Durable store examples and reverse-proxy deployment guides (Docker, Caddy, Nginx).
 
