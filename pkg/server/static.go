@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -21,9 +20,6 @@ import (
 
 	goxrt "github.com/govex-go/govex/pkg/runtime"
 )
-
-//go:embed client.js
-var clientJS []byte
 
 // clientJSETag, clientJSGzip and clientJSGzipETag are computed once so that
 // /_gox/client.js revalidation and compression cost nothing per request.

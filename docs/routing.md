@@ -221,7 +221,7 @@ A tag from `_app.gox` is replaced when its identity matches a page tag: meta `pr
 
 ### SPA navigation accessibility (title announcement & focus management)
 
-An SPA transition has no full page load, so without help a screen-reader user would not hear that the page changed and keyboard focus would stay on the clicked nav link. `pkg/server/client.js` therefore handles each route change (a `<router.Link>` click, `nav.Go(...)` / `nav.Replace(...)`, or browser back/forward) in two steps, and only for route changes: ordinary state patches keep focus exactly where morphing leaves it.
+An SPA transition has no full page load, so without help a screen-reader user would not hear that the page changed and keyboard focus would stay on the clicked nav link. The client runtime (`pkg/server/client/04_head_routing.js`) therefore handles each route change (a `<router.Link>` click, `nav.Go(...)` / `nav.Replace(...)`, or browser back/forward) in two steps, and only for route changes: ordinary state patches keep focus exactly where morphing leaves it.
 
 1. **Title announcement.** The new document title (the patch title when it changed, otherwise the current `<title>`) is written to a visually hidden live region, `<div id="gox-route-live-region" aria-live="polite" aria-atomic="true">`, which the server renders next to `#gox-root` and `client.js` manages (recreating it if missing). The region text is cleared and rewritten on a tick so revisiting a route with the same title is announced again. Set a distinct title per route with `nav.SetTitle(...)` for the most useful announcement.
 2. **Focus management.** Focus moves to the start of the new page content, in this priority order:
