@@ -52,7 +52,7 @@ func (p *parser) parseParams() ([]Param, error) {
 	if !p.consume('(') {
 		return nil, p.errf("expected '(' for component parameters")
 	}
-	raw, err := p.readDelimited('(', ')', false)
+	raw, err := p.readDelimited('(', ')', componentParams)
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,7 @@ import (
 func (s *Server) sendDiagnostics(uri, text string, diags diag.List) {
 	diags = diag.FilterIgnored(diags, text)
 	lspDiags := make([]lspDiagnostic, 0, len(diags))
+	var lines []string
 	for _, d := range diags {
 		// unusedImportDiagnostics already publishes a precise, dimmable H001 hint.
 		if d.Code == "W041" {
@@ -31,6 +32,19 @@ func (s *Server) sendDiagnostics(uri, text string, diags diag.List) {
 		col := d.Col - 1
 		if col < 0 {
 			col = 0
+		}
+		endCol := col + 20
+		// A diagnostic with an explicit byte range can underline the exact
+		// source token. LSP uses UTF-16 code units rather than byte columns.
+		if d.Line > 0 && d.Col > 0 && d.EndCol > d.Col {
+			if lines == nil {
+				lines = strings.Split(text, "\n")
+			}
+			if line < len(lines) {
+				srcLine := lines[line]
+				col = utf16Len(srcLine[:min(col, len(srcLine))])
+				endCol = utf16Len(srcLine[:min(d.EndCol-1, len(srcLine))])
+			}
 		}
 		sev := 1
 		switch d.Severity {
@@ -48,7 +62,7 @@ func (s *Server) sendDiagnostics(uri, text string, diags diag.List) {
 		lspDiags = append(lspDiags, lspDiagnostic{
 			Range: lspRange{
 				Start: lspPosition{Line: line, Character: col},
-				End:   lspPosition{Line: line, Character: col + 20},
+				End:   lspPosition{Line: line, Character: endCol},
 			},
 			Severity: sev,
 			Code:     d.Code,
@@ -88,6 +102,11 @@ func ValidateDocument(filePath, text string) diag.List {
 
 	astFile, err := parser.Parse(text)
 	if err != nil {
+		var d diag.Diagnostic
+		if errors.As(err, &d) {
+			d.File = base
+			return diag.List{d}
+		}
 		line := extractLineFromErr(err.Error())
 		return diag.List{{
 			File:     base,

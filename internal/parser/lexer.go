@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/govex-go/govex/internal/diag"
 )
 
 // --- Low-level lexer helpers ---
@@ -265,18 +267,44 @@ func (p *parser) readComment() (text string, ok bool) {
 	return rest[:n], true
 }
 
+type delimiterContext int
+
+const (
+	goExpression delimiterContext = iota
+	componentParams
+	jsxChildExpression
+)
+
 func (p *parser) readUntilMatching(open, closeCh byte) (string, error) {
-	return p.readDelimited(open, closeCh, true)
+	return p.readDelimited(open, closeCh, goExpression)
 }
 
-func (p *parser) readDelimited(open, closeCh byte, keepComments bool) (string, error) {
+func (p *parser) readDelimited(open, closeCh byte, context delimiterContext) (string, error) {
+	start, line := p.pos-1, p.line
 	var b strings.Builder
 	depth := 1
 	for !p.eof() {
 		ch := p.peek()
+		if context == jsxChildExpression && ch == '<' {
+			// Leave a nested element intact so the compiler can explain why JSX
+			// is not a Go expression (E039). Its own closing tag is not a boundary.
+			if p.looksLikeJSXStart("") && strings.TrimSpace(b.String()) == "" {
+				elementStart := p.pos
+				if _, err := p.parseElement(); err != nil {
+					return "", err
+				}
+				b.WriteString(p.src[elementStart:p.pos])
+				continue
+			}
+			rest := p.src[p.pos:]
+			// A comparison can be followed immediately by a Go comment.
+			if strings.HasPrefix(rest, "</") && !strings.HasPrefix(rest, "</*") && !strings.HasPrefix(rest, "<//") {
+				break
+			}
+		}
 		if ch == '/' {
 			if text, ok := p.readComment(); ok {
-				if keepComments {
+				if context != componentParams {
 					b.WriteString(text)
 				} else {
 					b.WriteByte(' ')
@@ -309,8 +337,31 @@ func (p *parser) readDelimited(open, closeCh byte, keepComments bool) (string, e
 		}
 		b.WriteByte(p.advance())
 	}
+	if context == jsxChildExpression {
+		return "", p.unmatchedJSXBrace(start, line)
+	}
 	column := p.pos - strings.LastIndexByte(p.src[:p.pos], '\n')
 	return "", p.errf("column %d: unexpected EOF, expected %q", column, closeCh)
+}
+
+// Keep the parser's location format for CLI errors while exposing the source
+// position and hint to callers that consume structured diagnostics.
+type sourceDiagnostic struct{ diag.Diagnostic }
+
+func (d sourceDiagnostic) Unwrap() error { return d.Diagnostic }
+
+func (d sourceDiagnostic) Error() string {
+	return fmt.Sprintf("line %d: column %d: %s; %s", d.Line, d.Col, d.Message, strings.Join(d.Hints, "; "))
+}
+
+func (p *parser) unmatchedJSXBrace(pos, line int) error {
+	col := pos - strings.LastIndexByte(p.src[:pos], '\n')
+	return sourceDiagnostic{diag.Diagnostic{
+		Line: line, Col: col, EndCol: col + 1,
+		Code: "E000", Severity: diag.Error,
+		Message: fmt.Sprintf("unmatched %q in JSX text", p.src[pos]),
+		Hints:   []string{`wrap literal braces in JSX/SVG text as {"{"} or {"}"}`},
+	}}
 }
 
 func (p *parser) errf(format string, args ...any) error {
