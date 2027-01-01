@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Component is implemented by every GoX component compiled by Vex.
@@ -128,6 +129,8 @@ type Context struct {
 	usesDark       bool
 	batchDepth     int
 	batchDirty     bool
+	location       *time.Location
+	timezone       string
 	devTelemetry   bool
 	scopeTimings   map[string]*ScopeTiming
 	maxUploadBytes int64
@@ -493,6 +496,50 @@ func (c *Context) CurrentStatus() int {
 		return 200
 	}
 	return c.Status
+}
+
+// SetTimeLocation configures the resolved visitor timezone on the context.
+func (c *Context) SetTimeLocation(loc *time.Location, tz string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.location = loc
+	c.timezone = tz
+	c.mu.Unlock()
+}
+
+// Location returns the visitor's resolved *time.Location (never nil; defaults to time.UTC).
+func (c *Context) Location() *time.Location {
+	if c == nil {
+		return time.UTC
+	}
+	c.mu.Lock()
+	loc := c.location
+	c.mu.Unlock()
+	if loc == nil {
+		return time.UTC
+	}
+	return loc
+}
+
+// Timezone returns the validated IANA timezone name for the visitor, or "UTC" by default.
+func (c *Context) Timezone() string {
+	if c == nil {
+		return "UTC"
+	}
+	c.mu.Lock()
+	tz := c.timezone
+	c.mu.Unlock()
+	if tz == "" {
+		return "UTC"
+	}
+	return tz
+}
+
+// Now returns the current time in the visitor's resolved location.
+func (c *Context) Now() time.Time {
+	return time.Now().In(c.Location())
 }
 
 // Ternary provides Go-safe ternary evaluation for JSX expressions like `cond ? a : b`.

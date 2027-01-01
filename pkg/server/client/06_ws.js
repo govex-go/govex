@@ -14,7 +14,14 @@
     const loc = encodeURIComponent(location.pathname + location.search);
     const ssrHash = !isReconnect ? initialSSRHash : "";
     const ssrParam = ssrHash ? `&ssr=${encodeURIComponent(ssrHash)}` : "";
-    const wsPath = `/_gox/ws?partial=2&path=${loc}${ssrParam}&sid=${encodeURIComponent(clientSessionID)}${isReconnect && !isDev ? "&recover=1" : ""}`;
+    let tzParam = "";
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      const tzo = -new Date().getTimezoneOffset();
+      if (tz) tzParam += `&tz=${encodeURIComponent(tz)}`;
+      if (Number.isFinite(tzo)) tzParam += `&tzo=${encodeURIComponent(String(tzo))}`;
+    } catch {}
+    const wsPath = `/_gox/ws?partial=2&path=${loc}${ssrParam}&sid=${encodeURIComponent(clientSessionID)}${tzParam}${isReconnect && !isDev ? "&recover=1" : ""}`;
     ws = new WebSocket(`${proto}//${location.host}${wsPath}`);
 
     ws.onopen = () => {

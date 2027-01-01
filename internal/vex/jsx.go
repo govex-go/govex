@@ -595,6 +595,10 @@ func (c *compiler) emitChildComponent(w *bytes.Buffer, el *parser.ElementNode) e
 func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 	switch attr.Kind {
 	case parser.AttrBool:
+		if attr.Name == "trackPointer" {
+			fmt.Fprintf(w, "\t\tif err := goxrt.WriteAttr(__w, \"data-gox-pointer\", \"1\"); err != nil { return err }\n")
+			return nil
+		}
 		fmt.Fprintf(w, "\t\tif _, err := io.WriteString(__w, %q); err != nil { return err }\n", " "+attr.Name)
 		return nil
 

@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -206,10 +208,13 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		done:        make(chan struct{}),
 	}
 	// Asked for by client.js, because a tab opened before an upgrade still runs the old one.
-	partial := r.URL.Query().Get("partial")
+	q := r.URL.Query()
+	partial := q.Get("partial")
 	sess.partial = partial == "1" || partial == "2"
 	sess.parts = partial == "2"
-	sess.ssrHash = r.URL.Query().Get("ssr")
+	sess.ssrHash = q.Get("ssr")
+	loc, tzName := resolveBrowserLocation(q.Get("tz"), q.Get("tzo"))
+	sess.rtCtx.SetTimeLocation(loc, tzName)
 	sess.rtCtx.ReqCtx = ctx
 	sess.rtCtx.Bridge = sess
 	sess.rtCtx.OnUpdate = sess.queueUpdate
@@ -476,4 +481,42 @@ func (s *wsSession) runPendingUpdates() {
 		}
 		s.rtCtx.MarkDirty()
 	})
+}
+
+// resolveBrowserLocation validates the client's tz and tzo handshake parameters.
+// It rejects malformed or oversized IANA names before calling time.LoadLocation,
+// falls back to a clamped FixedZone when tz is unavailable, and defaults to UTC.
+func resolveBrowserLocation(tz, tzo string) (*time.Location, string) {
+	if isValidIANATimezone(tz) {
+		if loc, err := time.LoadLocation(tz); err == nil && loc != nil {
+			return loc, loc.String()
+		}
+	}
+	if tzo != "" {
+		if mins, err := strconv.Atoi(tzo); err == nil {
+			if mins < -840 {
+				mins = -840
+			} else if mins > 840 {
+				mins = 840
+			}
+			return time.FixedZone("Client", mins*60), "UTC"
+		}
+	}
+	return time.UTC, "UTC"
+}
+
+func isValidIANATimezone(tz string) bool {
+	if len(tz) == 0 || len(tz) > 64 {
+		return false
+	}
+	if tz[0] == '/' || tz[len(tz)-1] == '/' || strings.Contains(tz, "..") {
+		return false
+	}
+	for i := 0; i < len(tz); i++ {
+		b := tz[i]
+		if b <= 0x20 || b >= 0x7f || b == '\\' {
+			return false
+		}
+	}
+	return true
 }

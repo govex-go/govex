@@ -97,3 +97,13 @@ func SyncTheme(ctx *runtime.Context, dark bool) {
     ctx.SetDark(dark)
 }
 ```
+
+---
+
+## Visitor Timezone (`ctx.Location()`, `ctx.Timezone()`, `ctx.Now()`)
+
+During the WebSocket handshake (`/_gox/ws`), the browser sends its IANA timezone (`tz`) and UTC offset (`tzo`). GoVex validates `tz` (rejecting oversized or malformed values before `time.LoadLocation`), falls back to a clamped `time.FixedZone` when `tzdata` is absent, and defaults to `time.UTC` during initial SSR:
+
+- `ctx.Location() *time.Location` — never `nil` (defaults to `time.UTC`).
+- `ctx.Timezone() string` — validated IANA name (e.g. `"Europe/Paris"`, `"Africa/Abidjan"`) or `"UTC"`.
+- `ctx.Now() time.Time` — convenience returning `time.Now().In(ctx.Location())`.

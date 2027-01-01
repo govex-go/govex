@@ -1,5 +1,7 @@
 package styles
 
+import "strconv"
+
 import (
 	"fmt"
 	"strings"
@@ -197,4 +199,30 @@ var Colors = struct {
 	Blue600:  "#2563eb",
 	Green600: "#16a34a",
 	Red600:   "#dc2626",
+}
+
+// Spotlight returns a Style with a radial gradient following --gx-px / --gx-py
+// for zero-network cursor spotlight effects paired with trackPointer.
+func Spotlight(radius, color string) Style {
+	if radius == "" {
+		radius = "320px"
+	}
+	if color == "" {
+		color = "rgba(77, 232, 255, 0.14)"
+	}
+	return Style{
+		BackgroundImage: "radial-gradient(" + radius + " circle at var(--gx-px, 50%) var(--gx-py, 50%), " + color + ", transparent 70%)",
+	}
+}
+
+// Tilt3D returns a Style applying a subtle 3D tilt driven by --gx-nx / --gx-ny
+// for zero-network parallax cards paired with trackPointer.
+func Tilt3D(maxDeg float64) Style {
+	if maxDeg <= 0 {
+		maxDeg = 8
+	}
+	deg := strconv.FormatFloat(maxDeg, 'f', -1, 64)
+	return Style{
+		Transform: "perspective(900px) rotateX(calc(var(--gx-ny, 0) * -" + deg + "deg)) rotateY(calc(var(--gx-nx, 0) * " + deg + "deg))",
+	}
 }

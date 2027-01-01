@@ -409,3 +409,9 @@ export component App() {
 ```
 
 Run: `govex init my-app --template minimal && cd my-app && govex dev`, then open http://localhost:3000. Ship: `govex build -o app && ./app` (PORT env var selects the port).
+
+---
+Additional runtime & styling helpers:
+- Visitor timezone on `ctx`: `ctx.Location() *time.Location`, `ctx.Timezone() string`, `ctx.Now() time.Time` (populated from the browser WS handshake, defaulting to `time.UTC` on SSR).
+- Zero-network pointer CSS vars: add `trackPointer` (`data-gox-pointer="1"`) to update `--gx-px`, `--gx-py`, `--gx-nx`, `--gx-ny` at 60 FPS via `requestAnimationFrame` (respects `prefers-reduced-motion: reduce`), paired with `styles.Spotlight(radius, color)` and `styles.Tilt3D(maxDeg)`.
+- Pragmatic client JS (`@js` & `ctx.ClientEffect`): GoVex is a web framework—JavaScript is not the enemy. Use Go + `styles.Style` by default, and reach for `@js(...)` or `ctx.ClientEffect(...)` (with `data-gox-ignore` on client-managed DOM/canvas subtrees) whenever 60 FPS Canvas 2D, Web Audio, or fine-grained DOM interactions are needed.

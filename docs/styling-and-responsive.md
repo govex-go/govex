@@ -538,3 +538,14 @@ export component Shell() {
 - **Opt-in & zero overhead**: `client.js` only attaches a `resize` listener and sends `"viewport"` messages when at least one rendered component calls `ctx.Viewport()`.
 - **Initial SSR**: Before the WebSocket connects, GoVex seeds `Viewport` from `User-Agent` and `Sec-CH-UA-Mobile` headers to minimize layout flash.
 - **Live updates**: Once WebSocket connects, `client.js` reports `innerWidth`, `innerHeight`, and touch capability, and sends debounced (`150ms`) updates on `resize` whenever dimensions or touch state change.
+
+---
+
+## Zero-Network Pointer Effects (`trackPointer`, `styles.Spotlight`, `styles.Tilt3D`)
+
+Add `trackPointer` (which compiles to `data-gox-pointer="1"`) on any container to drive 60 FPS cursor spotlights and 3D tilt effects via CSS custom properties with zero WebSocket traffic (automatically disabled when `prefers-reduced-motion: reduce` matches):
+
+- `--gx-px`, `--gx-py` — pointer coordinates in `px` relative to the element's top-left corner.
+- `--gx-nx`, `--gx-ny` — normalized coordinates in `[-1, 1]` from the element's center (reset to `0` on `pointerleave`).
+- `styles.Spotlight(radius, color string)` — radial-gradient spotlight following `--gx-px` / `--gx-py`.
+- `styles.Tilt3D(maxDeg float64)` — subtle 3D perspective tilt driven by `--gx-nx` / `--gx-ny`.
