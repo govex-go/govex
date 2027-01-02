@@ -534,6 +534,8 @@ func DefineProperty(name, syntax, initialValue string, inherits bool) CSSPropert
 	return realstyles.DefineProperty(name, syntax, initialValue, inherits)
 }
 func DefineRootVars(vars map[string]string) Theme { return realstyles.DefineRootVars(vars) }
+func Spotlight(radius, color string) Style        { return realstyles.Spotlight(radius, color) }
+func Tilt3D(maxDeg float64) Style                 { return realstyles.Tilt3D(maxDeg) }
 func DefineTheme(name string, vars map[string]string) Theme {
 	return realstyles.DefineTheme(name, vars)
 }
